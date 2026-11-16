@@ -1,4 +1,4 @@
-"""Exact Fraction + independent Java LCG48/nextInt vectors for all 21 v0.7 mutation IDs."""
+"""Exact Fraction + independent Java LCG48/nextInt vectors for all 21 genetic-v2 mutation IDs."""
 
 from fractions import Fraction
 import hashlib
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SPECS = ROOT / "specs/Genesis_GDD_v0.7"
+SPECS = ROOT / "specs"
 
 
 class Random48:
@@ -30,11 +30,12 @@ class Random48:
                 return value
 
 
-def generate():
-    content = json.loads((SPECS / "Genesis_v0.7_Stage_08B_Content_Catalog_v1.json").read_text())
-    config = json.loads((SPECS / "Genesis_GDD_v0.7_Server_Config.json").read_text())
+def generate(legacy=False):
+    content = json.loads((SPECS / "Genesis_GDD_v0.8_Content_Catalog_v1.json").read_text())
+    config = json.loads((SPECS / "Genesis_GDD_v0.8_Server_Config.json").read_text())
     definitions = sorted(content["mutations"], key=lambda row: row["id"])
-    categories = ["cosmetic", "physiological", "behavioral", "magical"]
+    categories = (["cosmetic", "physiological", "behavioral", "magical"] if legacy else
+                  json.loads((SPECS / "Genesis_GDD_v0.8_Gameplay_Rules.json").read_text())["breeding"]["mutation"]["categoriesOrder"])
 
     def mutate(genome, seed, tier="base"):
         rng = Random48(seed)
@@ -82,4 +83,7 @@ def generate():
 
 
 if __name__ == "__main__":
-    print(json.dumps(generate(), ensure_ascii=False, indent=2))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--legacy", action="store_true", help="Reproduce mutation algorithm v2 rather than v3")
+    print(json.dumps(generate(parser.parse_args().legacy), ensure_ascii=False, indent=2))

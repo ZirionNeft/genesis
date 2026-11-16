@@ -1,15 +1,15 @@
-# Этап 1: Java-загрузка каталогов и конфигурации v0.7
+# Этап 1: Java-загрузка каталогов и конфигурации v0.8
 
-Дата: **25.10.2026**. Механизмы чтения/проверки, immutable-снимки и startup
+Актуализировано **15.11.2026**. [Переход пакета/replay v0.8](stage-1-v08-package.md). Механизмы чтения/проверки, immutable-снимки и startup
 bootstrap реализованы. **Исходный пакет проходит проверки** после согласованного
 исправления V07-01. Этап 1 IN_PROGRESS; игровой workflow ещё не подключён.
 
 ## Доставка и запуск
 
-Gradle `processResources` копирует ровно шесть нормативных JSON из `specs/`
-в `genesis/catalogs/v0.7/` внутри JAR. Новых независимых копий исходных defaults
+Gradle `processResources` копирует ровно семь нормативных JSON из `specs/`
+в `genesis/catalogs/v0.8/` внутри JAR. Новых независимых копий исходных defaults
 в репозитории нет. Подстановка manifest-переменных к этим файлам не применяется.
-Тест проверяет полное совпадение их байтов с исходниками; все шесть файлов —
+Тест проверяет полное совпадение их байтов с исходниками; все семь файлов —
 inputs Java test. Они не являются Hytale NPC/visual assets в Server/Common.
 
 [CatalogLoader](../src/main/java/dev/ifelse/zirion/genesis/config/CatalogLoader.java)
@@ -17,7 +17,7 @@ inputs Java test. Они не являются Hytale NPC/visual assets в Serve
 проверяются до возврата immutable `CatalogBundle`: семейные схемы v2,
 [типизированный hybridGraph v1](stage-1-v07-forms.md),
 [исполняемые expression tables v2](stage-1-v07-phenotype.md),
-[mutation catalog](stage-1-v07-mutations.md), default config,
+[mutation catalog](stage-1-v07-mutations.md), default config, Gameplay Rules source/pin/order,
 content ID/SHA-256 и неизменяемые исходные байты для архивных этапов. Mutable Gson-объекты наружу не выдаются.
 
 `GenesisPlugin.setup()` вызывает [RuntimeBootstrap](../src/main/java/dev/ifelse/zirion/genesis/config/RuntimeBootstrap.java).
@@ -29,7 +29,7 @@ defaults; существующий повреждённый/недоступны
 
 Сначала проверяются packaged definitions. После исправления HORN_FORM исходный
 пакет принимается и bootstrap публикует снимок в тестах. Любая ошибка определений
-по-прежнему оставляет v0.7-контур без активной конфигурации с предупреждением;
+по-прежнему оставляет контур без активной конфигурации с предупреждением;
 операторский конфиг её не обходит. TestNPC/AnatomyProbe сохраняют прежний путь работы. Другие NPC,
 мир, инвентари и состояние чужих модов этот bootstrap не меняет.
 
@@ -148,30 +148,11 @@ WildArcana/revision/bundle и требует явную политику рас�
 
 ## Проверка и следующие шаги
 
-25.10.2026: `build verifyPluginJar testGddCatalogValidator verifyGddCatalogs`
-BUILD SUCCESSFUL. **340 JUnit-тестов выполнены**, 0 failures/errors/skipped;
-34 Python-теста PASS. Помимо графа/потенциала/pre-workflow добавлены 12 тестов
-мутаций, семь полного workflow, 15 wild, восемь выбора пассивов, 13 GEN1 и
-16 знаний; 56 Java-тестов контура config:
-16 конфигурации, 22 каталогов, восемь snapshots/reload,
-пять bootstrap и пять passive loader. Повреждённые семантические fixtures проверяются с пересчитанными
-хешами, так что одной целостности bytes недостаточно для допуска.
-
-Проверены raw bytes в JAR, загрузка настоящего пакета без записи в GDD,
-отказ регрессии HORN_FORM, неизменяемые снимки, ошибочные версии/хеши/таблицы/пары/слоты/мутации/контентные
-ссылки, nullable quota, режимы, плохие типы/поля/Unicode, reload/revision,
-конкуренция, старые operation snapshots, отсутствующий/ошибочный операторский файл
-и сломанная ссылка. Операторский файл со старым expression SHA-256 отклоняется
-без перезаписи (`REGISTRY_RELOAD_DENIED`); его pin нужно обновить явно.
-Из GDD изменены только применимость HORN_FORM и связанный SHA-256 в config.
-Hytale-ассеты не менялись.
-
-Граф/effective-form и генетический phenotype реализованы отдельными пакетами
-25.10.2026. [Workflow до мутаций](stage-1-v07-breeding-workflow.md) также подключён:
-Snapshot.breedingContext() удерживает полный config/catalog snapshot,
-повтор после reload проверен. Durable сохранение контекста ещё нужно в 2A.
-[Полный генетический workflow с мутациями](stage-1-v07-mutations.md) также
-реализован. Ролевые пассивы, допуски магии и игровые эффекты ещё не реализованы.
-Сохранения/провайдеры, генератор wild-популяции, GEN1 и игровой цикл остаются TODO.
-V07-01 закрыт; проверка реальной серверной загрузки остаётся частью следующих
-интеграционных проверок, отдельно от допуска чистых определений.
+15.11.2026: `verifyDevelopment` PASS — 581 JUnit / 39 Python валидатора /
+25 reference, без ошибок/пропусков. Проверены точные байты семи JSON в JAR,
+ошибки типов/versions/fingerprints, immutable snapshots, config-only reload,
+registry/storage/rules guards и bootstrap без перезаписи операторского файла.
+[Контракт v0.8](stage-1-v08-package.md) отделяет исполняемый mutation order
+и taming resolver от ещё не реализованных resolver-ов анализа/Гармонии/ухода/XP. Генетика, GEN1, wild-кандидат
+и чистые знания реализованы; реальные права/анализ/store/контакт остаются TODO.
+Серверная/клиентская загрузка текущего пакета отдельно не проверялась.

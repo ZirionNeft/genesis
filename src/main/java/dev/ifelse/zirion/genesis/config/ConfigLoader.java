@@ -15,7 +15,7 @@ import java.util.Locale;
 
 import static dev.ifelse.zirion.genesis.config.StrictJson.error;
 
-/** Strict mapping to the closed v0.7 record schema; no missing-field defaults or mutable Gson in Core. */
+/** Strict mapping to the closed v0.8 record schema; no missing-field defaults or mutable Gson in Core. */
 public final class ConfigLoader {
     /** Consumes and closes the supplied source; absent fields never receive implicit defaults. */
     public ServerConfig load(InputStream source, String name) {

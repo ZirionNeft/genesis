@@ -6,6 +6,9 @@ import dev.ifelse.zirion.genesis.core.breeding.v2.BreedingContext;
 import dev.ifelse.zirion.genesis.core.wild.WildDistributionPolicy;
 import dev.ifelse.zirion.genesis.core.wild.WildGenerationContext;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService;
+import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.genetics.v2.Genome;
 
 import java.io.InputStream;
 import java.util.Objects;
@@ -24,6 +27,19 @@ public final class ConfigurationRuntime {
 
         /** Retain this once at operation start; later reloads must not replace its values. */
         public BreedingContext breedingContext() { return new BreedingContext(revision, config, catalogs); }
+
+        /** Internal genetic scale is read from pinned TEMPER expression, never from a client request. */
+        public TamingResolver tamingResolver(Genome genome, String contactSeed) {
+            var schema = catalogs.families().get(genome.familyId());
+            if (schema == null) throw new IllegalArgumentException("Unknown taming family");
+            schema.validate(genome);
+            var temper = ContentId.parse("genesis:temper");
+            var expression = catalogs.expressionRules().genes().get(temper).pairs().get(genome.genes().get(temper));
+            var scale = expression.utility().get("fearGainScale");
+            if (scale == null) throw new IllegalArgumentException("Missing temperament fear scale");
+            return new TamingResolver(revision, config.taming(), catalogs.gameplayRules(),
+                    genome.familyId(), contactSeed, scale);
+        }
 
         /** No bundled balance policy exists: callers must supply an explicit, validated distribution. */
         public WildGenerationContext wildContext(WildDistributionPolicy policy) {
@@ -60,6 +76,9 @@ public final class ConfigurationRuntime {
     }
 
     private static void verifyPinnedDefinitions(ServerConfig candidate, ServerConfig defaults) {
+        if (!candidate.gameplayRules().equals(defaults.gameplayRules())) {
+            throw error("GAMEPLAY_RELOAD_DENIED", "config#/gameplayRules", "Gameplay definitions require an explicit version transition");
+        }
         if (!candidate.genetics().registries().equals(defaults.genetics().registries())) {
             throw error("REGISTRY_RELOAD_DENIED", "config#/genetics/registries", "Registry changes require an explicit migration");
         }

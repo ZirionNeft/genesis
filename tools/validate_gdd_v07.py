@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only consistency checks for the supplied Genesis v0.7 design package.
+"""Read-only consistency checks for the supplied Genesis v0.8 design package.
 
 Development tool, not a runtime loader, asset verifier or GEN1/RFC8785 codec.
 No allowlist: a known design conflict still makes verification fail.
@@ -22,10 +22,11 @@ FILES = {
     "graph": "Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json",
     "expression": "Genesis_v0.7_Stage_10_Expression_Rules_v2.json",
     "morphology": "Genesis_GDD_v0.7_Morphology_Set_v2.json",
-    "content": "Genesis_v0.7_Stage_08B_Content_Catalog_v1.json",
-    "config": "Genesis_GDD_v0.7_Server_Config.json",
+    "content": "Genesis_GDD_v0.8_Content_Catalog_v1.json",
+    "config": "Genesis_GDD_v0.8_Server_Config.json",
+    "gameplay": "Genesis_GDD_v0.8_Gameplay_Rules.json",
 }
-DEFAULT_DIRECTORY = Path(__file__).resolve().parents[1] / "specs/Genesis_GDD_v0.7"
+DEFAULT_DIRECTORY = Path(__file__).resolve().parents[1] / "specs"
 ID = re.compile(r"[a-z0-9_.-]+:[a-z0-9_./-]+\Z")
 GENE = re.compile(r"[A-Z][A-Z0-9_]*\Z")
 VARIANT = re.compile(r"[a-z][a-z0-9_]*\Z")
@@ -169,13 +170,14 @@ class Validator:
                     raise InvalidDocument(FILES[key] + "#", "Required document is missing", "MISSING_DOCUMENT")
                 self.docs[key].object()
             self.validate()
+            self.validate_gameplay()
         except InvalidDocument as error:
             # Semantic errors accumulate; a malformed shape stops dependent checks safely.
             self.issues.append(error.issue)
         return Report(tuple(sorted(set(self.issues))), dict(self.counts))
 
     def validate(self):
-        s, g, e, m, c, cfg = (self.docs[key] for key in FILES)
+        s, g, e, m, c, cfg = (self.docs[key] for key in ("schema", "graph", "expression", "morphology", "content", "config"))
         for node, id_key, version_key, expected_id, version in [
             (s, "id", "version", "genesis:genes", 2),
             (g, "schemaId", "graphVersion", "genesis:hybrid_graph", 1),
@@ -393,6 +395,75 @@ class Validator:
         self.same(compatibility["contentCatalogSha256"], snapshot_fingerprint(content.value), "FINGERPRINT")
         self.same(compatibility["hybridGraphSha256"], snapshot_fingerprint(graph.value), "FINGERPRINT")
 
+    def validate_gameplay(self):
+        rules, cfg = self.docs["gameplay"], self.docs["config"]
+        self.same(rules["id"], "genesis:gameplay_rules", "GAMEPLAY_VERSION")
+        self.same(rules["version"], 1, "GAMEPLAY_VERSION")
+        self.same(rules["gddVersion"], "0.8", "GAMEPLAY_VERSION")
+        pin = cfg["gameplayRules"]
+        for field in ("id", "version"):
+            self.same(pin[field], rules[field].value, "GAMEPLAY_REFERENCE")
+        self.same(pin["file"], FILES["gameplay"], "GAMEPLAY_REFERENCE")
+        for key, value in cfg["genetics"]["registries"].entries():
+            self.same(rules["references"][key], f"{value['id'].string()}@{value['version'].integer()}", "GAMEPLAY_REFERENCE")
+        self.same(rules["references"]["genesisCode"], "GEN1", "GAMEPLAY_REFERENCE")
+        for section in ("taming", "research", "breeding", "sparks", "growth", "xp", "roles", "lifecycle", "guide", "storage"):
+            rules[section].object()
+        self.same(rules["breeding"]["mutation"]["categoriesOrder"],
+                  ["magical", "physiological", "behavioral", "cosmetic"], "GAMEPLAY_ALGORITHM")
+        for rule, config in (("initialTrust", "initialTrust"), ("initialFear", "initialFear"),
+                             ("successTrust", "trustThreshold"), ("successFearBelow", "criticalFearThreshold"),
+                             ("panicFearAt", "criticalFearThreshold"), ("failureFearAt", "failureFearThreshold"),
+                             ("maxTurns", "maxContactRounds"), ("onInterruptTrustRetention", "retainedTrustOnInterrupt")):
+            self.same(rules["taming"][rule], cfg["taming"][config].value, "CONFIG_MIRROR")
+
+        mirrors = {'breeding/baseSameForm': 'breeding/baseSameFormSuccess',
+         'breeding/baseDifferentFormSameFamily': 'breeding/baseSameFamilySuccess',
+         'breeding/maxSuccess': 'breeding/maxSuccessProbability',
+         'breeding/harmony/highScoreThreshold': 'breeding/manualScoreBonusThreshold',
+         'breeding/harmony/highScoreCooldownReduction': 'breeding/manualCooldownReduction',
+         'sparks/defaultCapacity': 'lifeSparks/initialCradleCapacity',
+         'sparks/expandedCapacity': 'lifeSparks/upgradedCradleCapacity',
+         'growth/stageMinutes/infant': 'growth/infantDurationMinutes',
+         'growth/stageMinutes/juvenile': 'growth/juvenileDurationMinutes',
+         'growth/maxOfflineMinutes': 'growth/maxOfflineProgressMinutes',
+         'growth/neglectDeath': 'growth/allowNeglectDeath',
+         'xp/maxLevel': 'experience/maxLevel',
+         'xp/repeatWindowMinutes': 'experience/repetitiveActionWindowMinutes',
+         'xp/repeatMultipliers': 'experience/noveltyMultipliers',
+         'xp/veteran/minLevel': 'progression/veteranMinLevel',
+         'xp/veteran/minBond': 'progression/veteranMinBond',
+         'xp/veteran/mentorXpBonusMax': 'progression/mentorXpBonusMax',
+         'roles/activeRoleAbilitySlots': 'progression/roleSkillSlots',
+         'lifecycle/default': 'companionLifecycle/deathPolicy',
+         'lifecycle/maxRevivesDefault': 'companionLifecycle/maxRevives',
+         'lifecycle/summonCombatAllowedDefault': 'companionLifecycle/summon/allowInCombat',
+         'lifecycle/combatExitGraceSeconds': 'companionLifecycle/summon/combatExitGraceSeconds',
+         'lifecycle/dismissCombatAllowedDefault': 'companionLifecycle/dismiss/allowInCombat',
+         'lifecycle/stationRecovery/hpFraction': 'companionLifecycle/revival/stationHealthFraction',
+         'lifecycle/stationRecovery/staminaFraction': 'companionLifecycle/revival/stationStaminaFraction',
+         'lifecycle/instantRecovery/hpFraction': 'companionLifecycle/revival/instantHealthFraction',
+         'lifecycle/instantRecovery/staminaFraction': 'companionLifecycle/revival/instantStaminaFraction',
+         'research/familyTiers/base/magicRate': 'genetics/mutation/probabilityByTier/base/magical',
+         'research/familyTiers/discovery/magicRate': 'genetics/mutation/probabilityByTier/discovery/magical',
+         'research/familyTiers/mastery/magicRate': 'genetics/mutation/probabilityByTier/mastery/magical',
+         'lifecycle/stationRecovery/temporaryStatMultiplier': 'companionLifecycle/revival/stationRecovery/temporaryStatMultiplier',
+         'lifecycle/stationRecovery/durationSeconds': 'companionLifecycle/revival/stationRecovery/penaltyDurationSeconds',
+         'lifecycle/stationRecovery/abilityLockSeconds': 'companionLifecycle/revival/stationRecovery/abilityLockSeconds',
+         'lifecycle/instantRecovery/temporaryStatMultiplier': 'companionLifecycle/revival/instantRecovery/temporaryStatMultiplier',
+         'lifecycle/instantRecovery/durationSeconds': 'companionLifecycle/revival/instantRecovery/penaltyDurationSeconds',
+         'lifecycle/instantRecovery/abilityLockSeconds': 'companionLifecycle/revival/instantRecovery/abilityLockSeconds'}
+        for rule_path, config_path in mirrors.items():
+            rule, setting = rules, cfg
+            for key in rule_path.split("/"):
+                rule = rule[key]
+            for key in config_path.split("/"):
+                setting = setting[key]
+            if type(rule.value) in (int, float) and type(setting.value) in (int, float):
+                self.require(rule.number() == setting.number(), rule, "CONFIG_MIRROR", "Gameplay default differs from config")
+            else:
+                self.same(rule, setting.value, "CONFIG_MIRROR")
+
     def validate_config(self, config, content, expression):
         chances = config["genetics"]["mutation"]["probabilityByTier"]
         self.same(content["mutationRules"]["categoryProbabilityByTier"], chances.value, "CONFIG_MIRROR")
@@ -468,7 +539,16 @@ def validate_directory(directory):
     documents, issues = load_documents(Path(directory))
     if issues:
         return Report(tuple(sorted(issues)), {})
-    return Validator(documents).run()
+    report = Validator(documents).run()
+    try:
+        expected = Node(documents["config"], FILES["config"] + "#")["gameplayRules"]["sha256"].string()
+        actual = hashlib.sha256((Path(directory) / FILES["gameplay"]).read_bytes()).hexdigest()
+    except (InvalidDocument, OSError):
+        return report if not report.valid else Report((Issue(FILES["gameplay"] + "#", "INPUT", "Cannot verify gameplay digest"),), report.counts)
+    if expected != actual:
+        return Report(tuple(sorted((*report.issues, Issue(FILES["config"] + "#/gameplayRules/sha256",
+                                                          "FINGERPRINT", "Gameplay raw-byte digest differs")))), report.counts)
+    return report
 
 
 def main(argv=None):
@@ -480,7 +560,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     else:
-        print("Genesis GDD v0.7: " + ("PASS" if report.valid else "FAIL"))
+        print("Genesis GDD v0.8: " + ("PASS" if report.valid else "FAIL"))
         print(", ".join(f"{key}={value}" for key, value in sorted(report.counts.items())))
         for issue in report.issues:
             print(f"{issue.code}: {issue.path}: {issue.message}")

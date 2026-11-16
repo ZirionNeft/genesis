@@ -289,7 +289,7 @@ class BreedingWorkflowTest {
         var form = BUNDLE.hybridGraph().form(formId); var schema = BUNDLE.families().get(form.familyId());
         ContentId founder = form.roots().iterator().next();
         var defaults = new TreeMap<ContentId, ContentId>();
-        var content = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
+        var content = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.8_Content_Catalog_v1.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
         for (var row : content.getAsJsonArray("genes")) {
             var gene = row.getAsJsonObject(); defaults.put(id(gene.get("id").getAsString().toLowerCase(java.util.Locale.ROOT)), id(gene.get("defaultVariant").getAsString()));
         }
@@ -314,7 +314,7 @@ class BreedingWorkflowTest {
         return new BreedingWorkflow(new BreedingContext(1, decoded, BUNDLE), Set.of());
     }
     private static JsonObject configJson() {
-        return JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.7_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
+        return JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.8_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
     }
     private static void rejected(BreedingWorkflow workflow, Request request, Reason reason) {
         var streams = new CountingStreams(0);

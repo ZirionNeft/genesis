@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 
 
-ROOT = Path(__file__).resolve().parents[3] / "specs/Genesis_GDD_v0.7"
+ROOT = Path(__file__).resolve().parents[3] / "specs"
 
 
 def read(name):
@@ -34,9 +34,9 @@ class Lcg48:
 
 def generate():
     schema = read("Genesis_GDD_v0.7_Gene_Schema_v2.json")
-    content = read("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json")
+    content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
     graph = read("Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json")
-    config = read("Genesis_GDD_v0.7_Server_Config.json")
+    config = read("Genesis_GDD_v0.8_Server_Config.json")
     cases = []
     seeds = [0, 42, -1, -(1 << 63), (1 << 63) - 1, 42 + (1 << 48)]
     for family in graph["families"]:

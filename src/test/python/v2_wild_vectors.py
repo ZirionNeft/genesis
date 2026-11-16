@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import struct
 
-ROOT = Path(__file__).resolve().parents[3] / "specs/Genesis_GDD_v0.7"
+ROOT = Path(__file__).resolve().parents[3] / "specs"
 
 
 def text(value):
@@ -55,8 +55,8 @@ def generate():
     def read(name):
         return json.loads((ROOT / name).read_text(encoding="utf-8"))
     schema = read("Genesis_GDD_v0.7_Gene_Schema_v2.json")
-    content = read("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json")
-    config = read("Genesis_GDD_v0.7_Server_Config.json")
+    content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
+    config = read("Genesis_GDD_v0.8_Server_Config.json")
     profiles = {}
     for family, founders in schema["familyFounders"].items():
         genes = {"genesis:" + name.lower(): distribution(["genesis:" + v for v in row["variants"]])

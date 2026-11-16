@@ -5,9 +5,9 @@ from pathlib import Path
 
 
 def main():
-    directory = Path(__file__).resolve().parents[3] / "specs/Genesis_GDD_v0.7"
+    directory = Path(__file__).resolve().parents[3] / "specs"
     schema = json.loads((directory / "Genesis_GDD_v0.7_Gene_Schema_v2.json").read_text(encoding="utf-8"))
-    config = json.loads((directory / "Genesis_GDD_v0.7_Server_Config.json").read_text(encoding="utf-8"))
+    config = json.loads((directory / "Genesis_GDD_v0.8_Server_Config.json").read_text(encoding="utf-8"))
     family = "genesis:canids"
     genes = {"genesis:" + name.lower(): sorted("genesis:" + variant for variant in gene["variants"])
              for name, gene in schema["coreGenes"].items()}

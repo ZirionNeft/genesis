@@ -1,6 +1,6 @@
-# Этап 1: мутации, гарантия открытия и полный генетический workflow v0.7
+# Этап 1: мутации, гарантия открытия и полный генетический workflow v0.8
 
-Дата: **25.10.2026**. Все 21 определения мутаций, чистый evaluator, гарантия
+Актуализировано **15.11.2026**. [Контракт перехода/replay](stage-1-v08-package.md). Все 21 определения мутаций, чистый evaluator, гарантия
 первого магического открытия и их интеграция с наследованием реализованы.
 Этап 1 IN_PROGRESS. Исходные GDD/JSON и ассеты не менялись; сервер/клиент
 не запускались. Постоянные операции/исследование и выдача Искры ещё нужны в 2A/2B/3.
@@ -25,14 +25,14 @@ CatalogBundle. Сохраняются content ID/SHA-256, точная gene sche
 ## Принятые детали алгоритма
 
 GDD задаёт изменение после наследования и выбор допустимых mutation ID.
-Для исполняемого контракта `genesis:mutation_evaluator` v2 зафиксировано:
+Для исполняемого контракта `genesis:mutation_evaluator` v3 зафиксировано:
 
 1. Определение допустимо, если его ген присутствует, разрешает мутацию и хотя бы
    одна копия отличается от target. Уже целевая копия не выбирается повторно;
    пара target/target исключает это определение. Носительство одной копии допускает
    новое событие на второй. Это детали реализации, не изменение исходных JSON.
-2. Обычный единичный category draw проходит интервалы cosmetic → physiological
-   → behavioral → magical; остаток — отсутствие события. Вероятности берутся
+2. Обычный единичный category draw проходит интервалы magical → physiological
+   → behavioral → cosmetic; остаток — отсутствие события. Вероятности берутся
    по base/discovery/mastery из snapshot config. Сравнение сохраняет точный
    бинарный draw как n/2^53, аналогично новому attempt workflow.
 3. В выпавшей категории выбирается равномерно один **допустимый ID**, отсортированный
@@ -89,7 +89,7 @@ GDD задаёт изменение после наследования и вы�
 
 [BreedingMutationWorkflow](../src/main/java/dev/ifelse/zirion/genesis/core/breeding/v2/BreedingMutationWorkflow.java)
 компонует прежний pre-mutation этап и новый evaluator. Его отдельный алгоритм —
-`genesis:breeding_mutation_workflow` v2; старый `breeding_inheritance_workflow` v2
+`genesis:breeding_mutation_workflow` v3; старый `breeding_inheritance_workflow` v2
 сохраняет значение промежуточного шага и свои векторы.
 
 Request закрепляет breeding request и ResearchSnapshot. До attempt проверяется
@@ -101,7 +101,8 @@ Request закрепляет breeding request и ResearchSnapshot. До attempt 
 Replay удерживает исходные config/catalog/parents/seed и исследовательский снимок,
 версии обеих фаз, selection ID и нейтрального Java LCG48 mutation RNG. Повтор
 создаёт свежий RNG от сохранённого mutation seed; reload и мини-игра его не меняют.
-Неизвестные алгоритмы отклоняются. Старые frailty/8%/impact policies не подключены.
+Точный legacy-набор evaluator/workflow v2 сохраняет прежний порядок для
+удержанного replay. Неизвестные/смешанные алгоритмы отклоняются. Старые frailty/8%/impact policies не подключены.
 
 `Conceived` — полный **внутренний генетический кандидат**, не commit/предмет/NPC
 или публичный паспорт. Для игрового рождения использовать полный путь, а не
@@ -111,25 +112,14 @@ Replay удерживает исходные config/catalog/parents/seed и ис
 
 ## Проверки
 
-25.10.2026: `build verifyPluginJar testGddCatalogValidator verifyGddCatalogs`
-BUILD SUCCESSFUL. Java test выполнен: **283 теста**, 0 failures/errors/skipped;
-34 Python-теста валидатора PASS, нормативные каталоги valid=true.
+15.11.2026: `verifyDevelopment` PASS — 581 JUnit / 39 Python валидатора /
+25 reference, без ошибок/пропусков. [Новые v3-векторы](../src/test/resources/mutation-v3-vectors.json)
+покрывают 21 mutation ID/оба canonical copy index и полный workflow всех семейств.
+[Прежние v2-векторы](../src/test/resources/mutation-v2-vectors.json) сохранены
+для legacy replay. [Fraction/LCG48-генератор](../src/test/python/v2_mutation_vectors.py)
+поддерживает текущий порядок и явный `--legacy`.
 
-Добавлены 12 тестов evaluator, семь полного workflow и три loader:
-
-- [42 независимых вектора](../src/test/resources/mutation-v2-vectors.json) покрывают
-  каждый из 21 ID и оба canonical copy index; ещё 28 векторов проверяют полный
-  workflow для четырёх семейств. [Генератор Python Fraction/LCG48/nextInt](../src/test/python/v2_mutation_vectors.py)
-  воспроизвёл зафиксированный JSON;
-- 120 000 расчётов трёх tiers проверяют частоты категорий и равномерность ID
-  с фиксированными seed и допуском шесть биномиальных sigma;
-- проверены максимум одного события, HERITAGE, старые target-копии, пустая
-  категория, invalid RNG, границы первых шести/седьмого рождений и раннее открытие;
-- проверены mastery/focus/awake/awarded/origin, провал attempt, threshold/config
-  flags, пересчёт магического потенциала, replay после reload и параллельный повтор;
-- загрузчик отказывает при неверных selection/guarantee, повторных целях,
-  неверной магической категории и malformed ID, несмотря на согласованные хеши.
-
-Далее — фиксированный геном дикого кандидата с явной версионированной политикой
-распределения, ролевые пассивы и GEN1; частоты немагических диких вариантов
-ещё требуют решения. Постоянный прогресс/журнал и игровой цикл остаются TODO.
+Проверены частоты tiers/ID, HERITAGE, границы интервалов, пустая категория без
+переброса, target copies, invalid RNG, условия/границы гарантии, config reload,
+параллельный replay, потенциал после мутации и rehashed неверные определения.
+Постоянный прогресс/журнал/сериализация Replay и игровой цикл ещё TODO.

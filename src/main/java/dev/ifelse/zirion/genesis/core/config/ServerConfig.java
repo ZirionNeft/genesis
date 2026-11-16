@@ -8,20 +8,28 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
-/** Immutable v0.7 settings; values come from JSON, never a second Java defaults table. */
+/** Immutable v0.8 settings; values come from JSON, never a second Java defaults table. */
 public record ServerConfig(Code genesisCode, Storage storage, Taming taming, Breeding breeding,
                            LifeSparks lifeSparks, Growth growth, Nursery nursery, Experience experience,
                            Progression progression, CompanionLifecycle companionLifecycle,
-                           Genetics genetics, Guide guide, Balance balance) {
+                           Genetics genetics, Guide guide, Balance balance, GameplayRulesPin gameplayRules) {
     public ServerConfig {
         Objects.requireNonNull(genesisCode); Objects.requireNonNull(storage); Objects.requireNonNull(taming);
         Objects.requireNonNull(breeding); Objects.requireNonNull(lifeSparks); Objects.requireNonNull(growth);
         Objects.requireNonNull(nursery); Objects.requireNonNull(experience); Objects.requireNonNull(progression);
         Objects.requireNonNull(companionLifecycle); Objects.requireNonNull(genetics); Objects.requireNonNull(guide);
-        Objects.requireNonNull(balance);
+        Objects.requireNonNull(balance); Objects.requireNonNull(gameplayRules);
         require(progression.roleSkillSlots() == balance.learnedRoleAbilitySlots(), "Role slot counts differ");
         require(!progression.veteranEnabled() || progression.veteranMinLevel() <= experience.maxLevel(),
                 "Veteran level exceeds max level");
+    }
+
+    public record GameplayRulesPin(ContentId id, int version, String file, String sha256, String authority) {
+        public GameplayRulesPin {
+            Objects.requireNonNull(id); positive(version, "gameplay rules version");
+            require(file.equals("Genesis_GDD_v0.8_Gameplay_Rules.json"), "Unsupported gameplay rules file");
+            require(sha256.matches("[0-9a-f]{64}"), "Invalid gameplay rules digest"); text(authority, "authority");
+        }
     }
 
     public enum Visibility { ALWAYS, AFTER_ANALYSIS }

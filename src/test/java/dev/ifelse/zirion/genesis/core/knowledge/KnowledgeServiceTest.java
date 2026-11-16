@@ -275,7 +275,7 @@ class KnowledgeServiceTest {
     void actualConfigReloadChangesFutureDisclosureWithoutRewritingFactsOrOldPolicy() {
         var runtime = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()); var before = runtime.snapshot().knowledgeService();
         var unknown = before.unknown(VIEWER, SUBJECT, WOLF);
-        var config = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.7_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
+        var config = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.8_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
         config.getAsJsonObject("genesisCode").addProperty("visibility", "always");
         runtime.reload(new ByteArrayInputStream(config.toString().getBytes(StandardCharsets.UTF_8)), "knowledge-test");
         assertEquals(CODEC.encode(WOLF), runtime.snapshot().knowledgeService().fullCode(WOLF, unknown, ACCESS));

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 
-DIRECTORY = Path(__file__).resolve().parents[3] / "specs/Genesis_GDD_v0.7"
+DIRECTORY = Path(__file__).resolve().parents[3] / "specs"
 
 
 def read(name):
@@ -22,7 +22,7 @@ def half_up(value, places):
 
 def generate():
     expression = read("Genesis_v0.7_Stage_10_Expression_Rules_v2.json")
-    content = read("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json")
+    content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
     graph = read("Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json")
     schema = read("Genesis_GDD_v0.7_Gene_Schema_v2.json")
     defaults = {row["id"]: row["defaultVariant"] for row in content["genes"]}

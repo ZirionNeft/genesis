@@ -21,7 +21,9 @@ import static dev.ifelse.zirion.genesis.core.mutation.v2.MutationCatalog.Categor
 
 /** One de novo copy change after ordinary inheritance. Does not commit research progress or create a Spark. */
 public final class MutationEvaluator {
-    public static final RulesetVersion ALGORITHM = new RulesetVersion(ContentId.parse("genesis:mutation_evaluator"), 2);
+    public static final RulesetVersion ALGORITHM = new RulesetVersion(ContentId.parse("genesis:mutation_evaluator"), 3);
+    public static final RulesetVersion LEGACY_ALGORITHM = new RulesetVersion(ContentId.parse("genesis:mutation_evaluator"), 2);
+    private final List<Category> categoryOrder;
     private static final ContentId ARCANA = ContentId.parse("genesis:arcana");
     private static final ContentId QUIET = ContentId.parse("genesis:quiet");
     public enum UnchangedReason { NO_EVENT, CATEGORY_UNAVAILABLE, NO_ELIGIBLE_MUTATIONS }
@@ -39,6 +41,14 @@ public final class MutationEvaluator {
     private final ServerConfig.Mutation policy;
 
     public MutationEvaluator(MutationCatalog catalog, FamilyGeneSchema schema, ServerConfig.Mutation policy) {
+        this(catalog, schema, policy, ALGORITHM);
+    }
+
+    /** Explicit algorithm selection for retained replay; never infer it from the current config. */
+    public MutationEvaluator(MutationCatalog catalog, FamilyGeneSchema schema, ServerConfig.Mutation policy, RulesetVersion algorithm) {
+        if (ALGORITHM.equals(algorithm)) categoryOrder = List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC);
+        else if (LEGACY_ALGORITHM.equals(algorithm)) categoryOrder = List.of(Category.COSMETIC, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.MAGICAL);
+        else throw new IllegalArgumentException("Unsupported mutation algorithm");
         this.catalog = Objects.requireNonNull(catalog); this.schema = Objects.requireNonNull(schema); this.policy = Objects.requireNonNull(policy);
         catalog.validate(java.util.Map.of(schema.familyId(), schema));
     }
@@ -77,7 +87,7 @@ public final class MutationEvaluator {
             };
             // Ordered exclusive categories, followed by the remaining no-event interval. No impact roll or renormalization.
             BigDecimal draw = unit(random), end = BigDecimal.ZERO; selected = null;
-            for (Category category : Category.values()) {
+            for (Category category : categoryOrder) {
                 BigDecimal chance = switch (category) {
                     case COSMETIC -> chances.cosmetic(); case PHYSIOLOGICAL -> chances.physiological();
                     case BEHAVIORAL -> chances.behavioral(); case MAGICAL -> chances.magical();

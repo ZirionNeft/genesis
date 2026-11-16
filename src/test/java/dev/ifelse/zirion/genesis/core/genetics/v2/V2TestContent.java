@@ -21,8 +21,8 @@ import java.util.TreeSet;
 /** Test-only reading of gene definitions, not a runtime loader or acceptance of expression rules. */
 final class V2TestContent {
     private static final JsonObject SCHEMA = read("Genesis_GDD_v0.7_Gene_Schema_v2.json");
-    private static final JsonObject CONTENT = read("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json");
-    private static final JsonObject CONFIG = read("Genesis_GDD_v0.7_Server_Config.json");
+    private static final JsonObject CONTENT = read("Genesis_GDD_v0.8_Content_Catalog_v1.json");
+    private static final JsonObject CONFIG = read("Genesis_GDD_v0.8_Server_Config.json");
 
     private V2TestContent() {}
 
