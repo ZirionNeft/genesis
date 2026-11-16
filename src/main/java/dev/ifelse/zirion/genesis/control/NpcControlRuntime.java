@@ -83,6 +83,12 @@ public final class NpcControlRuntime implements AutoCloseable {
         if (!store.isInThread()) throw new IllegalStateException("World thread required");
         return admission.prepare(request, () -> collect(request, actor, world, store), world, budget);
     }
+    /** Explicit resume only. SQLite data does not fill unknown native authorization or restoration facts. */
+    public CompletableFuture<dev.ifelse.zirion.genesis.persistence.StorageRuntime.ResumedSession> resume(
+            UUID operation, UUID session, PlayerRef actor, World world, Store<EntityStore> store,
+            dev.ifelse.zirion.genesis.persistence.StorageRuntime storage, Duration budget) {
+        return storage.resume(admission, operation, session, actor.getUuid(), request -> collect(request, actor, world, store), world, budget);
+    }
     private ContactAdmission.Frame collect(Request request, PlayerRef actor, World world, Store<EntityStore> store) {
         if (closed || !store.isInThread() || !request.npc().provider().equals(PROVIDER)
                 || !request.npc().worldId().equals(world.getWorldConfig().getUuid())) throw new IllegalStateException("Invalid collector scope");

@@ -3,6 +3,10 @@ package dev.ifelse.zirion.genesis.persistence;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
+import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
+import dev.ifelse.zirion.genesis.control.ContactAdmission;
+import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.*;
@@ -48,6 +52,21 @@ public final class StorageRuntime {
     }
     public synchronized State state() { return state; }
     public CompletableFuture<UUID> ready() { return ready.copy(); }
+    /** Runtime-facing handle: every continuation is admitted and drained by the plugin lifecycle. */
+    public final class ResumedSession {
+        private final SessionResumeCoordinator.Resumed resumed;
+        private ResumedSession(SessionResumeCoordinator.Resumed resumed) { this.resumed=resumed; }
+        public TamingRepository.StoredSession session() { return resumed.session(); }
+        public CompletableFuture<ResumedSession> save(UUID operation,TamingSessionSnapshot next) {
+            return use(repo->resumed.save(operation,next)).thenApply(ResumedSession::new);
+        }
+        public CompletableFuture<Void> release() { return use(repo->resumed.release()); }
+    }
+    public CompletableFuture<ResumedSession> resume(ContactAdmission admission,UUID operation,UUID session,UUID actor,
+                                                   Function<Request,ContactAdmission.Frame> collector,Executor world,Duration budget) {
+        return use(repo->new SessionResumeCoordinator(repo,admission).resume(operation,session,actor,collector,world,budget))
+                .thenApply(ResumedSession::new);
+    }
     /** A tracked submission; callers cannot retain a raw ledger or start work after shutdown admission closes. */
     public synchronized <T> CompletableFuture<T> use(Function<TamingRepository,CompletableFuture<T>> work) {
         Objects.requireNonNull(work);
@@ -100,7 +119,7 @@ public final class StorageRuntime {
             Path next=directory.resolve(NEXT);write(next,new Selection(identity,file,"READY"));
             Files.move(next,pin,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);syncDirectory(directory);
         }
-        repository=new TamingRepository(ledger,codecs);
+        repository=TamingRepository.openRuntime(ledger,codecs).get();
     }
     private record Selection(UUID id,String file,String phase) {}
     private static Selection read(Path pin) throws IOException {

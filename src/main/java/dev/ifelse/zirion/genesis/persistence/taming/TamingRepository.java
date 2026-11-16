@@ -20,11 +20,17 @@ public final class TamingRepository {
     }
     private record CandidateRow(Row row, CandidateSnapshot snapshot) { StoredCandidate stored() { return new StoredCandidate(row.version(), snapshot); } }
     private static final ContentId CANDIDATES = id("wild_candidate"), SESSIONS = id("taming_session"), SLOTS = id("taming_session_slot");
+    private final UUID runtimeEpoch;
+    private final Set<UUID> startedHere = ConcurrentHashMap.newKeySet();
     private final StateLedger ledger;
     private final Executor codecExecutor;
-    public TamingRepository(StateLedger ledger, Executor codecExecutor) {
-        this.ledger = Objects.requireNonNull(ledger); this.codecExecutor = Objects.requireNonNull(codecExecutor);
+    public TamingRepository(StateLedger ledger, Executor codecExecutor) { this(ledger,codecExecutor,null); }
+    private TamingRepository(StateLedger ledger,Executor executor,UUID epoch){this.ledger=Objects.requireNonNull(ledger);this.codecExecutor=Objects.requireNonNull(executor);this.runtimeEpoch=epoch;}
+    /** Called once by the OS-lock-owning StorageRuntime, never per request or from a client payload. */
+    public static CompletableFuture<TamingRepository> openRuntime(StateLedger ledger,Executor executor){
+        return ResumeLeases.boot(ledger,executor).thenApply(epoch->new TamingRepository(ledger,executor,epoch));
     }
+    public boolean managedRuntime(){return runtimeEpoch!=null;}
     private static ContentId id(String value) { return ContentId.parse("genesis:" + value); }
     private static Key candidateKey(UUID value) { return new Key(CANDIDATES, value); }
     private static Key sessionKey(UUID value) { return new Key(SESSIONS, value); }
@@ -106,7 +112,8 @@ public final class TamingRepository {
                                 TamingSnapshots.slot(initial.candidateId(), initial.sessionId()), Optional.empty()),
                         new Change(sessionKey(initial.sessionId()), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
                 return commit(new Commit(operation, changes, List.of(), payload))
-                        .thenComposeAsync(receipt -> sessionReceipt(receipt, initial.candidateId(), initial.sessionId(), initial.actorId()), codecExecutor);
+                        .thenComposeAsync(receipt -> sessionReceipt(receipt, initial.candidateId(), initial.sessionId(), initial.actorId()), codecExecutor)
+                        .thenApply(saved -> { startedHere.add(initial.sessionId()); return saved; });
             }, codecExecutor);
         }, codecExecutor);
     }
@@ -147,6 +154,7 @@ public final class TamingRepository {
     /** Store a trusted server snapshot only. Food reservation/debit and live permissions must be coordinated separately. */
     public CompletableFuture<StoredSession> save(UUID operationId, UUID actor, Version expected, TamingSessionSnapshot next) {
         if (!next.actorId().equals(actor)) return CompletableFuture.failedFuture(new IllegalArgumentException("Session actor differs"));
+        if (managedRuntime() && !startedHere.contains(next.sessionId())) return CompletableFuture.failedFuture(new IllegalStateException("Restored session requires fresh resume admission"));
         var request = SnapshotBinary.encode(0x53415645, out -> {
             out.writeLong(expected.revision()); out.writeLong(expected.activationEpoch()); out.blob(TamingSnapshots.sessionIntent(next));
         });
@@ -159,6 +167,8 @@ public final class TamingRepository {
                     var row = raw.orElseThrow(() -> new IllegalArgumentException("Session missing")); format(row, TamingSnapshots.SESSION, false);
                     if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                     var before = TamingSnapshots.session(row.payload(), candidate.snapshot()); progress(before, next);
+                    return ledger.read(ResumeLeases.key(next.sessionId())).thenComposeAsync(resume -> {
+                    if(resume.isPresent())throw new IllegalStateException("Resume-fenced session requires coordinator save");
                     return ledger.read(slotKey(next.candidateId())).thenComposeAsync(found -> {
                         var slot = found.orElseThrow(() -> new IllegalArgumentException("Session slot missing")); format(slot, TamingSnapshots.SLOT, false);
                         if (!TamingSnapshots.slot(slot.payload(), next.candidateId()).equals(next.sessionId())) throw new IllegalArgumentException("Session superseded");
@@ -167,6 +177,7 @@ public final class TamingRepository {
                                 new Change(row.key(), Optional.of(expected), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
                         return commit(new Commit(operation, changes, List.of(), payload))
                                 .thenComposeAsync(receipt -> sessionReceipt(receipt, next.candidateId(), next.sessionId(), actor), codecExecutor);
+                    }, codecExecutor);
                     }, codecExecutor);
                 }, codecExecutor);
             }, codecExecutor);
@@ -196,6 +207,91 @@ public final class TamingRepository {
         return ledger.commit(proposal).exceptionallyComposeAsync(failure ->
                 ledger.lookup(proposal.operation()).thenComposeAsync(prior -> prior.isPresent()
                         ? CompletableFuture.completedFuture(prior.get()) : CompletableFuture.failedFuture(cause(failure)), codecExecutor), codecExecutor);
+    }
+    /** Opaque in-memory capability minted only after a durable CAS; never reconstruct it from persisted bytes. */
+    public static final class ResumeClaim {
+        private final TamingRepository issuer;
+        private final ResumeLeases.Data data;
+        private final Version leaseVersion;
+        private final StoredSession session;
+        private ResumeClaim(TamingRepository issuer,ResumeLeases.Data data,Version leaseVersion,StoredSession session){this.issuer=issuer;this.data=data;this.leaseVersion=leaseVersion;this.session=session;}
+        public StoredSession session(){return session;}
+    }
+    private CompletableFuture<Row> runtimeFence(){
+        if(runtimeEpoch==null)return CompletableFuture.failedFuture(new IllegalStateException("No managed runtime"));
+        return ledger.read(ResumeLeases.runtimeKey(ledger)).thenApplyAsync(found->{
+            var row=found.orElseThrow();if(!ResumeLeases.runtime(row).equals(runtimeEpoch))throw new IllegalStateException("Runtime superseded");return row;
+        },codecExecutor);
+    }
+    CompletableFuture<ResumeClaim> claimResume(UUID request,UUID actor,StoredSession baseline){
+        var snapshot=baseline.snapshot();
+        if(!actor.equals(snapshot.actorId())||snapshot.state().outcome()!=TamingResolver.Outcome.ACTIVE)return CompletableFuture.failedFuture(new IllegalArgumentException("Session is not resumable for actor"));
+        return runtimeFence().thenComposeAsync(runtime->requiredCandidate(snapshot.candidateId()).thenComposeAsync(candidate->{
+            known(candidate.snapshot(),snapshot);
+            return ledger.read(sessionKey(snapshot.sessionId())).thenComposeAsync(current->{
+                var row=current.orElseThrow();format(row,TamingSnapshots.SESSION,false);
+                if(!row.version().equals(baseline.version())||!TamingSnapshots.session(row.payload(),candidate.snapshot()).equals(snapshot))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return ledger.read(slotKey(snapshot.candidateId())).thenComposeAsync(found->{
+                    var slot=found.orElseThrow();format(slot,TamingSnapshots.SLOT,false);
+                    if(!TamingSnapshots.slot(slot.payload(),snapshot.candidateId()).equals(snapshot.sessionId()))throw new IllegalStateException("Session superseded");
+                    return ledger.read(ResumeLeases.key(snapshot.sessionId())).thenComposeAsync(prior->{
+                        if(prior.isPresent()){
+                            var old=ResumeLeases.data(prior.get());
+                            if(!old.candidate().equals(snapshot.candidateId())||!old.actor().equals(actor))throw new IllegalStateException("Lease scope differs");
+                            if(old.epoch().equals(runtimeEpoch)&&old.phase()!=ResumeLeases.Phase.RELEASED)throw new IllegalStateException("Session already claimed");
+                        }
+                        var data=new ResumeLeases.Data(runtimeEpoch,request,snapshot.sessionId(),snapshot.candidateId(),actor,ResumeLeases.Phase.PENDING);
+                        var op=resumeOperation(request,actor,"claim_taming_resume",data);
+                        return ledger.lookup(op).thenComposeAsync(used->{
+                            if(used.isPresent())throw new IllegalStateException("Resume request already used");
+                            var change=new Change(ResumeLeases.key(snapshot.sessionId()),prior.map(Row::version),0,ResumeLeases.FORMAT,ResumeLeases.bytes(data),Optional.empty());
+                            return ledger.commit(new Commit(op,List.of(ResumeLeases.fence(runtime),candidateFence(candidate),ResumeLeases.fence(slot),ResumeLeases.fence(row),change),List.of(),ResumeLeases.bytes(data)))
+                                    .thenApply(receipt->new ResumeClaim(this,data,receipt.versions().get(change.key()),new StoredSession(receipt.versions().get(row.key()),snapshot)));
+                        },codecExecutor);
+                    },codecExecutor);
+                },codecExecutor);
+            },codecExecutor);
+        },codecExecutor),codecExecutor);
+    }
+    private static OperationKey resumeOperation(UUID id,UUID actor,String action,ResumeLeases.Data data){return new OperationKey(id,actor,ContentId.parse("genesis:"+action),ResumeLeases.bytes(data));}
+    private CompletableFuture<Row> lease(ResumeClaim claim,ResumeLeases.Phase phase){
+        if(claim.issuer!=this)return CompletableFuture.failedFuture(new IllegalStateException("Foreign resume capability"));
+        return ledger.read(ResumeLeases.key(claim.data.session())).thenApplyAsync(found->{
+            var row=found.orElseThrow();if(!row.version().equals(claim.leaseVersion)||!ResumeLeases.data(row).equals(claim.data)||claim.data.phase()!=phase)throw new IllegalStateException("Stale resume capability");return row;
+        },codecExecutor);
+    }
+    CompletableFuture<ResumeClaim> activateResume(ResumeClaim claim){
+        return runtimeFence().thenComposeAsync(runtime->lease(claim,ResumeLeases.Phase.PENDING).thenComposeAsync(row->{
+            var d=claim.data;var active=new ResumeLeases.Data(d.epoch(),d.claim(),d.session(),d.candidate(),d.actor(),ResumeLeases.Phase.ACTIVE);
+            var change=new Change(row.key(),Optional.of(row.version()),0,row.format(),ResumeLeases.bytes(active),Optional.empty());
+            return ledger.commit(new Commit(resumeOperation(UUID.randomUUID(),d.actor(),"activate_taming_resume",active),List.of(ResumeLeases.fence(runtime),change),List.of(),change.payload()))
+                    .thenApply(receipt->new ResumeClaim(this,active,receipt.versions().get(row.key()),claim.session));
+        },codecExecutor),codecExecutor);
+    }
+    CompletableFuture<Void> releaseResume(ResumeClaim claim){
+        return runtimeFence().thenComposeAsync(runtime->lease(claim,claim.data.phase()).thenComposeAsync(row->{
+            var d=claim.data;var released=new ResumeLeases.Data(d.epoch(),d.claim(),d.session(),d.candidate(),d.actor(),ResumeLeases.Phase.RELEASED);
+            var change=new Change(row.key(),Optional.of(row.version()),0,row.format(),ResumeLeases.bytes(released),Optional.empty());
+            return ledger.commit(new Commit(resumeOperation(UUID.randomUUID(),d.actor(),"release_taming_resume",released),List.of(ResumeLeases.fence(runtime),change),List.of(),change.payload())).thenApply(r->(Void)null);
+        },codecExecutor),codecExecutor);
+    }
+    CompletableFuture<ResumeClaim> saveResumed(UUID operation,ResumeClaim claim,TamingSessionSnapshot next){
+        var old=claim.session.snapshot();progress(old,next);
+        return runtimeFence().thenComposeAsync(runtime->lease(claim,ResumeLeases.Phase.ACTIVE).thenComposeAsync(resumeRow->requiredCandidate(next.candidateId()).thenComposeAsync(candidate->{
+            known(candidate.snapshot(),next);
+            return ledger.read(sessionKey(next.sessionId())).thenComposeAsync(found->{
+                var row=found.orElseThrow();format(row,TamingSnapshots.SESSION,false);
+                if(!row.version().equals(claim.session.version())||!TamingSnapshots.session(row.payload(),candidate.snapshot()).equals(old))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return ledger.read(slotKey(next.candidateId())).thenComposeAsync(slotFound->{
+                    var slot=slotFound.orElseThrow();format(slot,TamingSnapshots.SLOT,false);if(!TamingSnapshots.slot(slot.payload(),next.candidateId()).equals(next.sessionId()))throw new IllegalStateException("Session superseded");
+                    var payload=TamingSnapshots.session(next,candidate.snapshot());
+                    var change=new Change(row.key(),Optional.of(row.version()),0,row.format(),payload,Optional.empty());
+                    var op=new OperationKey(operation,next.actorId(),id("save_resumed_taming"),TamingSnapshots.sessionIntent(next));
+                    return ledger.commit(new Commit(op,List.of(ResumeLeases.fence(runtime),ResumeLeases.fence(resumeRow),candidateFence(candidate),ResumeLeases.fence(slot),change),List.of(),payload))
+                            .thenApply(receipt->new ResumeClaim(this,claim.data,receipt.versions().get(resumeRow.key()),new StoredSession(receipt.versions().get(row.key()),next)));
+                },codecExecutor);
+            },codecExecutor);
+        },codecExecutor),codecExecutor),codecExecutor);
     }
     private static Throwable cause(Throwable value) {
         while ((value instanceof CompletionException || value instanceof ExecutionException) && value.getCause() != null) value = value.getCause(); return value;
