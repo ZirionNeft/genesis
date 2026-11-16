@@ -30,7 +30,14 @@ val hytaleServerRuntime = configurations.create("hytaleServerRuntime") {
     isCanBeResolved = true
 }
 
+val embeddedSqlite = configurations.create("embeddedSqlite") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+configurations.implementation.get().extendsFrom(embeddedSqlite)
+
 dependencies {
+    add(embeddedSqlite.name, "org.xerial:sqlite-jdbc:3.54.1.0")
     compileOnly("com.hypixel.hytale:Server:$hytaleVersion")
     add(hytaleServerRuntime.name, "com.hypixel.hytale:Server:$hytaleVersion")
 
@@ -63,6 +70,11 @@ tasks.processResources {
 
 tasks.jar {
     archiveBaseName.set("Genesis")
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from({ embeddedSqlite.map { zipTree(it) } }) {
+        exclude("META-INF/MANIFEST.MF", "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA",
+            "module-info.class", "META-INF/versions/**/module-info.class")
+    }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
@@ -76,6 +88,7 @@ tasks.test {
     inputs.file(pluginJar.flatMap { it.archiveFile })
     systemProperty("genesis.pluginJar", pluginJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("genesis.hytaleVersion", hytaleVersion)
+    systemProperty("genesis.testRuntimeClasspath", sourceSets.test.get().runtimeClasspath.asPath)
     val gddDirectory = layout.projectDirectory.dir("specs")
     inputs.files(fileTree(gddDirectory) { include("*.json") })
     systemProperty("genesis.gddDirectory", gddDirectory.asFile.absolutePath)
