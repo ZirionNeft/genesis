@@ -1,0 +1,759 @@
+{
+  "id": "genesis:gameplay_rules",
+  "version": 1,
+  "gddVersion": "0.8",
+  "authority": "normative; base rules, numbers proposed for playtest; server policy overrides explicit values only",
+  "references": {
+    "geneSchema": "genesis:genes@2",
+    "expressionRules": "genesis:expression@2",
+    "morphologySet": "genesis:morphology@2",
+    "hybridGraph": "genesis:hybrid_graph@1",
+    "genesisCode": "GEN1"
+  },
+  "taming": {
+    "initialTrust": 20,
+    "initialFear": 15,
+    "successTrust": 100,
+    "successFearBelow": 80,
+    "panicFearAt": 80,
+    "failureFearAt": 100,
+    "maxTurns": 6,
+    "observationRangeBlocks": 16,
+    "contactRangeBlocks": 6,
+    "contactMaxDistanceForTouch": 2.5,
+    "onInterruptTrustRetention": 0.6,
+    "retryCooldownSeconds": 180,
+    "minDifferentActionsForSuccess": 3,
+    "fearGainScaleSource": "expressionRules v2 genes.TEMPER pairRules[*].utility.fearGainScale",
+    "cues": [
+      "hungry",
+      "curious",
+      "playful",
+      "calm",
+      "wary",
+      "frightened"
+    ],
+    "cueDeckByFamily": {
+      "genesis:canids": [
+        "hungry",
+        "curious",
+        "playful",
+        "wary",
+        "calm"
+      ],
+      "genesis:runners": [
+        "wary",
+        "curious",
+        "hungry",
+        "calm",
+        "playful"
+      ],
+      "genesis:heavies": [
+        "hungry",
+        "wary",
+        "calm",
+        "curious",
+        "playful"
+      ],
+      "genesis:avians": [
+        "curious",
+        "wary",
+        "playful",
+        "calm",
+        "hungry"
+      ]
+    },
+    "cueDraw": "if fear>=80 frightened; else if fear>=50 wary; else if trust>=65 calm; else SHA256(utf8(contactSeed + \":tameCue:\" + turnIndex)) first unsigned 32 bits mod family cueDeck length; turnIndex starts 0; seed fixed for candidate/contact; all inputs server controlled",
+    "cueOverride": "fear>=80 frightened; else fear>=50 wary; else trust>=65 calm; else next deterministic species/world-seed cue; all cues revealed visibly before choice",
+    "actions": [
+      {
+        "id": "offer_food",
+        "ru": "Предложить подходящую еду",
+        "en": "Offer suitable food",
+        "successCues": [
+          "hungry",
+          "curious"
+        ],
+        "success": {
+          "trust": 24,
+          "fear": -6
+        },
+        "safeCues": [
+          "calm"
+        ],
+        "safe": {
+          "trust": 12,
+          "fear": -2
+        },
+        "mismatch": {
+          "trust": -2,
+          "fear": 12
+        },
+        "conditions": [
+          "appropriate species-safe food in inventory",
+          "player within 6 blocks"
+        ]
+      },
+      {
+        "id": "play_invite",
+        "ru": "Пригласить к игре",
+        "en": "Invite to play",
+        "successCues": [
+          "playful",
+          "curious"
+        ],
+        "success": {
+          "trust": 20,
+          "fear": -4
+        },
+        "safeCues": [
+          "calm"
+        ],
+        "safe": {
+          "trust": 10,
+          "fear": 0
+        },
+        "mismatch": {
+          "trust": -2,
+          "fear": 12
+        },
+        "conditions": [
+          "animal not panicking"
+        ]
+      },
+      {
+        "id": "soft_voice",
+        "ru": "Говорить спокойно",
+        "en": "Speak softly",
+        "successCues": [
+          "calm",
+          "wary"
+        ],
+        "success": {
+          "trust": 18,
+          "fear": -8
+        },
+        "safeCues": [
+          "frightened",
+          "curious",
+          "hungry"
+        ],
+        "safe": {
+          "trust": 8,
+          "fear": -4
+        },
+        "mismatch": {
+          "trust": 4,
+          "fear": 0
+        },
+        "conditions": [
+          "within 6 blocks"
+        ]
+      },
+      {
+        "id": "gentle_approach",
+        "ru": "Медленно приблизиться",
+        "en": "Approach slowly",
+        "successCues": [
+          "curious",
+          "calm"
+        ],
+        "success": {
+          "trust": 18,
+          "fear": 2
+        },
+        "safeCues": [
+          "hungry",
+          "playful"
+        ],
+        "safe": {
+          "trust": 8,
+          "fear": 4
+        },
+        "mismatch": {
+          "trust": -4,
+          "fear": 16
+        },
+        "conditions": [
+          "within 6 blocks",
+          "not already touching"
+        ]
+      },
+      {
+        "id": "give_space",
+        "ru": "Дать пространство",
+        "en": "Give space",
+        "successCues": [
+          "wary",
+          "frightened"
+        ],
+        "success": {
+          "trust": 12,
+          "fear": -18
+        },
+        "safeCues": [
+          "calm",
+          "curious",
+          "hungry",
+          "playful"
+        ],
+        "safe": {
+          "trust": 8,
+          "fear": -12
+        },
+        "mismatch": {
+          "trust": 8,
+          "fear": -12
+        },
+        "conditions": [
+          "remain within 16 blocks"
+        ]
+      },
+      {
+        "id": "gentle_touch",
+        "ru": "Осторожно погладить",
+        "en": "Make gentle contact",
+        "successCues": [
+          "calm"
+        ],
+        "success": {
+          "trust": 30,
+          "fear": 4
+        },
+        "safeCues": [],
+        "safe": {
+          "trust": 0,
+          "fear": 0
+        },
+        "mismatch": {
+          "trust": -6,
+          "fear": 22
+        },
+        "successConditions": [
+          "trust>=65",
+          "fear<=40"
+        ],
+        "conditions": [
+          "distance<=2.5 blocks",
+          "animal accessible"
+        ]
+      }
+    ],
+    "sameActionUseFactors": [
+      1.0,
+      0.6,
+      0.0
+    ],
+    "sameActionFactorAppliesTo": "positive trust only; calming fear reduction remains available",
+    "positiveFearTempered": "roundHalfUp(deltaFear * fearGainScale); only if deltaFear>0; negative fear changes unscaled",
+    "stepOrder": [
+      "validate contact and visible cue",
+      "select action band and constraints",
+      "multiply positive trust gain by repetition factor",
+      "apply TEMPER multiplier to positive fear",
+      "clamp trust/fear to 0..100",
+      "count this turn and committed outcome",
+      "check trust>=100, fear<80, >=3 distinct actions; else failure at fear>=100 or turn 6",
+      "commit adoption only on success"
+    ],
+    "successExample": {
+      "cues": [
+        "hungry",
+        "curious",
+        "calm",
+        "calm"
+      ],
+      "actions": [
+        "offer_food",
+        "play_invite",
+        "soft_voice",
+        "gentle_touch"
+      ],
+      "trust": [
+        20,
+        44,
+        64,
+        82,
+        100
+      ],
+      "fear": [
+        15,
+        9,
+        5,
+        0,
+        4
+      ]
+    },
+    "foodCost": "one suitable ordinary feed item on valid offer_food turn; invalid command consumes nothing",
+    "foodTagsByFounder": {
+      "wolf": [
+        "protein"
+      ],
+      "fox": [
+        "protein",
+        "berries"
+      ],
+      "hyena": [
+        "protein"
+      ],
+      "horse": [
+        "forage"
+      ],
+      "deer": [
+        "forage"
+      ],
+      "antelope": [
+        "forage"
+      ],
+      "bison": [
+        "forage"
+      ],
+      "boar": [
+        "roots",
+        "forage"
+      ],
+      "mosshorn": [
+        "forage"
+      ],
+      "raven": [
+        "seeds",
+        "protein"
+      ],
+      "owl": [
+        "protein"
+      ],
+      "hawk": [
+        "protein"
+      ]
+    },
+    "foodTagPolicy": "semantic tags must map to real safe Hytale items; without binding, offer_food is unavailable but other taming actions remain available; no invented item ID",
+    "failurePolicy": "No animal death; on interruption retain initialTrust + floor((currentTrust-initialTrust)*0.6), fear cools toward baseline, same candidate seed maintained; may retry after cooldown.",
+    "quickTaming": "After 3 tamings of same species, optional compact UI uses same validated choices, no guaranteed success or genetic change.",
+    "noMinigameFallback": "after observation and explicit consent, server simulates up to 6 normal turns; at each turn score every currently legal action as actualTrustGain - max(actualFearDelta,0) + 0.5*max(-actualFearDelta,0), where actual means after repeat/temperament/clamping; pick highest score with lexicographic action-ID tiebreak; when no legal move stop with NO_VALID_ACTION, no turn charged; normal failure and cooldown on six turns or fear 100; no candidate/genome reroll"
+  },
+  "research": {
+    "observation": {
+      "timeSeconds": 8,
+      "rangeBlocks": 16,
+      "reveals": [
+        "species",
+        "visible morphology",
+        "behavior cue"
+      ],
+      "doesNotReveal": [
+        "hidden variants",
+        "full genome"
+      ]
+    },
+    "geneticScan": {
+      "timeSeconds": 12,
+      "completeGenePairsRevealedPerUse": 4,
+      "maxScansForFullGenotype": 7,
+      "repeatCooldownSeconds": 30,
+      "requires": [
+        "owned companion OR unlocked wild candidate scanning interaction",
+        "valid range and permission"
+      ],
+      "reveals": [
+        "visible expression",
+        "up to four previously undiscovered complete gene pairs in stable deterministic order including both variants"
+      ],
+      "discoveredVariantsPersist": true
+    },
+    "familyTiers": {
+      "base": {
+        "steps": [],
+        "magicRate": 0.06
+      },
+      "discovery": {
+        "steps": [
+          "analyze 2 distinct wild genotype profiles in family",
+          "complete 1 distinct research route"
+        ],
+        "magicRate": 0.12
+      },
+      "mastery": {
+        "steps": [
+          "record one pair hybrid in family",
+          "complete 2 different advanced family challenges",
+          "perform 1 genetic comparison"
+        ],
+        "magicRate": 0.22
+      }
+    },
+    "codeVisibility": "always or after_analysis from genesisCode.visibility; public passport never encodes undisclosed variants"
+  },
+  "breeding": {
+    "eligibility": [
+      "adult or veteran",
+      "same genetic family",
+      "both owners authorize",
+      "welfare each>=40",
+      "no active exhaustion/death/cooldown",
+      "same accessible enclosure",
+      "one free Spark slot reserved",
+      "no concurrent parent sessions"
+    ],
+    "minimumWelfare": 40,
+    "parentDistanceMaxBlocks": 12,
+    "environmentScoreRange": [
+      0,
+      100
+    ],
+    "environmentScore": {
+      "shelter": 25,
+      "foodAndWater": 25,
+      "restingPlace": 25,
+      "safeSpace": 25
+    },
+    "environmentChecks": {
+      "shelter": "valid roof/covered resting area within 8 blocks of parents",
+      "foodAndWater": "two valid feed portions and accessible water source within 8 blocks",
+      "restingPlace": "two non-overlapping eligible rest spots within 8 blocks",
+      "safeSpace": "navigable enclosure without active hostile NPC within 12 blocks and no lethal hazard"
+    },
+    "environmentMultiplier": "clamp(0.8 + 0.003 * environmentScore, 0.8, 1.1)",
+    "baseSameForm": 0.9,
+    "baseDifferentFormSameFamily": 0.7,
+    "manualBonus": "1 + 0.15 * harmonyScore/100",
+    "maxSuccess": 0.95,
+    "harmony": {
+      "rounds": [
+        {
+          "id": "habitat",
+          "ru": "Подготовка места",
+          "en": "Prepare habitat",
+          "correct": "choose a matching response to the weakest environmental indicator in frozen snapshot; does not edit world blocks",
+          "safe": "choose a matching response to an already satisfied indicator",
+          "wrong": "choose a response not matching any available indicator"
+        },
+        {
+          "id": "signals",
+          "ru": "Поведение пары",
+          "en": "Read parent signals",
+          "correct": "choose displayed non-stressing interaction",
+          "safe": "pause and observe",
+          "wrong": "force interaction contrary to visible signal"
+        },
+        {
+          "id": "rhythm",
+          "ru": "Гармония",
+          "en": "Find the rhythm",
+          "correct": "match displayed 3-step pattern",
+          "safe": "match 2 of 3",
+          "wrong": "match 0-1 of 3"
+        }
+      ],
+      "scores": {
+        "correct": 100,
+        "safe": 50,
+        "wrong": 0
+      },
+      "final": "roundHalfUp(sum(roundScore)/3)",
+      "highScoreThreshold": 80,
+      "highScoreCooldownReduction": 0.1,
+      "noReactionTimer": true,
+      "disconnect": "same operation resumes for 120s; timeout uses score 0; outcome cannot reroll"
+    },
+    "probability": "min(0.95, baseProbability * environmentalMultiplier * manualBonus); automated mode uses harmonyScore=0",
+    "cooldown": "max(5min, 10min*(1 - 0.1 if harmonyScore>=80 else 1))",
+    "outcome": "one successful birth->one Life Spark with immutable genome; failed attempt->zero Sparks; both consume attempt/cooldown",
+    "geneticAlgorithm": "Mendelian each gene one copy from each parent, then a separate tiered eligible mutation draw; no influence from harmony score",
+    "mutation": {
+      "categoriesOrder": [
+        "magical",
+        "physiological",
+        "behavioral",
+        "cosmetic"
+      ],
+      "exclusiveSingleDraw": true,
+      "maxEventsPerBirth": 1,
+      "noneWhenCategoryHasNoEligibleVariant": true,
+      "magicGuarantee": "once per player and family at mastery: force first magic event by 7th eligible successful birth with ARCANA quiet/quiet, never override normal inheritance"
+    },
+    "sparkFilter": "unknown variants => KEEP, never auto-dispersed; auto mode explicitly opted in; no material refund"
+  },
+  "sparks": {
+    "defaultCapacity": 16,
+    "expandedCapacity": 48,
+    "operations": [
+      "inspect",
+      "compare",
+      "keep",
+      "tag",
+      "disperse",
+      "manifest"
+    ],
+    "manifestRequirements": [
+      "Spark status STORED",
+      "owner permission",
+      "free nursery slot",
+      "matching model assets",
+      "operationId and storage consistency"
+    ],
+    "manifestOnSuccess": "atomically consume Spark once and create one creatureId with infant state; never return same Spark",
+    "disperse": "irreversible, no items returned, preserved audit event; cannot disperse unknown by default",
+    "researchReveal": "never serialize hidden variants to unprivileged clients unless server policy allows"
+  },
+  "growth": {
+    "initialNeeds": {
+      "satiety": 70,
+      "comfort": 70,
+      "rest": 70
+    },
+    "needDecayPer10ActiveMinutes": {
+      "satiety": 8,
+      "comfort": 6,
+      "rest": 5
+    },
+    "needsRange": [
+      0,
+      100
+    ],
+    "welfareMultiplier": "0.90+0.001*mean(satiety,comfort,rest)",
+    "careActions": [
+      {
+        "id": "feed",
+        "ru": "Покормить",
+        "en": "Feed",
+        "need": "satiety",
+        "delta": 25,
+        "bond": 2
+      },
+      {
+        "id": "clean_and_comfort",
+        "ru": "Привести место в порядок",
+        "en": "Make nest comfortable",
+        "need": "comfort",
+        "delta": 22,
+        "bond": 2
+      },
+      {
+        "id": "settle_to_rest",
+        "ru": "Уложить отдыхать",
+        "en": "Settle to rest",
+        "need": "rest",
+        "delta": 25,
+        "bond": 2
+      },
+      {
+        "id": "gentle_play",
+        "ru": "Немного поиграть",
+        "en": "Gentle play",
+        "need": "comfort",
+        "delta": 10,
+        "bond": 3
+      },
+      {
+        "id": "observe_reaction",
+        "ru": "Понаблюдать за реакцией",
+        "en": "Observe reaction",
+        "need": null,
+        "delta": 0,
+        "bond": 1
+      }
+    ],
+    "careBondAndMilestones": "only first distinct care action per stage awards bond and a milestone; repeated actions restore needs after cooldown but award no bond",
+    "sameCareCooldownMinutes": 3,
+    "stageMinutes": {
+      "infant": 15,
+      "juvenile": 45
+    },
+    "stageMilestoneBonus": "0.05 for each distinct care milestone, cap 0.25",
+    "maxOfflineMinutes": 240,
+    "offlineHasNoXp": true,
+    "recoverMissedLessons": true,
+    "neglectDeath": false,
+    "stageTransition": "single durable transition, same creatureId, replace ECS projection after commit; infant stationary -> juvenile NPC -> adult role eligible"
+  },
+  "xp": {
+    "maxLevel": 30,
+    "nextLevelFormula": "80+18*(level-1)+3*max(0,level-10)^2",
+    "totalXpTo30": 17038,
+    "firstCompletionMissionsSource": "contentCatalog.trainingMissions",
+    "missionXpTotal": 535,
+    "preCompanionMissionXp": "first-trail award is a single pending account credit and is claimed once by the first eligible juvenile; it cannot duplicate or accrue by replaying the pre-tame mission",
+    "repeatWindowMinutes": 20,
+    "repeatMultipliers": [
+      1.0,
+      0.4,
+      0.1,
+      0.0
+    ],
+    "repeatableActions": {
+      "safeTraining": 15,
+      "meaningfulScouting": 18,
+      "authorizedDelivery": 25,
+      "defensiveEncounter": 25
+    },
+    "eventIdDeduplication": true,
+    "passiveXp": false,
+    "globalDailyCap": false,
+    "bondEvents": {
+      "firstCareActionEachKind": 2,
+      "firstMissionCompletion": 3,
+      "successfulAdventure": 2,
+      "spamCommand": 0
+    },
+    "veteran": {
+      "minLevel": 25,
+      "minBond": 75,
+      "needsDistinctAchievements": 3,
+      "mentorXpBonusMax": 0.1
+    }
+  },
+  "roles": {
+    "catalogSource": "contentCatalog.roles and forms[*].allowedRoles",
+    "adultRequired": true,
+    "learnedUnlockLevels": [
+      12,
+      20,
+      28
+    ],
+    "activeRoleAbilitySlots": 2,
+    "retraining": "change primary role at rest/safe location, 10 minute cooldown; preserve general XP and history, incompatible equipment retained in storage",
+    "retrainingCooldownMinutes": 10,
+    "roleAbilityStaminaCostsByUnlockLevel": {
+      "guard": {
+        "12": 20,
+        "20": 25,
+        "28": 35
+      },
+      "hunter": {
+        "12": 15,
+        "20": 25,
+        "28": 30
+      },
+      "mount": {
+        "12": 0,
+        "20": 25,
+        "28": 0
+      },
+      "hauler": {
+        "12": 0,
+        "20": 0,
+        "28": 0
+      },
+      "scout": {
+        "12": 0,
+        "20": 15,
+        "28": 25
+      },
+      "producer": {
+        "12": 0,
+        "20": 0,
+        "28": 0
+      },
+      "support": {
+        "12": 20,
+        "20": 25,
+        "28": 30
+      }
+    },
+    "passiveRoleAbilities": "cost 0, no activation or cooldown; equipped/eligible while role active; only active cast abilities consume the two chosen slots",
+    "commandValidation": "Follow/Stay/ReturnHome must not randomly fail due to low bond; Attack requires hostile eligible target; combat ability requires stamina and cooldown",
+    "production": {
+      "baseCycleActiveCareMinutes": 20,
+      "baseQuantity": 1,
+      "dailyBaseCycleCap": 6,
+      "roleSpecificMaterials": {
+        "bison": "shed_fiber",
+        "mosshorn": "moss_fiber",
+        "bison_mosshorn": "shed_fiber",
+        "boar_mosshorn": "moss_fiber",
+        "heavy_triad": "shed_fiber"
+      },
+      "fallback": "server must map symbolic resource to valid existing item or disable production for form, never fabricate item ID"
+    },
+    "cargo": "slots from computed genetics, equipment compatibility and role; item ownership unique; no duping on dismiss or death",
+    "magic": "genetics grants potential, age/training allows activation; one active innate spell, effect/cost/CD from contentCatalog.magicSpells"
+  },
+  "lifecycle": {
+    "summonCombatAllowedDefault": false,
+    "combatExitGraceSeconds": 10,
+    "dismissCombatAllowedDefault": true,
+    "summonSteps": [
+      "permission and owner check",
+      "alive/reserve state",
+      "cooldown, distance and combat check",
+      "safe position search",
+      "atomic activationEpoch and state transition",
+      "world NPC projection ack",
+      "recheck combat before becoming interactive; roll back on changed combat"
+    ],
+    "dismissSteps": [
+      "permission, no prohibited mount/transfer",
+      "if combat 4-sec interruption-aware channel",
+      "commit state and invalidate activationEpoch",
+      "safely remove projection"
+    ],
+    "deathModes": [
+      "instant",
+      "revival_station",
+      "permadeath"
+    ],
+    "default": "instant",
+    "maxRevivesDefault": null,
+    "revivalChargeCost": 0,
+    "reviveCountOn": "successful revival only",
+    "stationRecovery": {
+      "hpFraction": 0.6,
+      "staminaFraction": 0.5,
+      "temporaryStatMultiplier": 0.9,
+      "durationSeconds": 180,
+      "abilityLockSeconds": 30
+    },
+    "instantRecovery": {
+      "hpFraction": 1,
+      "staminaFraction": 1,
+      "temporaryStatMultiplier": 1,
+      "durationSeconds": 0,
+      "abilityLockSeconds": 0
+    },
+    "recoverPreserves": [
+      "genome",
+      "creatureId",
+      "experience",
+      "skills",
+      "bond",
+      "cargo",
+      "pedigree"
+    ],
+    "deathFinal": "permanent tombstone record preserved for chronicles; no gameplay spawn"
+  },
+  "guide": {
+    "steps": [
+      "findTrail",
+      "observeCandidate",
+      "tame",
+      "commands",
+      "geneCard",
+      "choosePairAndHarmony",
+      "cradleAndSpark",
+      "raiseAndChooseRole"
+    ],
+    "freeRewardPets": false,
+    "skippable": true,
+    "resumable": true,
+    "accessibility": "no mandatory reaction timer, server validates prompts; alternative text cues and high contrast"
+  },
+  "storage": {
+    "required": [
+      "unique creatureId/SparkId",
+      "operationId deduplication",
+      "revision CAS",
+      "activationEpoch fencing",
+      "durable outbox",
+      "provider-independent atomic unit of work",
+      "crash recovery"
+    ],
+    "providers": [
+      "hytale_native",
+      "sqlite",
+      "postgresql"
+    ],
+    "providerFallback": "fail closed if data unsafe, never auto-replace live store",
+    "serverAuthority": "all game modifications, RNG, combat state, credits and item changes are server verified",
+    "crossWrite": "no assumed ACID transaction across ECS and external DB; use durable intent + projection reconciler"
+  }
+}

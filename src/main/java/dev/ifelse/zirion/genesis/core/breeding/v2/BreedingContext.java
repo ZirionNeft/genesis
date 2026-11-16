@@ -10,7 +10,8 @@ public record BreedingContext(long configRevision, ServerConfig config, CatalogB
     public BreedingContext {
         if (configRevision < 0) throw new IllegalArgumentException("Negative config revision");
         Objects.requireNonNull(config); Objects.requireNonNull(catalogs);
-        if (!config.genetics().registries().equals(catalogs.defaults().genetics().registries())
+        if (!config.gameplayRules().equals(catalogs.defaults().gameplayRules())
+                || !config.genetics().registries().equals(catalogs.defaults().genetics().registries())
                 || config.balance().geneticStatMultiplierMin().compareTo(catalogs.defaults().balance().geneticStatMultiplierMin()) != 0
                 || config.balance().geneticStatMultiplierMax().compareTo(catalogs.defaults().balance().geneticStatMultiplierMax()) != 0) {
             throw new IllegalArgumentException("Attempt config requires different genetic definitions");

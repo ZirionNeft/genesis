@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SignaturePassiveResolverTest {
     private static final CatalogBundle BUNDLE = new CatalogLoader().loadBundled(SignaturePassiveResolverTest.class.getClassLoader());
     private static final SignaturePassiveResolver RESOLVER = new SignaturePassiveResolver(BUNDLE);
-    private static final JsonObject CONTENT = document("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json");
+    private static final JsonObject CONTENT = document("Genesis_GDD_v0.8_Content_Catalog_v1.json");
     private static final JsonObject GRAPH = document("Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json");
 
     @Test
@@ -158,7 +158,7 @@ class SignaturePassiveResolverTest {
         var stale = new ExpressionRules.References(refs.expression(), refs.geneSchema(), refs.hybridGraph(), refs.morphology(), refs.contentCatalogId(), "0".repeat(64));
         var staleCatalog = new SignaturePassiveCatalog(stale, original.roles(), original.forms());
         assertThrows(IllegalArgumentException.class, () -> new CatalogBundle(BUNDLE.defaults(), BUNDLE.families(), BUNDLE.hybridGraph(), BUNDLE.expressionRules(),
-                BUNDLE.mutations(), staleCatalog, BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents()));
+                BUNDLE.mutations(), staleCatalog, BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents()));
     }
 
     @Test

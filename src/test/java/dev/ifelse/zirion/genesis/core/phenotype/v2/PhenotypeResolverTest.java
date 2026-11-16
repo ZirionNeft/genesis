@@ -27,7 +27,7 @@ class PhenotypeResolverTest {
     private static final CatalogBundle BUNDLE = new CatalogLoader().loadBundled(PhenotypeResolverTest.class.getClassLoader());
     private static final PhenotypeResolver RESOLVER = new PhenotypeResolver(BUNDLE);
     private static final JsonObject CONTENT = JsonParser.parseString(new String(BUNDLE.documents()
-            .get("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
+            .get("Genesis_GDD_v0.8_Content_Catalog_v1.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
 
     @Test
     void all111PairRulesMatchIndependentRationalPythonVectors() throws Exception {
@@ -212,11 +212,11 @@ class PhenotypeResolverTest {
                 refs.geneSchema(), refs.hybridGraph(), refs.morphology(), refs.contentCatalogId(), refs.contentCatalogSha256());
         var rules = new ExpressionRules(stale, original.policy(), original.genes(), original.founderStats(), original.spellMap());
         assertThrows(IllegalArgumentException.class, () -> new CatalogBundle(BUNDLE.defaults(), BUNDLE.families(), BUNDLE.hybridGraph(),
-                rules, BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents()));
+                rules, BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents()));
         var extraBase = new TreeMap<>(original.founderStats()); extraBase.put(id("wolf_fox"), extraBase.get(id("wolf")));
         var hybridBaseline = new ExpressionRules(refs, original.policy(), original.genes(), extraBase, original.spellMap());
         assertThrows(IllegalArgumentException.class, () -> new CatalogBundle(BUNDLE.defaults(), BUNDLE.families(), BUNDLE.hybridGraph(),
-                hybridBaseline, BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents()));
+                hybridBaseline, BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents()));
     }
 
     private static CatalogBundle withBodyRule(ExpressionRules.PairRule replacement) {
@@ -227,7 +227,7 @@ class PhenotypeResolverTest {
         genes.put(id("body_frame"), new ExpressionRules.GeneRules(gene.families(), gene.visualSlot(), pairs));
         var rules = new ExpressionRules(original.references(), original.policy(), genes, original.founderStats(), original.spellMap());
         return new CatalogBundle(BUNDLE.defaults(), BUNDLE.families(), BUNDLE.hybridGraph(), rules, BUNDLE.mutations(), BUNDLE.signaturePassives(),
-                BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents());
+                BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents());
     }
 
     private static Genome neutral(FamilyGeneSchema schema, ContentId founder) {

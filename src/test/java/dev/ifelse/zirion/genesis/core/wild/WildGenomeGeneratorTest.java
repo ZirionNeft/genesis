@@ -99,7 +99,7 @@ class WildGenomeGeneratorTest {
         var retained = new WildGenomeGenerator(runtime.snapshot().wildContext(POLICY));
         var request = request(WOLF, 42, Affinity.ORDINARY);
         var first = retained.observe(request, Optional.empty());
-        var json = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.7_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
+        var json = JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.8_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject();
         json.getAsJsonObject("genetics").getAsJsonObject("wildArcana").addProperty("ordinaryCandidateRate", BigDecimal.ONE);
         runtime.reload(new ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8)), "test");
         assertEquals(1, runtime.snapshot().revision());

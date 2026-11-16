@@ -70,6 +70,27 @@ class CatalogValidationTest(unittest.TestCase):
     def test_coherent_in_memory_fixture_passes(self):
         self.assertTrue(self.report().valid)
 
+    def test_gameplay_order_and_version_are_not_silently_accepted(self):
+        self.documents["gameplay"]["breeding"]["mutation"]["categoriesOrder"].reverse()
+        self.assert_issue("GAMEPLAY_ALGORITHM")
+        self.documents = copy.deepcopy(self.fixture)
+        self.documents["gameplay"]["version"] = 2
+        self.assert_issue("GAMEPLAY_VERSION")
+
+    def test_gameplay_registry_reference_is_checked(self):
+        self.documents["gameplay"]["references"]["geneSchema"] = "genesis:genes@1"
+        self.assert_issue("GAMEPLAY_REFERENCE")
+
+    def test_gameplay_mirrors_cover_growth_research_and_lifecycle(self):
+        for path in [("growth", "stageMinutes", "infant"),
+                     ("research", "familyTiers", "base", "magicRate"),
+                     ("lifecycle", "stationRecovery", "hpFraction")]:
+            self.documents = copy.deepcopy(self.fixture)
+            value = self.documents["gameplay"]
+            for key in path[:-1]: value = value[key]
+            value[path[-1]] = 999
+            self.assert_issue("CONFIG_MIRROR")
+
     def test_missing_horn_family_is_rejected_even_with_matching_hash(self):
         self.documents["expression"]["genes"]["HORN_FORM"]["families"] = ["genesis:heavies"]
         report = self.assert_issue("FAMILY_GENE_MEMBERSHIP", "/genes/HORN_FORM/families")
@@ -194,6 +215,19 @@ class InputAndCliTest(unittest.TestCase):
         self.assertFalse(report.valid)
         self.assertEqual(report.issues[0].code, "INPUT", report.issues)
         return report
+
+    def test_raw_gameplay_digest_includes_whitespace(self):
+        path = self.directory / audit.FILES["gameplay"]
+        path.write_bytes(path.read_bytes() + b" ")
+        report = audit.validate_directory(self.directory)
+        self.assertFalse(report.valid)
+        self.assertTrue(any(issue.code == "FINGERPRINT" for issue in report.issues))
+
+    def test_malformed_config_returns_structured_failure(self):
+        (self.directory / audit.FILES["config"]).write_text("[]", encoding="utf-8")
+        report = audit.validate_directory(self.directory)
+        self.assertFalse(report.valid)
+        self.assertEqual(report.issues[0].code, "STRUCTURE")
 
     def test_duplicate_json_keys_are_rejected(self):
         report = self.write_schema('{"id":"genesis:genes","id":"forged:genes"}')

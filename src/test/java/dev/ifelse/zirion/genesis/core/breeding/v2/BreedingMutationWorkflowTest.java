@@ -31,7 +31,7 @@ class BreedingMutationWorkflowTest {
     private static final CatalogBundle BUNDLE = new CatalogLoader().loadBundled(BreedingMutationWorkflowTest.class.getClassLoader());
     private static final BreedingContext CONTEXT = new BreedingContext(0, BUNDLE.defaults(), BUNDLE);
     private static final JsonObject INPUTS = read("/breeding-v2-vectors.json");
-    private static final JsonObject VECTORS = read("/mutation-v2-vectors.json");
+    private static final JsonObject VECTORS = read("/mutation-v3-vectors.json");
     private static final UUID PLAYER = new UUID(0, 8);
     private static final BreedingMutationWorkflow WORKFLOW = new BreedingMutationWorkflow(CONTEXT, Set.of());
 
@@ -61,6 +61,24 @@ class BreedingMutationWorkflowTest {
             }
             assertEquals(BUNDLE.families().get(request.research().familyId()).createGenome(pairs), child.genome());
             for (var gene : FamilyGeneSchema.HERITAGE_GENES) assertEquals(child.inherited().inherited().genes().get(gene), child.genome().genes().get(gene));
+        }
+    }
+
+    @Test
+    void retainedLegacyWorkflowUsesOriginalMutationVectorsAndAlgorithmLabels() {
+        for (var entry : read("/mutation-v2-vectors.json").getAsJsonArray("workflow")) {
+            var row = entry.getAsJsonObject();
+            var replay = new Replay(LEGACY_ALGORITHMS, new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot().breedingContext(), request(row.get("inputIndex").getAsInt()), Set.of());
+            var result = BreedingMutationWorkflow.replay(replay);
+            if (row.get("expected").isJsonNull()) { assertInstanceOf(Failed.class, result); continue; }
+            var child = assertInstanceOf(Conceived.class, result);
+            assertEquals(LEGACY_ALGORITHMS, child.replay().algorithms());
+            assertEquals(result, BreedingMutationWorkflow.replay(child.replay()));
+            var expected = row.getAsJsonObject("expected");
+            if (expected.has("id")) {
+                assertEquals(expected.get("id").getAsString(), child.mutation().change().orElseThrow().mutationId().toString());
+                assertEquals(expected.get("copy").getAsInt(), child.mutation().change().orElseThrow().copyIndex());
+            } else assertEquals(expected.get("reason").getAsString(), child.mutation().unchangedReason().orElseThrow().name());
         }
     }
 
@@ -174,6 +192,6 @@ class BreedingMutationWorkflowTest {
         try (var r = new InputStreamReader(BreedingMutationWorkflowTest.class.getResourceAsStream(path), StandardCharsets.UTF_8)) { return JsonParser.parseReader(r).getAsJsonObject(); }
         catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
-    private static JsonObject config() { return JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.7_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject(); }
+    private static JsonObject config() { return JsonParser.parseString(new String(BUNDLE.documents().get("Genesis_GDD_v0.8_Server_Config.json").copy(), StandardCharsets.UTF_8)).getAsJsonObject(); }
     private static ByteArrayInputStream stream(JsonObject json) { return new ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8)); }
 }

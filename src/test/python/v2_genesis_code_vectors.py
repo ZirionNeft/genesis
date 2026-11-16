@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import zlib
 
-ROOT = Path(__file__).resolve().parents[3] / "specs/Genesis_GDD_v0.7"
+ROOT = Path(__file__).resolve().parents[3] / "specs"
 
 
 def canonical(value):
@@ -36,8 +36,8 @@ def generate():
     def read(name):
         return json.loads((ROOT / name).read_text(encoding="utf-8"))
     schema = read("Genesis_GDD_v0.7_Gene_Schema_v2.json")
-    content = read("Genesis_v0.7_Stage_08B_Content_Catalog_v1.json")
-    config = read("Genesis_GDD_v0.7_Server_Config.json")
+    content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
+    config = read("Genesis_GDD_v0.8_Server_Config.json")
     expression = read("Genesis_v0.7_Stage_10_Expression_Rules_v2.json")
     cases = []
     for index, form in enumerate(content["forms"]):

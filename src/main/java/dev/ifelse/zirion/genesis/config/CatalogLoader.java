@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
 import static dev.ifelse.zirion.genesis.config.CatalogDocument.*;
 import static dev.ifelse.zirion.genesis.config.StrictJson.error;
 
-/** Validates all six sources before returning any frozen v2 definitions. No Python, fallback or allowlist. */
+/** Validates all seven sources before returning any frozen v2 definitions. No Python, fallback or allowlist. */
 public final class CatalogLoader {
     private static final Set<String> STATS = Set.of("hp", "attack", "armor", "speedBps", "stamina", "cargoSlots", "senseRadius");
     private static final Set<String> FAMILIES = Set.of("genesis:canids", "genesis:runners", "genesis:heavies", "genesis:avians");
@@ -66,7 +66,7 @@ public final class CatalogLoader {
 
     /** Copies supplied bytes before parsing; a failure never returns a partial bundle. */
     public CatalogBundle load(Map<CatalogDocument, byte[]> input) {
-        if (!input.keySet().equals(Set.of(values()))) throw error("INPUT", "catalogs#", "Exactly six design documents are required");
+        if (!input.keySet().equals(Set.of(values()))) throw error("INPUT", "catalogs#", "Exactly seven design documents are required");
         var documents = new EnumMap<CatalogDocument, JsonNode>(CatalogDocument.class);
         var snapshots = new TreeMap<String, ImmutableBytes>();
         for (CatalogDocument document : values()) {
@@ -155,7 +155,8 @@ public final class CatalogLoader {
         return new CatalogBundle(defaults, schemas, graph, expression,
                 decodeMutations(c, pins.geneSchema().fingerprint(), schemas),
                 decodeSignaturePassives(c, e, expression.references(), graph),
-                c.field("catalogVersion").id(), DesignFingerprint.sha256(c), snapshots);
+                c.field("catalogVersion").id(), DesignFingerprint.sha256(c),
+                GameplayRulesLoader.load(docs.get(GAMEPLAY), defaults, cfg, snapshots.get(GAMEPLAY.filename())), snapshots);
     }
 
     private SignaturePassiveCatalog decodeSignaturePassives(JsonNode content, JsonNode expression,

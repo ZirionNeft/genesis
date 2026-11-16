@@ -221,13 +221,13 @@ class HybridGraphTest {
         var stalePin = new RegistryFingerprint(GRAPH.reference().reference(), "0".repeat(64));
         var staleGraph = new HybridGraph(stalePin, GRAPH.families(), GRAPH.forms(), edges());
         assertThrows(IllegalArgumentException.class, () -> new CatalogBundle(BUNDLE.defaults(), BUNDLE.families(),
-                staleGraph, BUNDLE.expressionRules(), BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents()));
+                staleGraph, BUNDLE.expressionRules(), BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents()));
         var original = BUNDLE.families().get(id("canids"));
         var schemas = new TreeMap<>(BUNDLE.families());
         schemas.put(id("canids"), new FamilyGeneSchema(new RegistryFingerprint(original.reference().reference(), "0".repeat(64)),
                 original.familyId(), original.founders(), original.genes()));
         assertThrows(IllegalArgumentException.class, () -> new CatalogBundle(BUNDLE.defaults(), schemas,
-                GRAPH, BUNDLE.expressionRules(), BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.documents()));
+                GRAPH, BUNDLE.expressionRules(), BUNDLE.mutations(), BUNDLE.signaturePassives(), BUNDLE.contentCatalogId(), BUNDLE.contentCatalogSha256(), BUNDLE.gameplayRules(), BUNDLE.documents()));
     }
 
     private static ContentId id(String path) { return ContentId.parse("genesis:" + path); }

@@ -29,6 +29,11 @@ final class CatalogFixtures {
     static Map<CatalogDocument, byte[]> bytes(Map<CatalogDocument, JsonObject> documents) {
         var result = new EnumMap<CatalogDocument, byte[]>(CatalogDocument.class);
         documents.forEach((key, value) -> result.put(key, value.toString().getBytes(StandardCharsets.UTF_8)));
+        try {
+            byte[] originalRules = originals().get(CatalogDocument.GAMEPLAY);
+            var parsed = JsonParser.parseString(new String(originalRules, StandardCharsets.UTF_8));
+            if (parsed.equals(documents.get(CatalogDocument.GAMEPLAY))) result.put(CatalogDocument.GAMEPLAY, originalRules);
+        } catch (Exception exception) { throw new IllegalStateException(exception); }
         return result;
     }
 

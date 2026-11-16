@@ -231,5 +231,12 @@
     "geneticStatMultiplierMax": 1.35,
     "learnedRoleAbilitySlots": 2,
     "maxInnateActiveSpells": 1
+  },
+  "gameplayRules": {
+    "id": "genesis:gameplay_rules",
+    "version": 1,
+    "file": "Genesis_GDD_v0.8_Gameplay_Rules.json",
+    "sha256": "f082a9e04a147c272ba50ec56adc850c3eb2b75a55d70f82c4531e8bcb343261",
+    "authority": "normative; additional detail; explicit server override fields take precedence for defaults"
   }
 }

@@ -53,11 +53,11 @@ tasks.processResources {
     )
     inputs.properties(metadata)
     filesMatching("manifest.json") { expand(metadata) }
-    from(layout.projectDirectory.dir("specs/Genesis_GDD_v0.7")) {
+    from(layout.projectDirectory.dir("specs")) {
         include("Genesis_GDD_v0.7_Gene_Schema_v2.json", "Genesis_GDD_v0.7_Morphology_Set_v2.json",
-            "Genesis_GDD_v0.7_Server_Config.json", "Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json",
-            "Genesis_v0.7_Stage_08B_Content_Catalog_v1.json", "Genesis_v0.7_Stage_10_Expression_Rules_v2.json")
-        into("genesis/catalogs/v0.7")
+            "Genesis_GDD_v0.8_Server_Config.json", "Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json",
+            "Genesis_GDD_v0.8_Content_Catalog_v1.json", "Genesis_v0.7_Stage_10_Expression_Rules_v2.json", "Genesis_GDD_v0.8_Gameplay_Rules.json")
+        into("genesis/catalogs/v0.8")
     }
 }
 
@@ -76,7 +76,7 @@ tasks.test {
     inputs.file(pluginJar.flatMap { it.archiveFile })
     systemProperty("genesis.pluginJar", pluginJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("genesis.hytaleVersion", hytaleVersion)
-    val gddDirectory = layout.projectDirectory.dir("specs/Genesis_GDD_v0.7")
+    val gddDirectory = layout.projectDirectory.dir("specs")
     inputs.files(fileTree(gddDirectory) { include("*.json") })
     systemProperty("genesis.gddDirectory", gddDirectory.asFile.absolutePath)
 }
@@ -179,7 +179,7 @@ val pythonExecutable = providers.gradleProperty("pythonExecutable").getOrElse("p
 
 tasks.register<Exec>("testGddCatalogValidator") {
     group = "verification"
-    description = "Tests the read-only v0.7 design catalog validator (requires Python 3.10+)."
+    description = "Tests the read-only v0.8 design catalog validator (requires Python 3.10+)."
     workingDir(layout.projectDirectory)
     commandLine(pythonExecutable, "-B", "-m", "unittest", "discover",
         "-s", "src/test/python", "-p", "test_gdd_v07_validator.py")
@@ -187,9 +187,32 @@ tasks.register<Exec>("testGddCatalogValidator") {
 
 tasks.register<Exec>("verifyGddCatalogs") {
     group = "verification"
-    description = "Audits the supplied v0.7 design JSON without changing sources (requires Python 3.10+)."
+    description = "Audits the supplied v0.8 design JSON without changing sources (requires Python 3.10+)."
     workingDir(layout.projectDirectory)
     commandLine(pythonExecutable, "-B", "tools/validate_gdd_v07.py", "--json")
+}
+
+// Build the supplied design archive outside the reference staging directory.
+val packageGddReference = tasks.register<Zip>("packageGddReference") {
+    from("specs") { include("*.json", "*.md", "*.py") }
+    destinationDirectory.set(layout.buildDirectory.dir("gdd-package"))
+    archiveFileName.set("Genesis_GDD_v0.8_Package.zip")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+val stageGddReference = tasks.register<Sync>("stageGddReference") {
+    from("specs") { include("*.json", "*.md", "*.py") }
+    from(packageGddReference.flatMap { it.archiveFile })
+    into(layout.buildDirectory.dir("gdd-v0.8"))
+}
+tasks.register<Exec>("testGddGameplayReference") {
+    group = "verification"
+    description = "Runs the v0.8 reference suite against a reproducible staged design package."
+    dependsOn(stageGddReference)
+    workingDir(layout.projectDirectory)
+    commandLine(pythonExecutable, "-B", "-m", "unittest", "discover",
+        "-s", layout.buildDirectory.dir("gdd-v0.8").get().asFile.absolutePath,
+        "-p", "test_genesis_v08.py")
 }
 
 val stagePlugin = tasks.register<Copy>("stagePlugin") {
@@ -203,8 +226,8 @@ val stagePlugin = tasks.register<Copy>("stagePlugin") {
 
 tasks.register("verifyDevelopment") {
     group = "verification"
-    description = "Runs the build, JAR checks and both GDD audits together; live client/server acceptance is separate."
-    dependsOn("build", "verifyPluginJar", "testGddCatalogValidator", "verifyGddCatalogs")
+    description = "Runs the build, JAR checks and GDD catalog and reference audits together; live client/server acceptance is separate."
+    dependsOn("build", "verifyPluginJar", "testGddCatalogValidator", "verifyGddCatalogs", "testGddGameplayReference")
 }
 
 val hytaleAssetsFile = providers.gradleProperty("hytaleAssets").orNull?.let { file(it) }

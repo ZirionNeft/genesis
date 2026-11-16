@@ -19,7 +19,7 @@ class CatalogLoaderTest {
     void shippedBundleLoadsAllFamilySchemas() {
         var bundle = new CatalogLoader().loadBundled(getClass().getClassLoader());
         assertEquals(4, bundle.families().size());
-        assertEquals(6, bundle.documents().size());
+        assertEquals(7, bundle.documents().size());
         for (var entry : Map.of("canids", 26, "runners", 27, "heavies", 27, "avians", 28).entrySet()) {
             assertEquals(entry.getValue(), bundle.families().get(
                     dev.ifelse.zirion.genesis.core.genetics.ContentId.parse("genesis:" + entry.getKey())).genes().size());
@@ -46,7 +46,7 @@ class CatalogLoaderTest {
     }
 
     @Test
-    void sixPackagedDocumentsExactlyMatchSourceBytes() throws Exception {
+    void sevenPackagedDocumentsExactlyMatchSourceBytes() throws Exception {
         var expected = CatalogFixtures.originals();
         try (var jar = new JarFile(System.getProperty("genesis.pluginJar"))) {
             for (CatalogDocument file : values()) {
@@ -74,7 +74,7 @@ class CatalogLoaderTest {
     void coherentFixtureLoadsAllFamilySchemasWithoutMutableJsonEscaping() throws Exception {
         var json = CatalogFixtures.coherent(); var input = CatalogFixtures.bytes(json);
         var bundle = new CatalogLoader().load(input);
-        assertEquals(4, bundle.families().size()); assertEquals(6, bundle.documents().size());
+        assertEquals(4, bundle.families().size()); assertEquals(7, bundle.documents().size());
         assertEquals(26, bundle.families().get(dev.ifelse.zirion.genesis.core.genetics.ContentId.parse("genesis:canids")).genes().size());
         byte[] expected = bundle.documents().get(SCHEMA.filename()).copy();
         input.get(SCHEMA)[0] = 0;

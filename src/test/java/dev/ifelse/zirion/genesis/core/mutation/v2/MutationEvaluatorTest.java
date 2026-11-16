@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MutationEvaluatorTest {
     private static final CatalogBundle BUNDLE = new CatalogLoader().loadBundled(MutationEvaluatorTest.class.getClassLoader());
-    private static final JsonObject VECTORS = read("/mutation-v2-vectors.json");
+    private static final JsonObject VECTORS = read("/mutation-v3-vectors.json");
     private static final dev.ifelse.zirion.genesis.core.genetics.v2.FamilyGeneSchema SCHEMA = BUNDLE.families().get(id("canids"));
     private static final Genome GENOME = genome(VECTORS.getAsJsonObject("isolatedInput"));
     private static final MutationEvaluator EVALUATOR = new MutationEvaluator(BUNDLE.mutations(), SCHEMA, BUNDLE.defaults().genetics().mutation());
@@ -53,16 +53,38 @@ class MutationEvaluatorTest {
     }
 
     @Test
+    void legacyAlgorithmRetainsAllOriginalSeedVectors() {
+        var legacy = new MutationEvaluator(BUNDLE.mutations(), SCHEMA, BUNDLE.defaults().genetics().mutation(), MutationEvaluator.LEGACY_ALGORITHM);
+        for (var entry : read("/mutation-v2-vectors.json").getAsJsonArray("events")) {
+            var row = entry.getAsJsonObject(); var expected = row.getAsJsonObject("expected");
+            var result = legacy.apply(GENOME, research(ResearchSnapshot.Tier.BASE, false, 0, false), Long.parseLong(row.get("seed").getAsString()));
+            var change = result.change().orElseThrow();
+            assertEquals(expected.get("id").getAsString(), change.mutationId().toString());
+            assertEquals(expected.get("copy").getAsInt(), change.copyIndex());
+        }
+        assertEquals(Category.COSMETIC, legacy.apply(GENOME, research(ResearchSnapshot.Tier.BASE, false, 0, false), new Scripted(0.01, 0, 0)).change().orElseThrow().category());
+        assertEquals(Category.MAGICAL, apply(0).change().orElseThrow().category());
+        assertEquals(Category.PHYSIOLOGICAL, apply(Math.nextUp(0.06)).change().orElseThrow().category());
+        assertEquals(Category.BEHAVIORAL, apply(Math.nextUp(0.105)).change().orElseThrow().category());
+        assertEquals(Category.COSMETIC, apply(Math.nextUp(0.13)).change().orElseThrow().category());
+        assertEquals(Category.MAGICAL, apply(Math.nextDown(0.06)).change().orElseThrow().category());
+        assertEquals(Category.PHYSIOLOGICAL, apply(Math.nextDown(0.105)).change().orElseThrow().category());
+        assertEquals(Category.BEHAVIORAL, apply(Math.nextDown(0.13)).change().orElseThrow().category());
+        assertEquals(Category.COSMETIC, apply(Math.nextDown(0.18)).change().orElseThrow().category());
+        assertTrue(apply(Math.nextUp(0.18)).change().isEmpty());
+    }
+
+    @Test
     void categoryIntervalsAndEmptyCategoriesDoNotReroll() {
-        assertEquals(Category.COSMETIC, apply(0.01).change().orElseThrow().category());
+        assertEquals(Category.MAGICAL, apply(0.01).change().orElseThrow().category());
         assertEquals(Category.PHYSIOLOGICAL, apply(0.07).change().orElseThrow().category());
         assertEquals(Category.BEHAVIORAL, apply(0.11).change().orElseThrow().category());
-        assertEquals(Category.MAGICAL, apply(0.15).change().orElseThrow().category());
+        assertEquals(Category.COSMETIC, apply(0.15).change().orElseThrow().category());
         assertEquals(MutationEvaluator.UnchangedReason.NO_EVENT, apply(0.9).unchangedReason().orElseThrow());
         var pairs = new TreeMap<>(GENOME.genes());
         BUNDLE.mutations().definitions().values().stream().filter(m -> m.category() == Category.COSMETIC)
                 .forEach(m -> pairs.put(m.gene(), new AllelePair(m.target(), m.target())));
-        var random = new Scripted(0.01);
+        var random = new Scripted(0.15);
         var result = EVALUATOR.apply(SCHEMA.createGenome(pairs), research(ResearchSnapshot.Tier.BASE, false, 0, false), random);
         assertEquals(MutationEvaluator.UnchangedReason.CATEGORY_UNAVAILABLE, result.unchangedReason().orElseThrow());
         assertEquals(1, random.units); assertEquals(0, random.indices);
@@ -85,11 +107,11 @@ class MutationEvaluatorTest {
     void existingTargetCopyIsNotSelectedAndHomozygousTargetIsIneligible() {
         var definition = BUNDLE.mutations().definitions().get(id("arcane_awakening"));
         var pairs = new TreeMap<>(GENOME.genes()); pairs.put(definition.gene(), new AllelePair(id("awake"), id("quiet")));
-        var rng = new Scripted(0.15, 0, 0);
+        var rng = new Scripted(0.01, 0, 0);
         var result = EVALUATOR.apply(SCHEMA.createGenome(pairs), research(ResearchSnapshot.Tier.BASE, false, 0, false), rng);
         assertEquals(1, result.change().orElseThrow().copyIndex()); assertEquals(List.of(1, 1), rng.bounds);
         assertEquals(new AllelePair(id("awake"), id("awake")), result.genome().genes().get(definition.gene()));
-        var no = EVALUATOR.apply(result.genome(), research(ResearchSnapshot.Tier.BASE, false, 0, false), new Scripted(0.15));
+        var no = EVALUATOR.apply(result.genome(), research(ResearchSnapshot.Tier.BASE, false, 0, false), new Scripted(0.01));
         assertEquals(MutationEvaluator.UnchangedReason.CATEGORY_UNAVAILABLE, no.unchangedReason().orElseThrow());
     }
 
@@ -121,7 +143,7 @@ class MutationEvaluatorTest {
         var after = EVALUATOR.apply(GENOME, research(ResearchSnapshot.Tier.MASTERY, true, 3, true), new Scripted(0.99));
         assertEquals(3, after.discovery().qualifyingSuccesses()); assertTrue(after.discovery().firstDiscoveryAwarded());
         assertFalse(after.discovery().awardFirstDiscovery());
-        var cosmetic = EVALUATOR.apply(GENOME, research(ResearchSnapshot.Tier.MASTERY, true, 5, false), new Scripted(0.01, 0, 0));
+        var cosmetic = EVALUATOR.apply(GENOME, research(ResearchSnapshot.Tier.MASTERY, true, 5, false), new Scripted(0.3, 0, 0));
         assertEquals(Category.COSMETIC, cosmetic.change().orElseThrow().category());
         assertEquals(6, cosmetic.discovery().qualifyingSuccesses()); assertFalse(cosmetic.discovery().awardFirstDiscovery());
     }
