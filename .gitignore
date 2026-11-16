@@ -54,3 +54,11 @@ bin/
 ### Python development tools ###
 __pycache__/
 *.py[cod]
+
+### Local work notes and diagnostic artifacts ###
+/docs/.local/
+/AGENTS.local.md
+*.log
+*.log.*
+*.jfr
+*.heapdump

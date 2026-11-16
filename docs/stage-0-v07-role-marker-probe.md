@@ -3,20 +3,12 @@
 Дата: **25.10.2026**. **0A IN_PROGRESS, D13 OPEN**.
 **Технический цикл Fox → Genesis_CompatibilityFox → Fox с сохранением marker
 и равенством финального сериализованного снимка: PASS 25.10.2026.**
-Предыдущие [restart](stage-0-v07-fox-live.md) и
-[chunk UNLOAD/LOAD/перепривязка Fox → Fox](stage-0-v07-lifecycle-probe.md)
-остаются отдельными свидетельствами.
-Позднее в тот же день [общий сценарий](stage-0-v07-batch-probe.md) подтвердил
-persist/reload установленного marker через restart и естественный UNLOAD/LOAD,
-без повторного входа игрока. Общая проверка — 349 JUnit/34 Python PASS.
-Следующий [admission probe](stage-0-v07-adoption-preflight.md) подтвердил, что
-установка marker не предоставляет права принятия NPC; формат компонента сохранён.
+Сохранение marker через restart/UNLOAD/LOAD — в [общем протоколе](stage-0-v07-batch-probe.md).
+Marker не предоставляет права принятия: [admission](stage-0-v07-adoption-preflight.md).
 
 ## Границы эксперимента
 
-Цель — та же командно созданная Frozen Fox:
-world `634dbbc2-0c16-4a54-8239-01c153f7f299`,
-entity `c116a72e-1b2c-399d-b1eb-3aa009de6366`.
+Цель — командно созданная Frozen Fox с явно закреплёнными world/entity UUID.
 Контроллер/владение/игровой допуск остаются UNVERIFIED; геном, кандидат,
 питомец и первооткрытие не создаются. Свой marker не означает ownership.
 
@@ -80,76 +72,22 @@ runtime-наблюдением. При расхождении finish остав�
 После restart собственная сериализованная диагностика остаётся читаемой,
 но её crash recovery в этом пакете не принимается.
 
-## Codec default: найденный и исправленный отказ
+## Codec default
 
-Первый запуск в 16:04 UTC остановился до загрузки мира: ComponentRegistry
-вызывает BuilderCodec.validateDefaults при регистрации, а afterDecode требовал
-полностью заполненный marker. Стек: RoleProbeMarker.validate →
-BuilderCodec.validateDefaults → ComponentRegistry.registerComponent → plugin setup.
+Native `BuilderCodec.validateDefaults` вызывается при регистрации компонента.
+Полностью пустой marker допускается как неактивный default и не соответствует
+fixture scope. Частичные данные, неизвестная schema и неверный UUID snapshot
+отклоняются. Это проверено настоящим codec, а не обходом native validation.
 
-Во втором воспроизведении debugger перехватил bootstrap перед исключением:
-`schema=0`, operation/world/entity/snapshot = null. Для этого кратко остановлен
-только bootstrap thread; мир ещё не запущен. Изменений evaluator не выполнял.
-После чтения значений воспроизведение продолжено до штатного отказа.
+## Результат и проверка
 
-Исправлено: валидный default имеет schema 1 и явно **неактивен**; полностью пустой
-marker не совпадает ни с каким fixture scope и не выдаёт baseline/operation.
-Частичные данные, другая schema и неверный UUID снимка по-прежнему отклоняются.
-Добавлена проверка настоящего `CODEC.validateDefaults` и неактивности default.
-
-## Проверки и развёртывание
-
-`build verifyPluginJar testGddCatalogValidator verifyGddCatalogs` после исправления
-PASS: **348 JUnit**, **34 Python**, без failures/errors/skipped.
-Шесть новых тестов: codec/clone/raw snapshot, регистрационный default,
-отказ malformed/cross-entity/recursive/oversized data, сохранность текущего
-документа при сравнении и выявление изменений/потери чужих opaque bytes.
-Нормативные JSON/GDD не менялись.
-
-Перед экспериментом после штатного stop создан backup мира/config/permissions
-`run/backups/pre-role-probe-2026-10-25/`, без credentials.
-Исправленный запуск: `run/logs/2026-10-25_19-09-02_server.log`.
-В **16:09:05 UTC** команда включена для явной пары UUID; в **16:09:11**
-NPC validation завершена, загружены 3 конфигурации (1 Variant, 2 Generic),
-Genesis/определения включены; в **16:09:12** Booted.
-Help и первый status проверены: пока `fixture_not_loaded` до входа игрока.
-
-## Живой результат
-
-Журнал времени — UTC, тот же исправленный запуск. Debugger использовал два
-несуспендирующих logpoints RoleChangeSystem и один в отчёте команды; после
-исправления codec ошибок logpoints нет. Значения evaluator только читались.
-
-| Время UTC | Свидетельство |
-| --- | --- |
-| 16:13:30 | Fixture загружен: role=Fox, marker отсутствует, Ref index=29 |
-| 16:14:12 | Исходный серверный dump: marker отсутствует |
-| 16:14:16 | begin: добавлен marker с operation `1eb262fc-6ca7-45fa-818e-077d21e8cad1` |
-| 16:14:51 | Dump подтвердил Schema/Operation/World/Entity/Snapshot в собственном компоненте |
-| 16:14:55.603–.633 | Debugger: Fox → Genesis_CompatibilityFox (runtime index 1210), changeAppearance=false, тот же UUID; oldRefValid=false, новый Ref index=264 |
-| 16:15:18 | status/dump: новая роль активна; весь marker совпал с исходным, в остальном сериализованном снимке изменён только NPC.RoleName |
-| 16:15:22.102–.136 | Debugger: возврат в Fox (runtime index 978), тот же UUID; oldRefValid=false, новый Ref снова использовал index=264 |
-| 16:15:58 | status/dump: Fox; все сериализованные данные вместе с marker совпали со снимком после begin |
-| 16:16:02 | finish: snapshot equal, собственный marker удалён |
-| 16:16:45 | Финальный независимый серверный dump полностью совпал с исходным до begin; marker отсутствует |
-| 16:16:48 | world save завершён после markDirty при очистке |
-
-Все отчёты команды и наблюдения перехода — в `WorldThread - default`,
-storeThread=true. World/entity UUID исходные, operation один и тот же.
-Модель/масштаб/позиция и все сериализованные компоненты вернулись к baseline.
-Смена роли не создала другое животное. Индекс Ref переиспользован даже при
-oldRefValid=false: сравнение строк/index не является проверкой идентичности Ref.
-
-Snapshot внутри marker — **2316 UTF-8 bytes**;
-SHA-256 `b1930264df46fe17cc394f9f7e0618ffacfbc18da2f57732cdc6c0f21c7e4f94`.
-Равенство проверено по полному marker и точной строке Snapshot в серверных
-снимках обеих ролей. Java String hash в debugger совпадал (`1943316415`), но
-вывод не основан только на нём. Это диагностический BSON JSON, не GEN1/JCS
-и не доказательство provenance.
-
-Три agent-logpoints и временная attach configuration удалены; активных
-debug sessions не осталось. Две пользовательские exception-breakpoints
-сохранились выключенными. Сервер оставлен запущенным.
+**25.10.2026, 0.7.4: PASS.** Frozen Fox прошла source → alias → source на том же
+NPC/UUID; старые Ref невалидны. Marker/operation/точный snapshot сохранены;
+после finish весь сериализованный документ равен baseline, свой marker удалён.
+Callback — WorldThread, storeThread=true. Проверки codec/clone/defaults и отказов
+malformed/cross-entity/recursive/oversized payload выполнены в JUnit.
+Persist/reload marker подтверждён [общим сценарием](stage-0-v07-batch-probe.md).
+Сравнение основано на полном документе, а не checksum.
 
 ## Что не закрыто
 

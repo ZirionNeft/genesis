@@ -14,6 +14,7 @@ public final class RoleProbeSetup {
     public static void install(JavaPlugin plugin) {
         // Keep the codec available even with actions disabled so a saved diagnostic component remains readable.
         var type = plugin.getEntityStoreRegistry().registerComponent(RoleProbeMarker.class, RoleProbeMarker.ID, RoleProbeMarker.CODEC);
+        NpcRoleFailureLab.install(plugin, type);
         if (!Boolean.getBoolean("genesis.compatibilityRoleProbe")) return;
         try {
             var world = UUID.fromString(System.getProperty("genesis.compatibilityWorldId", ""));
@@ -25,6 +26,7 @@ public final class RoleProbeSetup {
                 plugin.getLogger().atInfo().log("Genesis role probe enabled for explicit fixture profile=%s world=%s entity=%s",
                         entry.getKey().key(), world, entry.getValue());
             }
+            if (!targets.isEmpty()) plugin.getEntityStoreRegistry().registerSystem(new RoleLifecycleProbe(world, targets, plugin.getLogger()));
             if (createFixtures) plugin.getCommandRegistry().registerCommand(new RoleFixtureCommand(plugin.getLogger(), world, targets.keySet()));
         } catch (IllegalArgumentException invalidTarget) {
             plugin.getLogger().atWarning().log("Genesis role probe disabled: valid explicit world/unique fixture UUIDs required");

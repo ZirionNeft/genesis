@@ -21,7 +21,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def audit(assets, server, expected_server_version="0.7.4"):
+def audit(assets, server, expected_server_version="0.7.7"):
     with zipfile.ZipFile(server) as jar:
         manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8")
         version = next(line.split(": ", 1)[1].strip() for line in manifest.splitlines() if line.startswith("Implementation-Version: "))
@@ -79,8 +79,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--server-jar", type=Path, required=True)
-    parser.add_argument("--expected-server-version", default="0.7.4",
-                        help="Exact expected JAR version (default: 0.7.4); does not verify the Assets.zip version")
+    parser.add_argument("--expected-server-version", default="0.7.7",
+                        help="Exact expected JAR version (default: 0.7.7); does not verify the Assets.zip version")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.write_text(json.dumps(audit(args.assets, args.server_jar, args.expected_server_version), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
