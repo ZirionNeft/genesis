@@ -11,10 +11,12 @@ import java.util.function.Function;
 public final class RoleProbeSetup {
     private RoleProbeSetup() { }
 
-    public static void install(JavaPlugin plugin) {
+    public static void install(JavaPlugin plugin) { install(plugin, dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver.NONE); }
+    public static void install(JavaPlugin plugin, dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority) {
         // Keep the codec available even with actions disabled so a saved diagnostic component remains readable.
         var type = plugin.getEntityStoreRegistry().registerComponent(RoleProbeMarker.class, RoleProbeMarker.ID, RoleProbeMarker.CODEC);
         NpcRoleFailureLab.install(plugin, type);
+        ActiveContactProbe.install(plugin, authority);
         if (!Boolean.getBoolean("genesis.compatibilityRoleProbe")) return;
         try {
             var world = UUID.fromString(System.getProperty("genesis.compatibilityWorldId", ""));

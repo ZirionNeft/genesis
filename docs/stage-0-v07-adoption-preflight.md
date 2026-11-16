@@ -1,19 +1,20 @@
 # 0A: допуск дикого NPC и повторная проверка прав
 
-**25.10.2026, Hytale 0.7.4. Чистые правила допуска и серверная диагностика
-отказов PASS; 0A IN_PROGRESS, D13 OPEN.**
+**16.11.2026, Hytale 0.7.7. Чистые правила и доверенный pre-contact backend
+проверены; native квалификация неполна, 0A IN_PROGRESS, D13 OPEN.**
 Пакет не создаёт питомца/controller/store-транзакцию. Контролируемое принятие,
 освобождение и настоящий конфликт со сторонним модом ещё не приняты.
 
 ## Источники и граница доверия
 
-Основание — GDD v0.7 §10 и ограничения AGENTS/ADR-001: чужие NPC сохраняются,
+Основание — GDD v0.8 §§10, 15 и ограничения AGENTS/ADR-001: чужие NPC сохраняются,
 автоматический takeover/explicit transfer запрещены, конфликт даёт отказ.
 Нормативный GDD/JSON не менялись, численные defaults не добавлялись.
 
 Повторно прочитаны список классов и сигнатуры NPCEntity установленного JAR 0.7.4,
 SHA-256 `23fad4c8d42b73b4139540bbae26ca0b8a43388f1e07e7b423d616e81834fa79`.
-Role/motion controller/reservation API не дают общего подтверждённого
+Текущий переход — [0.7.7](hytale-0.7.7.md); исследованные классы не изменились,
+реестр/отказы повторно проверены. Role/motion controller/reservation API не дают общего подтверждённого
 owner/primaryController/provenance API животных; DeployableOwnerComponent —
 другая подсистема. Это ограниченный аудит, не доказательство отсутствия любого
 возможного API во всём сервере.
@@ -40,7 +41,7 @@ Public API. Само имя источника/переданный флаг н�
 | Конфликты | UNKNOWN/неполное покрытие, повтор source ID или разные primaryController ID запрещают допуск; нет выбора «последнего» мода |
 | Заявленный controller | Внешний — отказ; Genesis — уже принят, новое wild adoption тоже запрещено |
 | Диагностическая цель | Исключается отдельно, без присвоения ложной provenance |
-| Допуски | Доступность, reservation clear, binding, безопасное восстановление поведения, политика начального возраста, durable commit — только PASS |
+| Допуски | Доступность, reservation clear, binding, проверенный возврат обычного поведения (v2), политика начального возраста, durable commit — только PASS |
 | Authorization | Привязана ко всему Request; права и Before* только PASS, отказ/ошибка/таймаут запрещают следующий шаг |
 
 Логический `genesis:primary_controller` обозначает будущий controller Genesis;
@@ -62,9 +63,13 @@ binding/политик/конфига и перезапуске источник
 Отсутствие версии запрещает Ready. Так обнаруживается ABA: видимые данные снова
 прежние, но ревизия уже другая; epoch запрещает перенос baseline через restart.
 
-Настоящие сборщики этих фактов/ревизий ещё не реализованы. Before* здесь **не
-вызываются**: coordinator должен собрать их результаты, включая config/taming.enabled
-и актуальные игровые условия. Формулы доверия/тревоги и приручение не заменены.
+Реализован [доверенный реестр и coordinator допуска](stage-0-v08-control-authority.md):
+capability publishers, immutable snapshots, CAS/epoch, native actor/permission collector,
+config/taming.enabled, async Before и повторный сбор на world executor. Входной
+Before=PASS не принимается за подтверждение. Runtime источники произвольного vanilla wild,
+внешнего ownership/control и полные native subject/authorization revisions ещё не
+квалифицированы. Метаданные реестра не подменяют эти версии. Формулы доверия/тревоги
+исполняет отдельный чистый resolver v0.8.
 Свежесть входов — ответственность сервера; два вызова чистой функции не создают
 атомарности ECS/store. Перечитывание до commit/активации, защита от изменения
 после revalidate, CAS/idempotency/outbox и recovery требуют 0A/2A.
@@ -74,8 +79,10 @@ binding/политик/конфига и перезапуске источник
 [NpcAdmissionProbe](../src/main/java/dev/ifelse/zirion/genesis/prototype/compatibility/NpcAdmissionProbe.java)
 читает существующие UUID/NPC, активный UUID lookup и reservation в потоке мира.
 `genesis:hytale_entity_store` — логическое пространство идентичности NPC,
-не квалификация native storage для auto. Controller/owner/origin/revision,
-gameplay bindings/restoration/initial age/store остаются UNKNOWN. Marker не
+не квалификация native storage для auto. Origin/owner/controller читаются из доверенного runtime реестра, если он установлен.
+Для нового diagnostic fixture origin=ADMIN_FIXTURE и свой controller известен,
+но внешнее покрытие/глобальный owner UNKNOWN; произвольный NPC остаётся UNKNOWN.
+Native subject revision, gameplay bindings/restoration/initial age/store также UNKNOWN. Marker не
 читается как источник прав; configured fixture дополнительно diagnosticTarget.
 Результат — отказ до появления настоящих доверенных источников.
 
@@ -95,46 +102,20 @@ tick не ждёт диск/future. Read-only `/genesiscompat` также выв
 NPC-блокеры; dev permission и осмотр не считаются разрешением/согласием ADOPT.
 Новый клиентский вывод в этом пакете не проверялся.
 
-## Проверки и живые свидетельства
+## Проверки и ограничения
 
-`./gradlew verifyDevelopment --console=plain`: **366 JUnit / 34 Python PASS**,
-упаковка/каталоги valid, 0 failures/errors/skipped. 13 новых тестов охватывают
-положительный доверенный сценарий/revalidate, observe/automatic, все остальные
-origin, владельцев (включая того же игрока), внешнего/Genesis controller,
-пустые/UNKNOWN/неполные/конфликтующие claims, каждый UNKNOWN/BLOCKED допуск,
-отсутствие ревизий, подмену actor/operation/provider/world/entity/intent,
-отказ прав/Before*, owner change/ABA/epoch, отзыв прав/ABA авторизации,
-immutable данные и некорректные состояния claim/owner.
-Внешний controller и права проверены **чистыми тестовыми входами**, не настоящим
-сторонним модом/игровой авторизацией.
+**25.10.2026, 0.7.4:** read-only admission отклонил Fox и оба wolf fixture,
+включая Fox с marker; полные before/after snapshots совпали, marker удалён.
+Блокеры: неподтверждённые revision, origin, owner, controller, binding,
+restoration, initial age и durable commit; diagnostic target не даёт прав.
 
-Перед обновлением сохранены native snapshots трёх fixture, мир сохранён;
-сервер штатно перезапущен с теми же UUID и выключенным созданием fixture.
-Время ниже UTC, world `634dbbc2-0c16-4a54-8239-01c153f7f299`:
+JUnit проверяет доверенный положительный сценарий/revalidate, UNKNOWN/конфликты,
+owner/controller, scope/подмену/ABA/epoch и отзыв прав/Before*. Внешний мод и
+реальная игровая авторизация этими синтетическими входами не проверены.
 
-| Время | Результат |
-| --- | --- |
-| 19:41:25–42 | Native before snapshots обоих wolf/Fox, save |
-| 19:42:06–19 | Штатный stop/start, новый JAR/определения v0.7 доступны |
-| 19:43:14 / 17 / 20 | Fox/Wolf_Black/Wolf_White: denied_npc_preflight, storeThread=true, WorldThread - default |
-| 19:43:23 | Только на Fox добавлен diagnostic marker, operation a06d9687-b969-42ea-aa37-1d32bfc32310 |
-| 19:43:26 | С marker — тот же полный набор блокеров, без повышения прав |
-| 19:43:29–32 | Finish сравнил baseline и удалил marker; save |
-| После очистки | Независимые after snapshots всех трёх полностью равны before |
-
-Все четыре вызова дали NPC_REVISION_UNVERIFIED, ORIGIN_UNKNOWN, OWNER_UNKNOWN,
-CONTROLLER_UNKNOWN, DIAGNOSTIC_TARGET, BINDING_UNVERIFIED, RESTORATION_UNVERIFIED,
-INITIAL_AGE_UNRESOLVED, DURABLE_COMMIT_UNVERIFIED. Reservation/lookup не превратили
-UNKNOWN в разрешение. Дампы/report локально в игнорируемом
-`run/compatibility-admission/`; сравнены полные документы, не только хеши,
-старый dump после not found не засчитывается. Роли/Frozen/UUID и остальные
-сериализованные данные сохранены, diagnostic marker не осталось.
-
-Debugger не подключался: проверялись новое чистое правило и наблюдаемые
-read-only отказы, runtime-сбой не диагностировался. Сервер работает без JDWP,
-клиент не запускался, приручение не включено.
-
-Далее — доверенный runtime-источник provenance/control/owner и ревизий для
-естественных Wolf/Fox, настоящие права явного действия/Before*, snapshot
-несериализуемого AI/rollback при отказе add, контролируемое принятие/освобождение
-и store 2A. Положительный игровой допуск нельзя включать снятием UNKNOWN вручную.
+Далее: квалифицировать vanilla wild и внешние источники, native subject/permission
+revisions, настоящий Player/интеграции и durable commit. Обычный active reset
+проверен в ограниченном [серверном сценарии](stage-0-v08-active-contact-reset.md),
+без Native Ready; damage/death/ошибки/crash ещё открыты. Точный runtime AI snapshot не является обязательным условием;
+[уточнение контакта](stage-0-v07-taming-contact.md).
+До этого игровой допуск закрыт; наличие чистого policy не означает приручение.

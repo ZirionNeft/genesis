@@ -1,6 +1,7 @@
 package dev.ifelse.zirion.genesis.core.control;
 
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 
 import java.util.Comparator;
@@ -56,14 +57,15 @@ public final class AdoptionEvidence {
     /** Every guard must be collected again before a durable adoption commit and ECS activation. */
     public record NpcFacts(NpcIdentity npc, Optional<StateVersion> version, Origin origin, Ownership ownership,
                            Gate controllerCoverage, List<ControlClaim> controllers, Gate available, Gate unreserved,
-                           Gate bindingSupported, Gate restorationSupported, Gate initialAgeResolved,
+                           Gate bindingSupported, Optional<RegistryFingerprint> binding,
+                           Optional<RestorationPolicy.Ready> restoration, Gate initialAgeResolved,
                            Gate durableCommitSupported, boolean diagnosticTarget) {
         public NpcFacts {
             Objects.requireNonNull(npc); Objects.requireNonNull(version); Objects.requireNonNull(origin);
             Objects.requireNonNull(ownership); Objects.requireNonNull(controllerCoverage);
             controllers = controllers.stream().sorted(Comparator.comparing(ControlClaim::source)).toList();
             Objects.requireNonNull(available); Objects.requireNonNull(unreserved);
-            Objects.requireNonNull(bindingSupported); Objects.requireNonNull(restorationSupported);
+            Objects.requireNonNull(bindingSupported); Objects.requireNonNull(binding); Objects.requireNonNull(restoration);
             Objects.requireNonNull(initialAgeResolved); Objects.requireNonNull(durableCommitSupported);
         }
     }

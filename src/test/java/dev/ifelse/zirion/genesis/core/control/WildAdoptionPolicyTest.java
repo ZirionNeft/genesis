@@ -3,6 +3,7 @@ package dev.ifelse.zirion.genesis.core.control;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy.*;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import org.junit.jupiter.api.Test;
 
@@ -99,10 +100,11 @@ class WildAdoptionPolicyTest {
             var scene = new Scene(); scene.available = gate; assertReasons(begin(scene), Reason.NPC_UNAVAILABLE);
             scene = new Scene(); scene.unreserved = gate; assertReasons(begin(scene), Reason.RESERVATION_NOT_CLEAR);
             scene = new Scene(); scene.binding = gate; assertReasons(begin(scene), Reason.BINDING_UNVERIFIED);
-            scene = new Scene(); scene.restoration = gate; assertReasons(begin(scene), Reason.RESTORATION_UNVERIFIED);
             scene = new Scene(); scene.age = gate; assertReasons(begin(scene), Reason.INITIAL_AGE_UNRESOLVED);
             scene = new Scene(); scene.commit = gate; assertReasons(begin(scene), Reason.DURABLE_COMMIT_UNVERIFIED);
         }
+        var scene = new Scene(); scene.restoration = Optional.empty();
+        assertReasons(begin(scene), Reason.RESTORATION_UNVERIFIED);
     }
 
     @Test
@@ -146,6 +148,7 @@ class WildAdoptionPolicyTest {
         assertReasons(policy.revalidate(ready, scene.facts(), authorization(REQUEST)), Reason.OWNER_PRESENT, Reason.STATE_CHANGED);
         // Same visible facts after an external claim was acquired/released still has a newer state revision.
         scene = new Scene(); scene.version = Optional.of(new StateVersion(VERSION.epoch(), VERSION.revision() + 2));
+        scene.restoration = Optional.of(RestorationFixtures.ready(REQUEST, scene.version.orElseThrow()));
         assertInstanceOf(Ready.class, begin(scene));
         assertReasons(policy.revalidate(ready, scene.facts(), authorization(REQUEST)), Reason.STATE_CHANGED);
         scene = new Scene(); scene.version = Optional.of(new StateVersion(UUID.randomUUID(), VERSION.revision()));
@@ -181,6 +184,45 @@ class WildAdoptionPolicyTest {
         assertThrows(IllegalArgumentException.class, () -> new ControlClaim(NATIVE, ClaimState.UNKNOWN, Optional.of(OTHER)));
     }
 
+    @Test
+    void restorationCannotBeReusedWithAnotherBindingOrNpcVersion() {
+        var scene = new Scene(); scene.bindingReference = Optional.empty();
+        assertReasons(begin(scene), Reason.BINDING_UNVERIFIED, Reason.RESTORATION_SCOPE_MISMATCH);
+        scene = new Scene(); scene.bindingReference = Optional.of(new RegistryFingerprint(RestorationFixtures.BINDING.reference(), "b".repeat(64)));
+        assertReasons(begin(scene), Reason.RESTORATION_SCOPE_MISMATCH);
+        scene = new Scene(); scene.version = Optional.of(new StateVersion(UUID.randomUUID(), VERSION.revision()));
+        assertReasons(begin(scene), Reason.RESTORATION_SCOPE_MISMATCH);
+        scene = new Scene(); scene.npc = new NpcIdentity(PROVIDER, NPC.worldId(), UUID.randomUUID());
+        assertTrue(policy.inspect(scene.facts()).contains(Reason.RESTORATION_SCOPE_MISMATCH));
+    }
+
+    @Test
+    void grantingFreshAuthorizationDoesNotRescopeAnExistingRestorationBaseline() {
+        for (var request : List.of(new Request(UUID.randomUUID(), REQUEST.actorId(), NPC, Intent.ADOPT),
+                new Request(REQUEST.operationId(), UUID.randomUUID(), NPC, Intent.ADOPT))) {
+            assertReasons(policy.begin(request, new Scene().facts(), authorization(request)), Reason.RESTORATION_SCOPE_MISMATCH);
+        }
+    }
+
+    @Test
+    void revalidationDetectsCheckpointReplacementAbaAndProviderRestart() {
+        var before = assertInstanceOf(Ready.class, begin(new Scene()));
+        var original = RestorationFixtures.checkpoint(REQUEST, VERSION);
+        for (var checkpoint : List.of(
+                new RestorationPolicy.Checkpoint(OTHER, original.id(), original.version(), original.scope(), Gate.PASS, Gate.PASS),
+                new RestorationPolicy.Checkpoint(original.provider(), UUID.randomUUID(), original.version(), original.scope(), Gate.PASS, Gate.PASS),
+                new RestorationPolicy.Checkpoint(original.provider(), original.id(), new StateVersion(original.version().epoch(), original.version().revision() + 2), original.scope(), Gate.PASS, Gate.PASS),
+                new RestorationPolicy.Checkpoint(original.provider(), original.id(), new StateVersion(UUID.randomUUID(), original.version().revision()), original.scope(), Gate.PASS, Gate.PASS))) {
+            var scene = new Scene();
+            scene.restoration = Optional.of(RestorationFixtures.ready(new RestorationPolicy.Evidence(RestorationPolicy.CONTRACT_VERSION, REQUEST, VERSION,
+                    RestorationFixtures.BINDING, checkpoint, RestorationFixtures.coverage())));
+            assertInstanceOf(Ready.class, begin(scene));
+            assertReasons(policy.revalidate(before, scene.facts(), authorization(REQUEST)), Reason.STATE_CHANGED);
+        }
+        var scene = new Scene(); scene.restoration = Optional.empty();
+        assertReasons(policy.revalidate(before, scene.facts(), authorization(REQUEST)), Reason.RESTORATION_UNVERIFIED, Reason.STATE_CHANGED);
+    }
+
     private Result begin(Scene scene) { return policy.begin(REQUEST, scene.facts(), authorization(REQUEST)); }
     private static Authorization authorization(Request request) { return new Authorization(request, Optional.of(VERSION), Gate.PASS, Gate.PASS); }
     private static ControlClaim unclaimed(ContentId source) { return new ControlClaim(source, ClaimState.UNCLAIMED, Optional.empty()); }
@@ -195,11 +237,14 @@ class WildAdoptionPolicyTest {
         Origin origin = Origin.VANILLA_WILD;
         Ownership owner = new Ownership(OwnerState.UNOWNED, Optional.empty());
         Gate coverage = Gate.PASS, available = Gate.PASS, unreserved = Gate.PASS, binding = Gate.PASS,
-                restoration = Gate.PASS, age = Gate.PASS, commit = Gate.PASS;
+                age = Gate.PASS, commit = Gate.PASS;
+        Optional<RegistryFingerprint> bindingReference = Optional.of(RestorationFixtures.BINDING);
+        Optional<RestorationPolicy.Ready> restoration = Optional.of(RestorationFixtures.ready(REQUEST, VERSION));
         List<ControlClaim> claims = List.of(unclaimed(NATIVE));
         boolean diagnostic;
         NpcFacts facts() {
-            return new NpcFacts(npc, version, origin, owner, coverage, claims, available, unreserved, binding, restoration, age, commit, diagnostic);
+            return new NpcFacts(npc, version, origin, owner, coverage, claims, available, unreserved,
+                    binding, bindingReference, restoration, age, commit, diagnostic);
         }
     }
     private static final class SceneWithUnknownOrigin extends Scene {

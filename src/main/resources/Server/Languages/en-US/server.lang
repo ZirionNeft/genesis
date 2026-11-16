@@ -26,6 +26,9 @@ genesis.compat.npc = role={role}, persistent model={model}, reserved={reserved}
 genesis.compat.storage = ECS resource storage: {storage}
 genesis.compat.unverified = Controller/ownership/Genesis eligibility UNVERIFIED. Read-only: no genome or candidate is created.
 genesis.roleProbe.description = Console-only role transition experiment on an explicitly configured frozen NPC
+genesis.failureLab.description = Isolated server NPC failure experiment on a newly created fixture
+genesis.failureLab.action = spawn, prepare, enter, return, fail_holder, fail_ref, recover, status or finish
+genesis.failureLab.result = Genesis NPC failure laboratory: {result}. Source role reconstruction is not exact AI rollback.
 genesis.roleProbe.action = begin, enter, return, verify, finish, status, admission or load
 genesis.compat.admission = Wild adoption NPC blockers: {reasons}. Player authorization and commit are not performed.
 genesis.roleProbe.sectionX = Existing fixture section X (not a block coordinate)
@@ -39,3 +42,9 @@ genesis.fixture.x = Fixture block position X
 genesis.fixture.y = Fixture block position Y
 genesis.fixture.z = Fixture block position Z
 genesis.fixture.result = Genesis fixture preparation: {result}. Diagnostic NPC only.
+
+genesis.contactProbe.name = Genesis contact probe
+genesis.contactProbe.description = Isolated active NPC contact/reset probe
+genesis.contactProbe.action = Probe action
+genesis.contactProbe.profile = Explicit fixture profile
+genesis.contactProbe.result = Contact probe: {result}
