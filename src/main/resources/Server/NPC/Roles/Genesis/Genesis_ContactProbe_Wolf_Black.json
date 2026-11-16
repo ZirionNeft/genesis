@@ -1,0 +1,8 @@
+{
+  "Type": "Variant",
+  "Reference": "Template_Genesis_ContactProbe",
+  "Modify": {
+    "Appearance": "Wolf_Black",
+    "MaxHealth": 103
+  }
+}

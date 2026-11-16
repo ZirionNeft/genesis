@@ -27,9 +27,13 @@ public final class NpcAdmissionProbe {
         if (identity == null || npc == null) throw new IllegalArgumentException("Existing NPC identity required");
         var key = new NpcIdentity(ContentId.parse("genesis:hytale_entity_store"), world.getWorldConfig().getUuid(), identity.getUuid());
         boolean lookup = ref.equals(world.getEntityStore().getRefFromUUID(identity.getUuid()));
-        var facts = new NpcFacts(key, Optional.empty(), Origin.UNKNOWN, new Ownership(OwnerState.UNKNOWN, Optional.empty()),
-                Gate.UNKNOWN, List.of(), lookup ? Gate.PASS : Gate.BLOCKED,
-                npc.isReserved() ? Gate.BLOCKED : Gate.PASS, Gate.UNKNOWN, Gate.UNKNOWN, Gate.UNKNOWN, Gate.UNKNOWN,
+        var authority = dev.ifelse.zirion.genesis.control.NpcControlRuntime.inspect(key);
+        var facts = new NpcFacts(key, Optional.empty(), // Authority metadata revision is not a qualified native ECS/store subject revision.
+                authority.map(dev.ifelse.zirion.genesis.core.control.NpcAuthority.Snapshot::provenance).orElse(Origin.UNKNOWN),
+                authority.map(dev.ifelse.zirion.genesis.core.control.NpcAuthority.Snapshot::ownership).orElse(new Ownership(OwnerState.UNKNOWN, Optional.empty())),
+                authority.map(dev.ifelse.zirion.genesis.core.control.NpcAuthority.Snapshot::controllerCoverage).orElse(Gate.UNKNOWN),
+                authority.map(dev.ifelse.zirion.genesis.core.control.NpcAuthority.Snapshot::controllers).orElse(List.of()), lookup ? Gate.PASS : Gate.BLOCKED,
+                npc.isReserved() ? Gate.BLOCKED : Gate.PASS, Gate.UNKNOWN, Optional.empty(), Optional.empty(), Gate.UNKNOWN, Gate.UNKNOWN,
                 diagnosticTarget);
         return new WildAdoptionPolicy().inspect(facts);
     }

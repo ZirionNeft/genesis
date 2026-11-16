@@ -2,6 +2,7 @@ package dev.ifelse.zirion.genesis;
 
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
+import dev.ifelse.zirion.genesis.control.NpcControlRuntime;
 import dev.ifelse.zirion.genesis.config.ConfigurationException;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.config.RuntimeBootstrap;
@@ -14,6 +15,7 @@ import javax.annotation.Nonnull;
 /** Entry point for Genesis, developed by Zirion and published by if-else.dev. */
 public final class GenesisPlugin extends JavaPlugin {
     private ConfigurationRuntime runtimeConfiguration;
+    private NpcControlRuntime controlRuntime;
 
     public GenesisPlugin(@Nonnull JavaPluginInit init) {
         super(init);
@@ -21,7 +23,8 @@ public final class GenesisPlugin extends JavaPlugin {
 
     @Override
     protected void setup() {
-        RoleProbeSetup.install(this);
+        controlRuntime = NpcControlRuntime.install(() -> runtimeConfiguration == null ? null : runtimeConfiguration.snapshot());
+        RoleProbeSetup.install(this, controlRuntime.diagnosticObserver());
         if (Boolean.getBoolean("genesis.anatomyProbe")) {
             getCommandRegistry().registerCommand(new AnatomyProbeCommand());
             getLogger().atInfo().log("Genesis stage 0 anatomy probe enabled");
@@ -47,6 +50,8 @@ public final class GenesisPlugin extends JavaPlugin {
 
     @Override
     protected void shutdown() {
+        if (controlRuntime != null) controlRuntime.close();
+        controlRuntime = null;
         runtimeConfiguration = null;
         getLogger().atInfo().log("Genesis stopped");
     }

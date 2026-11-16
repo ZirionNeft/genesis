@@ -26,6 +26,9 @@ genesis.compat.npc = role={role}, persistent model={model}, reserved={reserved}
 genesis.compat.storage = ECS resource storage: {storage}
 genesis.compat.unverified = Контроллер/владение/допуск Genesis НЕ ПРОВЕРЕНЫ. Это только чтение: геном и кандидат не создаются.
 genesis.roleProbe.description = Консольный тест смены роли явно заданного замороженного NPC
+genesis.failureLab.description = Проверка отказов NPC на новой тестовой особи в отдельном серверном процессе
+genesis.failureLab.action = spawn, prepare, enter, return, fail_holder, fail_ref, recover, status или finish
+genesis.failureLab.result = Лаборатория отказов NPC Genesis: {result}. Пересоздание исходной роли не является точным откатом AI.
 genesis.roleProbe.action = begin, enter, return, verify, finish, status, admission или load
 genesis.compat.admission = Причины недопуска дикого NPC: {reasons}. Права игрока и commit не выполняются.
 genesis.roleProbe.sectionX = X существующей секции субъекта (не координата блока)
@@ -39,3 +42,9 @@ genesis.fixture.x = Позиция тестового NPC в блоках, X
 genesis.fixture.y = Позиция тестового NPC в блоках, Y
 genesis.fixture.z = Позиция тестового NPC в блоках, Z
 genesis.fixture.result = Подготовка стенда Genesis: {result}. Только диагностический NPC.
+
+genesis.contactProbe.name = Стенд контакта Genesis
+genesis.contactProbe.description = Изолированная проверка контакта и сброса активного NPC
+genesis.contactProbe.action = Действие стенда
+genesis.contactProbe.profile = Явный профиль тестового NPC
+genesis.contactProbe.result = Проверка контакта: {result}
