@@ -1,13 +1,11 @@
 # 0A: матрица видов и серверный прогон двух вариантов волка
 
-**25.10.2026, Hytale 0.7.4. 0A IN_PROGRESS, D13 OPEN.**
+**16.11.2026, текущая цель Hytale 0.7.7. 0A IN_PROGRESS, D13 OPEN.**
 Серверные технические циклы Wolf_Black и Wolf_White — **PASS**.
-Полная проверка `verifyDevelopment` — **353 JUnit/34 Python PASS**, без
-failures/errors/skipped. Клиент для нового прогона не запускался.
 
 ## Матрица 12 исходных видов
 
-Основа — [инвентарь точного артефакта 0.7.4](stage-0-v07-vanilla-inventory-0.7.4.json)
+Основа — [инвентарь точного артефакта 0.7.7](stage-0-v07-vanilla-inventory-0.7.7.json)
 и живые свидетельства ниже/[Fox](stage-0-v07-batch-probe.md).
 Статический инвентарь содержит пути, хеши, прямые модели/клипы и их ограничения;
 его исторические поля UNVERIFIED не переписываются по результатам другого теста.
@@ -15,8 +13,8 @@ failures/errors/skipped. Клиент для нового прогона не з
 
 | Вид GDD | Кандидаты Role ID | Model ID в инвентаре | Серверный технический цикл | Допуск к приручению |
 | --- | --- | --- | --- | --- |
-| genesis:wolf | Wolf_Black, Wolf_White | Wolf_Black, Wolf_White | PASS 25.10, оба Frozen fixture | UNVERIFIED |
-| genesis:fox | Fox | Fox | PASS 25.10, Frozen fixture | UNVERIFIED |
+| genesis:wolf | Wolf_Black, Wolf_White | Wolf_Black, Wolf_White | [Frozen restart/unload/load PASS на 0.7.7](stage-0-v08-lifecycle-077.md); active контакт/reset PASS 16.11 на 0.7.7, [границы](stage-0-v08-active-contact-reset.md) | UNVERIFIED |
+| genesis:fox | Fox | Fox | [Frozen restart/unload/load PASS на 0.7.7](stage-0-v08-lifecycle-077.md); active контакт/reset PASS 16.11 на 0.7.7, [границы](stage-0-v08-active-contact-reset.md) | UNVERIFIED |
 | genesis:hyena | Hyena | Hyena | TODO | UNVERIFIED |
 | genesis:horse | Horse | Horse | TODO | UNVERIFIED |
 | genesis:deer | Deer_Doe, Deer_Stag | Deer_Doe, Model_Deer_Stag | TODO | UNVERIFIED |
@@ -35,6 +33,11 @@ failures/errors/skipped. Клиент для нового прогона не з
 Отсутствие клиентского rig/clip-прогона и авторизации — причины недопуска
 даже для Wolf/Fox. Для остальных десяти видов дополнительно нет живого
 серверного прогона. Взрослый возраст нельзя предполагать по выбранной модели.
+
+Серверные Frozen сценарии ниже сохранены как свидетельства 0.7.4;
+[повтор restart/unload/load на 0.7.7](stage-0-v08-lifecycle-077.md) принят отдельно,
+как и active контакт/reset и отказы authority/admission.
+[Переход и границы](hytale-0.7.7.md).
 
 ## Изменения стенда
 
@@ -86,62 +89,17 @@ marker с командой. Snapshot лисицы нельзя использо�
 мир и перезапустить **без флага создания**, с UUID в свойствах профилей.
 Повторная ручная подготовка в новом процессе не является механизмом восстановления.
 
-В этом прогоне созданы два новых Frozen wolf fixture рядом с прежней лисицей,
-в существующей секции `-27,3,8`. Прежняя Fox не заменялась. Backup мира:
-локальный игнорируемый `run/backups/0a-wolves-20261025T191151Z/default`.
+Wolf_White использует ModelAsset с Parent Wolf_Black; runtime разрешил его
+собственный ID. Клиентские текстуры/анимации/геометрия не принимались.
+Сравнение native stats проверяет их сохранность, а не применение статов GDD.
 
-| Поле | Wolf_Black | Wolf_White |
-| --- | --- | --- |
-| Entity UUID | 054be9c5-064b-3fa5-8f7a-311e56039738 | 873db1a9-8427-318f-b38c-341c0d0ea43c |
-| Operation | 09d873a1-a6ef-482c-acf5-e115cfc5fe44 | b795aef0-00fc-4f7a-b146-4fe436b63198 |
-| Позиция | -844.5, 121, 281.5 | -842.5, 121, 281.5 |
-| Model ID | Wolf_Black | Wolf_White |
-| Сохранённый масштаб | 0.8814154267311096 | 0.870799720287323 |
-| Snapshot UTF-8 bytes | 2250 | 2248 |
-| Snapshot SHA-256 | bed52949b0a1c3b61ca466f1c7b2ffc7c0e3ca9d9c8e6164a3098980557df9e2 | ad5c4a489c8ba70955a3914b969efa594beb9a5eb8bea68dc394a66004b1a40f |
+## Результат серверного прогона
 
-Общий world UUID: `634dbbc2-0c16-4a54-8239-01c153f7f299`.
-Это известные тестовые субъекты, не runtime eligibility естественных животных.
-У Wolf_White исходный ModelAsset имеет Parent Wolf_Black; runtime разрешил
-его собственный ID. Клиентские текстуры/анимации/геометрия не принимались.
-В сохранённых stats обоих wolf — Health=100 и NPC_Max additive=3; проверена
-сохранность этих данных, не применение статов GDD или полнота боевой реализации.
-
-## Живые свидетельства
-
-Время UTC. После подготовки создание выключено, команды профилей связаны
-с точными UUID. Далее выполнен [общий протокол](stage-0-v07-batch-probe.md)
-отдельно для каждого волка, с общим save/restart:
-
-| Время | Свидетельство |
-| --- | --- |
-| 19:13:16.890 / 19:13:19.296 | Debugger: нативный SPAWN каждого UUID, source RoleName, Frozen=true уже в UUIDSystem.onEntityAdded; WorldThread |
-| 19:13:23 | Повтор подготовки wolf_black отклонён: configured_or_already_attempted |
-| 19:13:26–19:14:40 | Save/штатный stop/start; создание выключено, обе команды зарегистрированы по UUID |
-| 19:15:36–51 | LOAD обоих с прежними UUID; baseline native dump обоих волков и Fox; попытка вызвать выключенную команду подготовки — command not found |
-| 19:16:17 / 19:16:34 | Begin обоих operation выше; собственный marker, без изменения генетики/прав |
-| 19:16:20.372–.401 / 19:16:36.845–.859 | Debugger: RoleChangeSystem UNLOAD → LOAD тех же UUID в Genesis_CompatibilityWolfBlack/White |
-| 19:16:23–49 | verify/dump: изменены только NPC.RoleName и собственный marker; полные остальные данные равны baseline |
-| 19:16:53.024 / .035 | Естественный UNLOAD обоих с marker через SectionUnloadingSystem/EntitySection, без принудительной выгрузки |
-| 19:16:50–19:17:51 | Мир сохранён, штатный stop/start с установленными marker; обе alias-роли читаются |
-| 19:18:42.962 / .972 | Debugger: EntitySection LOAD обоих UUID в alias-ролях, Frozen=true |
-| 19:18:42–58 | verify/native dump обоих: entered=reloaded целиком, operation и точная строка marker Snapshot совпали; who=0 |
-| 19:19:12.862 / 19:19:32.715 | Возврат через RoleChangeSystem: source RoleName, тот же UUID, oldRefValid=false, changeAppearance=false, WorldThread |
-| 19:19:15–18 / 19:19:35–38 | verify PASS, finish сравнил полный baseline и удалил только свой marker у каждого волка |
-| 19:19:22–55 | Независимые final native dump равны baseline, marker отсутствует; мир сохранён |
-| После очистки | Fox final dump равен её baseline этого прогона; геном/кандидат ей не добавлялись |
-
-Локальные дампы и независимый report — игнорируемый `run/compatibility-wolves/`:
-baseline/entered/reloaded/final каждого волка и baseline/final лисицы.
-Проверка связывает dump с последней соответствующей командой, не принимает
-старый dump после not found; сравнивает полные документы, не только хеши.
-При естественной выгрузке повторялись загрузка/чтение, геномы не перебрасывались.
-Snapshot JSON — диагностический BSON JSON, не GEN1/JCS и не provenance.
-
-Три agent-logpoints/временная attach configuration удалены; активных sessions
-нет, две пользовательские exception-breakpoints остались выключенными.
-Сервер оставлен работающим с созданием fixture **выключенным**, все три NPC —
-в исходных ванильных ролях, без диагностических marker, по-прежнему Frozen.
+**25.10.2026, 0.7.4: PASS для новых независимых Frozen Wolf_Black/Wolf_White.**
+Source → alias → save/restart/естественный UNLOAD-LOAD → source → cleanup:
+тот же NPC/UUID, точные marker/operation/snapshot сохранены, final=baseline.
+Fox неизменна. Создание fixture отдельно opt-in и выключено после подготовки.
+Это не клиентская приёмка, ownership, другой rig/AI или игровой допуск.
 
 ## Следующая работа
 
