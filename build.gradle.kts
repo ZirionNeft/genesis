@@ -252,6 +252,9 @@ tasks.register<JavaExec>("runServer") {
     systemProperty("genesis.compatibilityWolfBlackEntityId", providers.gradleProperty("genesisCompatibilityWolfBlackEntityId").getOrElse(""))
     systemProperty("genesis.compatibilityWolfWhiteEntityId", providers.gradleProperty("genesisCompatibilityWolfWhiteEntityId").getOrElse(""))
     systemProperty("genesis.compatibilityCreateFixtures", providers.gradleProperty("genesisCompatibilityCreateFixtures").getOrElse("false"))
+    systemProperty("genesis.compatibilityNpcFailureLab", providers.gradleProperty("genesisCompatibilityNpcFailureLab").getOrElse("false"))
+    systemProperty("genesis.compatibilityLabWorldId", providers.gradleProperty("genesisCompatibilityLabWorldId").getOrElse(""))
+    systemProperty("genesis.compatibilityLabSourceRole", providers.gradleProperty("genesisCompatibilityLabSourceRole").getOrElse("Fox"))
     workingDir(layout.projectDirectory.dir("run"))
     standardInput = System.`in`
 

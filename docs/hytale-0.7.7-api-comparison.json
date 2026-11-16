@@ -1,0 +1,316 @@
+{
+  "scope": "SHA-256 of every uncompressed file; includes bundled dependencies; not client/assets/runtime acceptance",
+  "artifacts": [
+    {
+      "version": "0.7.4",
+      "revision": "c9581a289f4af6bf3d67755b98a7a9d615548593",
+      "javaVersion": "25",
+      "bytes": 112453515,
+      "sha256": "23fad4c8d42b73b4139540bbae26ca0b8a43388f1e07e7b423d616e81834fa79",
+      "files": 38647,
+      "classes": 38439
+    },
+    {
+      "version": "0.7.5",
+      "revision": "4f7cd77adb4da3434c247b6d2acb4486c391e976",
+      "javaVersion": "25",
+      "bytes": 112457172,
+      "sha256": "44d97777d77a21adccfb1e4d3439ae96b7238acb99af36a40af3fddf1a8ccf0d",
+      "files": 38647,
+      "classes": 38439
+    },
+    {
+      "version": "0.7.6",
+      "revision": "c540fda164620dc01f5e1b44990ad03edf00814d",
+      "javaVersion": "25",
+      "bytes": 112456755,
+      "sha256": "fb80f84b1079643ee370fec1d9139438eefc34e071143ebd7ac0ff0be1e16871",
+      "files": 38647,
+      "classes": 38439
+    },
+    {
+      "version": "0.7.7",
+      "revision": "12fc465604eecca402bbd479aafb423e0a1f0dc9",
+      "javaVersion": "25",
+      "bytes": 112456755,
+      "sha256": "6f87420b524162d27dc7cd734e5575850e5dbf5eb94b659f17d6cac4df932d4d",
+      "files": 38647,
+      "classes": 38439
+    }
+  ],
+  "comparisons": [
+    {
+      "oldVersion": "0.7.4",
+      "newVersion": "0.7.5",
+      "unchangedFiles": 38627,
+      "unchangedClasses": 38421,
+      "changed": [
+        {
+          "entry": "META-INF/MANIFEST.MF",
+          "oldSha256": "bf7eca687d5d668a5cb907e1830c5aa53d8a50821d70bc3d60b26a0f1b69a067",
+          "newSha256": "f1873b50e564e0669ec519b055e6be76e699c2f37d6dfe0d31e369d54ca89e64"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/Viewport.class",
+          "oldSha256": "88fd77545c922d63acfbc26e49b6755816233c30b5dfddb31a3616e3c504e27c",
+          "newSha256": "7896d1050b7702cb67c55629d392e8faba43b6d70294d7a04909a44850eb3c3f"
+        },
+        {
+          "entry": "com/hypixel/hytale/lib/quiche/QuicheChannel.class",
+          "oldSha256": "0c3edca21de6f34bc70260209bb12d83e8b09375d8a4db9a60a6d5c36df1552d",
+          "newSha256": "7fda018eec92dc8fba4ea12f0b8ca559598581c6749981c859eeb8a629b501af"
+        },
+        {
+          "entry": "com/hypixel/hytale/lib/quiche/QuicheConnection.class",
+          "oldSha256": "151a3986695f0c8cab35da89b084b9bff3c277606af2b3db0b76c6f2d0bd9caa",
+          "newSha256": "e48a70754f22dec9e27ca309336bda0a80e18ca1ec5d0de7f3ff219319c98040"
+        },
+        {
+          "entry": "com/hypixel/hytale/protocol/io/ConnectionHandler.class",
+          "oldSha256": "ada53be612e1a3198f209bfddf58b02fd3a35de1aaacdd33dbf2663b1ee0fb03",
+          "newSha256": "4b4c80e1cfa991955cc0c321ebc2848c0bacd4a63a0c0f835f7fca2f31b6a535"
+        },
+        {
+          "entry": "com/hypixel/hytale/protocol/io/netty/PacketDecoder.class",
+          "oldSha256": "02f5be8d908df516171c0a671961facbca704393fc1aa40969c85dbb10cb4d0e",
+          "newSha256": "cecb3f045837c286061a44975212ba1ea5f4ed403441cf86dc599f7a3bb698f0"
+        },
+        {
+          "entry": "com/hypixel/hytale/protocol/io/netty/ProtocolUtil.class",
+          "oldSha256": "6eacbc8b12fb016de7f6c95060162db1e1412147ae41df072c7ae844604d0af0",
+          "newSha256": "46a53205b48d586aadfeadd9e9f9dd3b4f76d5e34b38b4c743123e020ed616ba"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/command/commands/world/chunk/ChunkRegenerateCommand.class",
+          "oldSha256": "7eadf1013bcb5540a2aada6a7f5f79bbb1d2ba28c9674b53195ea79d362e7702",
+          "newSha256": "13538d6741c18a1f0088e13ffee4b16387b51cb283b70d560adf8cb876d04268"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/command/commands/world/worldgen/WorldGenReloadCommand.class",
+          "oldSha256": "e70732a0d924d71a5f242fc3712f8e644d88ea15efd43f8078780b7bf7a848c3",
+          "newSha256": "509b3d3476262fe8c4ecb415d757630a9bbcd53d096b5f0b4ea50b7e4cc2ae71"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/GenericPacketHandler.class",
+          "oldSha256": "e646966c1d8c7f916b9cf3ed846101fddd303bedbe5dd8256b28b9f112001f06",
+          "newSha256": "9a7f789ea0966254318e5db844a13476fc90e305c02684c93fa566e46321f44e"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/InitialPacketHandler$PendingConnectData.class",
+          "oldSha256": "c14a2757b68c9d7d72cf8bad6572737eccca24eb65e9062677d08029e0c6fa89",
+          "newSha256": "42a087934b8ce2dbbe76afd6ae17199e3bacd0a3ce45512c803fed824fd693a0"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/InitialPacketHandler.class",
+          "oldSha256": "e2a80567e8c4a9d3e019aa4ed5cafe028544d35a59f02d439668e1c0342cfab4",
+          "newSha256": "9f69aa19cd73603431aad90cd97d2e6cf096a31188c67feefa118cadef08de47"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/SetupPacketHandler.class",
+          "oldSha256": "a52d9ff25a7651a7b8b79d5439eabddb3ae8bceeab38f4c4ca85fbb1930748a1",
+          "newSha256": "130c9a537d306f31b177ac6f16626982c938927fb9c7a12836528ab22b5b86fb"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/login/HandshakeHandler.class",
+          "oldSha256": "9c327d83e028eba52341617a42afe106d416646c85f56e11b5f68611032399d4",
+          "newSha256": "907f7b63eb8f7b398cead12e83962e5e755518b34abff740f54672cfe3b79dfa"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/handlers/login/PasswordPacketHandler.class",
+          "oldSha256": "64fc96354501d278f82f5944641caedf849061d9078170ac4b93c0dbae9a09f1",
+          "newSha256": "5a894b81554d84804e62d6f8d1ffdf8442ac322e3eb3996452c19317b94e151e"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/netty/PlayerChannelHandler.class",
+          "oldSha256": "8c334e32cb90c61caa1d0df54eadc27e2b0a68bd5511636d23d8d96c26f9d029",
+          "newSha256": "d81dcdc80e556975709389edd7595d4ad2facb722c38055e9e4dc14fe7637d03"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/stream/PendingStreamConnectionHandler.class",
+          "oldSha256": "f0ac0698b304423e64184b6f3e3df794f22d7abe08a5ad8274478aeb11fa6dc0",
+          "newSha256": "d8268723a50389ef80338bc77d4f6ddea310b03d6f812ea9f4ae0d0b341564bc"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/stream/PendingStreamHandler.class",
+          "oldSha256": "9bb06107e1d351a8bc0758cb40543363a7c409fb710d3190c071b6f443baee43",
+          "newSha256": "8efd49406b5e31a765b132ebe3dd77b528a3d410a059666b73ed6b74bdd2f4d6"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/stream/StreamConnectionHandlerAdapter.class",
+          "oldSha256": "157e2b2a06341cceb6998c1767c1d0f809071a83ee1a7640c020f403ef067132",
+          "newSha256": "385611aa84b9cbe3486f771b69f9f3d90baa49a8cf1150b553ab4c7b065f03d3"
+        },
+        {
+          "entry": "sentry-debug-meta.properties",
+          "oldSha256": "19b7b605fd42790186470e8aa5a4b8dd73c9e5c198c176017bbe32b190bbe28f",
+          "newSha256": "707576bd2be85a1fec396bef9da6789cbcd94b548914cbb8dcb5eb618dc92e06"
+        }
+      ],
+      "added": [],
+      "removed": [],
+      "identicalClassBytes": false
+    },
+    {
+      "oldVersion": "0.7.5",
+      "newVersion": "0.7.6",
+      "unchangedFiles": 38621,
+      "unchangedClasses": 38415,
+      "changed": [
+        {
+          "entry": "META-INF/MANIFEST.MF",
+          "oldSha256": "f1873b50e564e0669ec519b055e6be76e699c2f37d6dfe0d31e369d54ca89e64",
+          "newSha256": "fb421a90beda38d366a3c2ad30c97d5d4e93ff9f219dbd102eaa5dda660c4e9e"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/beds/respawn/RespawnPointPage$RespawnPointEventData.class",
+          "oldSha256": "74ed4a394ffc38e95a8fd8fe4d4e98fa901e10fe3b74ab348bd7c34c0388e4d2",
+          "newSha256": "6884b3a16337a8ead15311c4940573635ba9b0bc1a5898b597912077dd846ff7"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/beds/respawn/RespawnPointPage.class",
+          "oldSha256": "f283340877f8674e2f2249e8e02315d191be7dfabee16bcbddf1c447f8356714",
+          "newSha256": "9cca1543a0a06b58a21bb3bfdd0519cc30607159a933a437db3f65617d63411e"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/AnchorDensity.class",
+          "oldSha256": "fed57d6c2336658620a93e559a7a7e3e161ebc2ef48fc264143deadb3b1394c2",
+          "newSha256": "885a6717566daf6ea427229bbf4b81419202f6f6f40c317b605d93de6d2907b5"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/AxisDensity.class",
+          "oldSha256": "e4ee96218dce5c4b1fd353602b937e978c895496ce3ca18ac18e3875dbbab395",
+          "newSha256": "81b072196e8cf5646740f6224b914416c7a9e57c746fc91c381316f59b04d459"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/Density$Context.class",
+          "oldSha256": "3627a65219bf582746b28cd8b0b1f380a5ec050feb0b146d8b0f9749bedc7bc6",
+          "newSha256": "809dee7c3db848bda6b63686316f022709dcdcf631e7c6ddb2d2066f9cf2e5c7"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/GraphDensity.class",
+          "oldSha256": "8caf1e2cdae462281ac8ed02611b51e3132622517310f6d959bbced17bbe5cf9",
+          "newSha256": "0224d6871c5c51ac563b70e35c80d925bb21563b7cd0cbe96c5bcc03508e940d"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/PlaneDensity.class",
+          "oldSha256": "5e35518fb554c7b3b42491641e58807127a94c57e50289117418f01893dd3b69",
+          "newSha256": "d981b229b97d407946a4276d49b8c794c6666587ab026164dfac286869165eda"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/positions/PositionsDensity.class",
+          "oldSha256": "0c279c2da66cb687483462583e720620f38ad39731a3765fa54e7bf4315d79ee",
+          "newSha256": "1403433f7dffabeeee4ab22ee79abae922d9cf600f09d8bb9a29918249295a18"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/density/positions/returntypes/DensityReturnType.class",
+          "oldSha256": "6bfe7c3ad6d3aa4d56ab17c6125aa81843b96a7457eee4133b43b886975f0f78",
+          "newSha256": "2dd338071ce8f9cbe9467d35e2fdcbae8c0e320003ef89e1781ce16baad70e66"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/environmentproviders/DensityDelimitedEnvironmentProvider.class",
+          "oldSha256": "439bd830669b1060496e6b31d65585cc0051dfadd4834d0b987ab618249c80f7",
+          "newSha256": "c62e89cd2dcf69a9ee8ecf63daba3348c72a7eb7c8bbf8bbe167b9af7f2d598e"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/graph/edgeactions/ProxyEdgeAction.class",
+          "oldSha256": "1e7cf08b06cc8e347054fb8f83f9359678101258236ce30a62f55f150036fc82",
+          "newSha256": "0408bb19c31f2a0e307a7df07512e8693eccea51a553296975076173dc4cc8be"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/positionproviders/FieldFunctionOccurrencePositionProvider$1.class",
+          "oldSha256": "38db5e74c804136d09aad527a83dde8941d333fd031ea3ebc54a1b21c456930a",
+          "newSha256": "aa1e02ccec94684b116132bcaf3654fd454515afdfc6b9da3580bc213b94ab2d"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/positionproviders/FieldFunctionOccurrencePositionProvider.class",
+          "oldSha256": "89634825ab9769429b929b6ed591f9cc02f1d4b24d940d13fafaf22d224b067e",
+          "newSha256": "175448017531097d6d41f9eab36da0cbf0b890f553c0564aff2930b68ea74f9e"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/positionproviders/FieldFunctionPositionProvider$1.class",
+          "oldSha256": "a663f87d036582b1027def8d9dc3b391d11d1facf763fda6042f37458b91dabc",
+          "newSha256": "1df03c1c8454e1d04cb2cf51c9af2a0e28a5b51a04f401c695ef57afb88e50db"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/positionproviders/FieldFunctionPositionProvider$Delimiter.class",
+          "oldSha256": "eeb298f5609bbe86ea6355aafb9d4d359c0aa3341042f44f789c4f5a70731704",
+          "newSha256": "46ad418cad4fe655a7b1db0ac631c0f2148c06b6e17be5e7de2305f487a5b62e"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/positionproviders/FieldFunctionPositionProvider.class",
+          "oldSha256": "76e887c56faea89d0e6833cbce4ac8552b74133bc44ebba7e13e2b7055824289",
+          "newSha256": "affdbd831600abdc8d9c9db8d982c67077a9a9c4c5aabbae23d51ffd321f4c9d"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/props/DensityProp.class",
+          "oldSha256": "22cd943ebe24fd6fd842da4caba5c53b1032ee1a4a369a4eb158a77d92ca684e",
+          "newSha256": "61f8016327d1931541c2bee1cb40c064e8df0703b46cafc42572084b05ecd74d"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/props/deprecated/DensityProp.class",
+          "oldSha256": "0d628e913b4644ae00cc990d17a636e314e8e34b6b06eeeb19056112f7d7984a",
+          "newSha256": "04c906cc32076a4d25a577335ccfa8e6dcd99b6562b45e0b95fb30c86a8d68b9"
+        },
+        {
+          "entry": "com/hypixel/hytale/builtin/hytalegenerator/vectorproviders/VectorProvider$Context.class",
+          "oldSha256": "d4b3498ce43fd7c04ba93f9d4ebb0df668ab5e2c8efdb78b0e7b2c00a6891fe1",
+          "newSha256": "5fe7ee54e6ef2c5d2f0653b49da624c2dafe0559e8d3244a2fa817d5c7102457"
+        },
+        {
+          "entry": "com/hypixel/hytale/lib/quiche/QuicheListener$DatagramBuffer.class",
+          "oldSha256": "74eb634b6c1344777b47b6442f1c891b96fbaa2db01c3abfc56d91f5e820ef96",
+          "newSha256": "53b0e30ec9dd0c5ec7d39485783f818ab192d6da287aa27db8e414fc38f4c252"
+        },
+        {
+          "entry": "com/hypixel/hytale/lib/quiche/QuicheListener$DcidHash.class",
+          "oldSha256": "994c52bb19c8c1a4a85c4d4f51a7e891db02a25b402d28abe0fbe57b222a36c7",
+          "newSha256": "26d6b17fb21557572bf5d20cbc204add0b21011b8466abfb784d55f7f27d6162"
+        },
+        {
+          "entry": "com/hypixel/hytale/lib/quiche/QuicheListener.class",
+          "oldSha256": "9e663a18c38fe16e98a7400bb01ec080ede34f6a74b5fc5cf5b015b80efa47cb",
+          "newSha256": "206a546e7e3a210ed6477c09e27f88ead46f531228ec07d14b7f699e184e6d77"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/ServerManager$1.class",
+          "oldSha256": "f90bdb2260b38848a39b535b2010f29fffd87e3acf1c27859f2e377996e6b635",
+          "newSha256": "0395db6f7a89aa5b9857b2c5e4019659f29e9135b86d8cdfb2e19fe13d40caf6"
+        },
+        {
+          "entry": "com/hypixel/hytale/server/core/io/ServerManager.class",
+          "oldSha256": "f89eaa0d21524bd14cf49180ef2fc4069f236c688d9167879621a5f48a4f9f28",
+          "newSha256": "453b5c00eb6288dbf17c0a0ceb3681fd20d2a42f5ec0b26b7774042a68eddb8d"
+        },
+        {
+          "entry": "sentry-debug-meta.properties",
+          "oldSha256": "707576bd2be85a1fec396bef9da6789cbcd94b548914cbb8dcb5eb618dc92e06",
+          "newSha256": "ecc7857fce403b5aac33941daee47b566b52b134afce8b94a78c491eb9192196"
+        }
+      ],
+      "added": [],
+      "removed": [],
+      "identicalClassBytes": false
+    },
+    {
+      "oldVersion": "0.7.6",
+      "newVersion": "0.7.7",
+      "unchangedFiles": 38645,
+      "unchangedClasses": 38439,
+      "changed": [
+        {
+          "entry": "META-INF/MANIFEST.MF",
+          "oldSha256": "fb421a90beda38d366a3c2ad30c97d5d4e93ff9f219dbd102eaa5dda660c4e9e",
+          "newSha256": "f97c12e712bb99f89d6f84fd399d0413eb0e07aa64a634cd9bbcffaceffa85ac"
+        },
+        {
+          "entry": "sentry-debug-meta.properties",
+          "oldSha256": "ecc7857fce403b5aac33941daee47b566b52b134afce8b94a78c491eb9192196",
+          "newSha256": "803c387d4554e76d49a64d635d36e13a6d8c5f9f8b0cf064295995e838b1d537"
+        }
+      ],
+      "added": [],
+      "removed": [],
+      "identicalClassBytes": true
+    }
+  ]
+}
