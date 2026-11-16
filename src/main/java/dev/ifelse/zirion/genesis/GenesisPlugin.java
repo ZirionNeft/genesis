@@ -16,6 +16,8 @@ import javax.annotation.Nonnull;
 public final class GenesisPlugin extends JavaPlugin {
     private ConfigurationRuntime runtimeConfiguration;
     private NpcControlRuntime controlRuntime;
+    private dev.ifelse.zirion.genesis.persistence.StorageRuntime storage;
+    public dev.ifelse.zirion.genesis.persistence.StorageRuntime storage() { return storage; }
 
     public GenesisPlugin(@Nonnull JavaPluginInit init) {
         super(init);
@@ -44,12 +46,30 @@ public final class GenesisPlugin extends JavaPlugin {
 
     @Override
     protected void start() {
+        if (runtimeConfiguration != null) {
+            storage = dev.ifelse.zirion.genesis.persistence.StorageRuntime.start(getDataDirectory(), runtimeConfiguration.snapshot().config().storage(), java.time.Duration.ofSeconds(3));
+            storage.ready().whenComplete((identity, failure) -> {
+                if (failure == null) getLogger().atInfo().log("Genesis storage READY provider=sqlite identity=%s", identity);
+                else if (storage.state() == dev.ifelse.zirion.genesis.persistence.StorageRuntime.State.CLOSING || storage.state() == dev.ifelse.zirion.genesis.persistence.StorageRuntime.State.CLOSED)
+                    getLogger().atInfo().log("Genesis storage startup stopped during shutdown");
+                else getLogger().atSevere().log("Genesis storage FAILED; gameplay unavailable; no fallback (%s)", failure.getClass().getSimpleName());
+            });
+        }
         getLogger().atInfo().log("Genesis %s started; v0.7 definitions %s", getManifest().getVersion(),
                 runtimeConfiguration == null ? "unavailable" : "loaded");
     }
 
     @Override
     protected void shutdown() {
+        if (storage != null) {
+            var closed = storage.closeAsync();
+            if (Thread.currentThread().getName().startsWith("WorldThread")) {
+                getLogger().atSevere().log("Genesis shutdown on world thread: storage drain continues asynchronously");
+            } else {
+                try { closed.get(30, java.util.concurrent.TimeUnit.SECONDS); getLogger().atInfo().log("Genesis storage CLOSED drained=true thread=%s", Thread.currentThread().getName()); }
+                catch (Exception failure) { getLogger().atSevere().log("Genesis storage close FAILED (%s)", failure.getClass().getSimpleName()); }
+            }
+        }
         if (controlRuntime != null) controlRuntime.close();
         controlRuntime = null;
         runtimeConfiguration = null;
