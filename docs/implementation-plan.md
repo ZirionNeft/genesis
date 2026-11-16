@@ -1,211 +1,191 @@
-# План реализации Genesis по GDD v0.7
+# План реализации Genesis по GDD v0.8
 
-Актуализировано **25.10.2026**. Основание: [GDD RU v0.7](../specs/Genesis_GDD_v0.7/Genesis_GDD_RU_v0.7.md),
-[EN v0.7](../specs/Genesis_GDD_v0.7/Genesis_GDD_EN_v0.7.md), пять нормативных
-JSON-каталогов и Server Config. Правила работы — в [AGENTS.md](../AGENTS.md).
-[Сверка с кодом](gdd-v0.7-reconciliation.md) отделяет готовые механизмы от нового
-контракта. [Прежний план v0.5](implementation-plan-v0.5.md) сохранён вместе
-с датами, чек-листами и свидетельствами; его требования/очерёдность не действуют
-при расхождении с v0.7. Номера этапов ниже — локальная организация работы,
-а не номера Stage в именах нормативных JSON.
+Актуализировано **16.11.2026**. Основание: [GDD RU v0.8](../specs/Genesis_GDD_RU_v0.8.md),
+[EN v0.8](../specs/Genesis_GDD_EN_v0.8.md), пять нормативных JSON-каталогов,
+[Server Config](../specs/Genesis_GDD_v0.8_Server_Config.json) и
+[Gameplay Rules](../specs/Genesis_GDD_v0.8_Gameplay_Rules.json).
+Генетические версии остаются `2/2/2`, graph `1`, транспорт `GEN1`; версия GDD
+не означает новую схему генома. Подробные §§13–25 и JSON v0.8 имеют приоритет
+над кратким описанием. Числа берутся из связанных config/rules, без второй
+таблицы defaults. Правила работы — в [AGENTS.md](../AGENTS.md).
+[Сверка с кодом](gdd-v0.7-reconciliation.md) и [аудит v0.8](plan-v0.8-audit.md)
+отделяют прежние результаты от соответствия новому пакету.
+[Архив v0.5](implementation-plan-v0.5.md) сохраняет ADR-001 в непротиворечащей части.
+Номера этапов ниже — локальная организация работы, не Stage в именах JSON.
 
 ## Статус и границы
 
 | Этап | Статус | Результат / зависимость |
 | --- | --- | --- |
-| Основа | DONE, проверка 23.10.2026 | Плагин/JAR, asset pack, TestNPC; BUILD SUCCESSFUL/verifyPluginJar; прежние свидетельства сохранены |
-| 0. Анатомия / D01 | DONE 16.10.2026 | Модульные голова/хвост, Walk и поздний наблюдатель; ограниченный стенд, не арт-приёмка v0.7 |
-| 0A. Проверка интеграции v0.7 / D13 | IN_PROGRESS | Матрица 12 видов; Fox/оба wolf fixture: серверные циклы PASS на 0.7.4; принятие/права/прочие виды TODO |
-| 1. Core v0.7 | IN_PROGRESS | Генетический контур, GEN1 и чистые знания/паспорт/доступ готовы; интеграция прав/анализа/store, политика wild, эффекты и Public API ещё TODO |
+| Основа | DONE, проверка 16.11.2026 | Плагин/JAR и pack загружаются на точной 0.7.7; verifyDevelopment/verifyPluginJar PASS; клиентские свидетельства отдельно |
+| 0. Анатомия / D01 | DONE 16.10.2026 | Модульные голова/хвост, Walk и поздний наблюдатель; ограниченный стенд, не арт-приёмка v0.8 |
+| 0A. Проверка интеграции / D13 | IN_PROGRESS | 0.7.7: Fox/оба Wolf active контакт/reset и Frozen restart/unload/load PASS; authority/admission и Before готовы, native wild/внешние источники/версии прав, Player и store TODO |
+| 1. Core и правила v0.8 | IN_PROGRESS | Bundle v0.8, mutation v3/replay v2 и чистый taming resolver готовы; прочие resolver-ы, права/store, wild, эффекты и API TODO |
 | 1V. Дизайн и игровые ассеты | TODO | После согласования дизайна и контракта 1; первый набор нужен до воплощения в 2B, все его возрасты — до 2C |
-| 2A. Состояние и сохранения | TODO | После контракта 1 и проверки нужного ECS/store API в 0A |
+| 2A. Состояние и сохранения | IN_PROGRESS | SQLite lifecycle/auto и typed candidate/session с server restart PASS; resume с новым допуском/CAS PASS; knowledge, резервы и ECS reconciliation TODO |
 | 2B. Первый игровой срез | TODO | После 0A/1/1V первого набора/2A: наблюдение и анализ → приручение → Искра → детёныш |
 | 2C. Жизненный цикл | TODO | После 2B: уход/рост до следующего поколения, XP, команды, summon/death |
 | 2D. Роли, AI и способности | TODO | После базового 2C и соответствующих проверок 0A/ассетов 1V; игровые механики до финальной приёмки |
 | 3. Исследование и обучение | TODO | После базовых 2B/2C; счётчики/идемпотентность заложить в 2A |
-| 4. Полный контент и приёмка v0.7 | TODO | После 1/1V/2A–2D/3; расширение контента и проверка, а не первая реализация всех ролей |
+| 4. Полный контент и приёмка v0.8 | TODO | После 1/1V/2A–2D/3; расширение контента и проверка, а не первая реализация всех ролей |
 
-Первый срез на двух исходных видах — промежуточная цель, не сокращение
-контракта v0.7 до старого MVP. Межгрупповые пары запрещены. Рынок, глобальные
-Хроники, отдельный сайт и трансфер NPC между модами не являются обязательствами
-v0.7; расширять объём ими только по отдельной задаче. Поддержку конкретного
-ванильного вида включать после проверки Role ID/модели/клипов/rig; отсутствие
-вида не компенсировать созданием подменного NPC.
+Текущая платформа — **Hytale Release 0.7.7**, Java 25; точная версия в
+dependency/manifest и native artifact guard. [Переход 0.7.4 → 0.7.7](hytale-0.7.7.md):
+официальные источники, сравнение всех JAR-файлов, статический инвентарь и серверный прогон.
+[Frozen restart/unload/load](stage-0-v08-lifecycle-077.md) Fox/обоих Wolf повторены
+на 0.7.7 с равенством всех сериализованных данных и очисткой marker на диске.
+Клиентский D01 остаётся свидетельством 0.7.2; fault injection — прежней 0.7.4.
 
-**Ближайший шаг:** после серверных циклов Fox и обоих вариантов волка продолжить
-0A/D13 на **0.7.4** для первого набора Wolf/Fox: доверенные runtime-источники
-provenance/controller/owner/ревизий и серверная авторизация явного действия/Before*,
-контролируемое принятие, отличающиеся AI/rig
-bindings и полный snapshot/rollback/сбой add перед первым срезом 2B.
-Прочие десять видов проверять до их игрового включения.
-[Чистый допуск и серверная диагностика отказов](stage-0-v07-adoption-preflight.md)
-реализованы 25.10: UNKNOWN/конфликты/чужое управление запрещены; scope/ревизии/epoch,
-revalidate/ABA проверены. 366 JUnit/34 Python PASS; before=after у трёх fixture,
-marker не дал прав. Доверенные runtime-источники/реальная авторизация/принятие TODO.
-[Матрица видов и оба wolf fixture](stage-0-v07-species-probes.md) добавлены 25.10:
-серверные циклы обоих вариантов с marker/restart PASS, final=baseline,
-Fox неизменна; 353 JUnit/34 Python PASS. Клиент/игровой допуск ещё UNVERIFIED.
-Технический [цикл другой AI Role и собственного marker](stage-0-v07-role-marker-probe.md)
-принят 25.10: Fox → Genesis_CompatibilityFox → Fox, marker/UUID сохранены,
-финальные сериализованные данные совпали, marker удалён. Alias наследует Fox
-без Modify; это не проверка другого поведения/модели или игрового допуска.
-[Общий прогон](stage-0-v07-batch-probe.md) 25.10 подтвердил persist/reload marker
-через штатный restart и естественный EntitySection UNLOAD/LOAD, возврат/очистку
-с полным равенством исходного снимка. Без повторного входа в клиент;
-`verifyDevelopment` объединяет офлайн-проверки, 349 JUnit/34 Python PASS.
-[Двойной осмотр одной тестовой Fox](stage-0-v07-fox-live.md) подтверждён
-скриншотом/серверным dump 25.10: одинаковый UUID, lookup=true, Fox/Fox.
-Журналирование результатов развёрнуто после build/342 JUnit PASS; штатный restart
-сохранил UUID мира. После повторного входа тот же entity UUID найден:
-скриншот/plugin log/dump подтвердили lookup=true, Fox/Fox и WorldThread;
-UUID/Model/NPC/Transform/Frozen совпали, Ref сменился. Restart одной Fox PASS
-25.10; новый спавн не использовался. Это не полная приёмка lifecycle/store.
-[Переход/сборка/запуск 0.7.4](hytale-0.7.4.md) PASS 25.10;
-[аудит API и read-only стенд](stage-0-v07-api-audit.md) подготовлены.
-Bare native resource storage не прошёл требования fail-closed/
-durability/CAS, не выбирать его автоматически. Для 2A нужен полноценный store.
-[Знания и паспорт](stage-1-v07-knowledge.md)
-реализованы в Core 25.10: независимые факты наблюдения/анализа, безопасный публичный
-DTO и отдельные проверки чтения/экспорта полного GEN1. Реальных действий/прав/store нет;
-отдельно определить машинный контракт эффектов пассивов и утвердить игровую
-политику wild и источник affinity-тегов. [Выбор пассивов](stage-1-v07-signature-passives.md)
-реализован 25.10 по effective форме и selectedRole, с typed catalog всех 28 форм.
-Численные эффекты и возраст/обучение/rig/контекстные допуски ещё TODO.
-[Новый GEN1 codec](stage-1-v07-genesis-code.md) реализован 25.10: закрытая payload-схема 2,
-JCS/UTF-8/Base64url/CRC32, config limits, opaque bytes и отдельная проверка генетики.
-Это транспорт/определения, без игровых import/export-разрешений, анализа и assets.
-[Механизм диких кандидатов](stage-1-v07-wild-candidates.md)
-реализован 25.10: полный геном/чистый HERITAGE, явные таблицы и одна ARCANA-проверка
-из config, удержанный replay и приоритет existing. Игровой политики, осмотра
-и durable хранения ещё нет. [Мутации/гарантия/полный генетический workflow](stage-1-v07-mutations.md)
-реализованы 25.10: Conceived содержит итоговый геном/потенциал и предложение
-обновления research state, без выдачи Искры или commit. Pre-mutation workflow
-с AwaitingMutation остаётся отдельной фазой; его алгоритм не переосмыслен.
-[Генетический потенциал/состояния](stage-1-v07-phenotype.md) реализованы 25.10:
-семь статов, 111 пар, visual/utility и потенциал магии; возраст/обучение/роли
-и реальные игровые эффекты применяются отдельно.
-[Java-loader, runtime-config и snapshots](stage-1-v07-runtime-config.md)
-реализованы 25.10; исходный bundle загружается после исправления V07-01.
-[Модель/HERITAGE и обычное наследование](stage-1-v07-genome.md) готовы
-25.10; проверены на 20 новых JUnit-тестах, в том числе независимом Python-векторе.
-[Граф/формы](stage-1-v07-forms.md) реализованы 25.10: 112 пар и отдельное
-разрешение effectiveSignatureForm по HERITAGE, backcross/следующее поколение PASS.
-Dev-валидатор каталогов реализован 25.10; реальный пакет проходит проверку
-после исправления V07-01, без allowlist. [Результат и границы](stage-1-v07-catalog-validation.md).
-Независимо вести 0A и согласование 1V; выполнение серверных/клиентских проверок
-фиксировать отдельно, документационная сверка не заменяет их.
-V07-01 DONE 25.10.2026: по поручению пользователя HORN_FORM разрешён Бегунам
-и Тяжеловесам в expression rules, связанный SHA-256 обновлён; Python/Java принимают
-исходный пакет, регрессионные тесты отклоняют повторный конфликт. Новые изображения/модели/текстуры/анимации делать после
-согласования дизайна по [художественному ТЗ](canid-art-direction.md).
+Core v2, config/loader, GEN1 и чистые знания реализованы; текущий bundle v0.8
+загружается и проходит dev-проверки. Gameplay Rules удерживаются неизменяемо;
+исполняются mutation order и чистый taming resolver. Анализ/Гармония/уход/XP
+и игровой цикл/store ещё требуют реализации. [SQLite ledger](stage-2a-sqlite-ledger.md)
+готов; [кандидат и сессия](stage-2a-candidate-taming-storage.md) сохраняются и восстанавливаются
+после перезапуска процесса. [Открытие/закрытие в плагине](stage-2a-storage-bootstrap.md) и server restart
+проверены. [Возобновление ACTIVE сессии](stage-2a-taming-resume.md) повторно проверяет права,
+сохраняет seed/прогресс и допускает одного продолжателя; неизвестные права дают отказ.
+Подключение к игре, knowledge и остальные типы записей открыты. [Сверка](gdd-v0.7-reconciliation.md) содержит ссылки на контракты.
+0A/D13 остаётся открытым: Frozen Fox и оба wolf fixture прошли серверные циклы,
+а общий AI checkpoint schema 12 остаётся диагностикой выбранных состояний.
+Контракт v2 допускает обычный AI reset после контакта, точная старая память AI
+не обязательна. [Активный технический контакт/reset](stage-0-v08-active-contact-reset.md) на трёх
+профилях перепроверен 16.11.2026 на 0.7.7; игрового допуска/RestorationPolicy.Ready нет; bare native store
+NOT_QUALIFIED. [Доверенный реестр и допуск](stage-0-v08-control-authority.md) проверены:
+capabilities, CAS/epoch, сохранение provenance, native actor/permission collector и async Before.
+Положительный runtime источник пока только diagnostic creation (ADMIN_FIXTURE);
+произвольный vanilla wild, внешнее покрытие, полные subject/permission revisions
+не подтверждены и сохраняют отказ. Ближайшие задачи — в этапах 0A и 1 ниже.
 
-Проверка 25.10.2026: `build verifyPluginJar testGddCatalogValidator verifyGddCatalogs` PASS;
-34 Python-теста выполнены. Java `test` выполнен: 348 тестов без ошибок/пропусков
-(149 прежних + 20 модели v2 + 56 загрузки/config/reload + 13 графа/форм + 14 потенциала + 17 pre-workflow + 12 мутаций + 7 полного workflow + 15 wild + 8 выбора пассивов + 13 GEN1 + 16 знаний + 2 Hytale UUID + 6 marker/snapshot).
-Повторный полный прогон выполнен на 0.7.4, живой сервер загрузился;
-двойной осмотр и штатный restart тестовой Fox с тем же UUID подтверждены.
-Сборка не доказывает соответствие v0.7
-и художественную готовность.
+Проверка **16.11.2026, Hytale 0.7.7**: `verifyDevelopment` PASS — **670 JUnit / 39 Python
+валидатора / 25 reference**, без ошибок/пропусков. JAR содержит семь текущих JSON
+с исходными байтами. Reference-suite запускается на staged копии с воспроизводимым
+ZIP в `build/`; исходные specs не изменены. Это не полная игровая/клиентская приёмка; ограниченный живой серверный сценарий
+0A принят отдельно ниже.
+D01 принят 16.10 на 0.7.2 и не подтверждает новые ассеты/клиент на 0.7.7.
 
-Аудит порядка работ 23.10.2026: [пропущенные шаги и покрытие GDD](plan-v0.7-audit.md).
-Добавлены 0A, 1V и 2D, а также недостающие задачи существующих этапов.
-Это исправление плана; новые этапы не выполнены. D01 не переоткрывается.
+## Ближайший порядок работ
 
-25.10.2026 начат 0A: выполнен статический аудит/подготовлен read-only probe,
-но live-приёмка ещё не выполнена; 1V/2D остаются TODO.
+1. **0A / допуск контакта:** Frozen restart/unload/load и нормальный active reset
+   на 0.7.7 проверены; следующий шаг — настоящий Player/клиент и игровой вход.
+   Реестр доверенных источников и Before готовы; нужны
+   backend создания/reload vanilla wild, внешнего owner/controller и полные
+   native subject/permission revisions. Проверить настоящий Player и
+   защиту важных данных/чужих effects на границах damage/death и отказов add.
+   Включение игрокам недопустимо по одному lab PASS. Не расширять точный AI checkpoint
+   вместо проверки конкретных используемых переходов/каналов эффектов.
+2. **2A / игровая сессия приручения:** SQLite ledger и typed candidate/session
+   с retained replay/Context/State, seed/trust/deadline и restart проверены.
+   Lifecycle SQLite/закрепление выбранной identity и server restart готовы.
+   Возобновление ACTIVE сессии со свежим admission, runtime epoch и исключительным
+   CAS claim проверено в отдельных JVM и на сервере 0.7.7 с тестовыми правами; seed/прогресс сохранены. Далее — knowledge
+   по игрокам, новая попытка после terminal/live fear, резерв корма, outbox consumer
+   и повторная авторизация перед adopt. Игровой coordinator с ECS ещё открыт. Native не квалифицирован,
+   SQLite допустим после нужных ECS/store-проверок без ожидания всех 12 видов.
+3. **1 / независимые resolver-ы:** анализ полных пар, Гармония/среда, уход/рост,
+   XP/роль/способность по §§16–22. UI, реальные права и durable commit подключаются
+   отдельно от чистых расчётов.
+4. **1V + 2B:** согласовать первый набор ассетов, сопоставить корм/станции и
+   измерения среды с реальными API, собрать путь наблюдение → приручение →
+   анализ/Гармония → Искра → детёныш. Независимые работы можно вести одновременно.
 
 ## Как вести план
 
 - Статусы: TODO / IN_PROGRESS / BLOCKED / DONE. DONE требует даты и свидетельств;
   игровое поведение подтверждается сервером/клиентом, не только компиляцией.
-- Сохранять исторические результаты с их ограничениями; не превращать новую
-  спецификацию или JSON с `UNVERIFIED` в свидетельство готового API/ассета.
+- Обновлять итог и ограничения вместо накопления хронологии. Подробные журналы,
+  UUID fixture и отладочные дампы хранить локально в `docs/.local/` или `run/`.
+  JSON с `UNVERIFIED` не является свидетельством готового API/ассета.
 - Серверные значения брать из Server Config, определения — из каталогов.
   Числа являются стартовым балансом; изменения правил/хешей требуют явных версий.
 - Решения с последствиями для генетики/сохранений/форматов фиксировать здесь
   и в профильных документах. Исходный GDD без прямого поручения не менять.
 
-## Этап 0A — интеграционные условия v0.7
+## Этап 0A — интеграционные условия v0.8
 
 Основание: §§3, 6, 9–10, 12. D13 OPEN; это отдельная проверка новых требований,
 не повторная приёмка D01. [Исследование артефакта](stage-0-compatibility.md)
 подтвердило ряд сигнатур, но не безопасное приручение ванильного NPC.
-Чистое ядро этапа 1 от runtime-проверок 0A не зависит.
+Чистое ядро этапа 1 от runtime-проверок 0A не зависит. Текущая проверка — 0.7.7;
+исторические результаты ниже сохраняют указанные версии.
 
-- [x] 25.10.2026: JAR локальный/Maven совпали; инвентарь 12 видов/16 кандидатов
-  ролей/прямых model/clip ссылок, все runtime eligibility UNVERIFIED.
-  [Свидетельства и ограничения](stage-0-v07-api-audit.md), [JSON](stage-0-v07-vanilla-inventory.json).
-- [x] 25.10.2026: UUID codec/World UUID/lookup и role-change UNLOAD/LOAD изучены;
-  два codec-теста PASS. Прямой native disk resource API допускает default при
-  некоторых ошибках и пока NOT_QUALIFIED; это не готовый Genesis provider.
-- [x] 25.10.2026: opt-in `/genesiscompat` для read-only наводки в потоке мира,
-  UUID/role/model/storage metadata, отдельное право. Сборка/упаковка PASS;
-  ни NPC, ни геном/кандидат не изменяются.
-- [x] 25.10.2026: [переход и живой запуск 0.7.4](hytale-0.7.4.md): точный pin,
-  JAR local/Maven совпал, 82 выбранных класса API и инвентарь species совпали
-  с 0.7.2; build/342 JUnit/34 Python, bootstrap/pack/auth/help PASS, backup есть.
-  Принятие NPC/lifecycle/права ещё TODO; историческая приёмка D01 — на 0.7.2.
-- [x] 25.10.2026: [два read-only осмотра одной Fox](stage-0-v07-fox-live.md),
-  одинаковые world/entity UUID, lookup=true, Fox/Fox; серверный dump подтвердил
-  исходное состояние. Субъект создан командой, в снимке есть Frozen; это не
-  приёмка естественного появления/AI/приручения.
-- [x] 25.10.2026: штатный stop/start той же тестовой Fox PASS: после входа
-  игрока сохранились world/entity UUID, lookup=true, Fox/Fox; plugin log подтвердил
-  WorldThread/storeThread=true. Серверные снимки UUID/Model/NPC/Transform/Frozen
-  совпали, Ref сменился с index 152 на 3. Ранний not found до входа не означал
-  потерю; настоящие chunk LOAD/UNLOAD, crash recovery и Genesis store не проверены.
-- [x] 25.10.2026: [наблюдение EntitySection LOAD и перепривязка Fox → Fox](stage-0-v07-lifecycle-probe.md)
-  через native RoleChangeSystem. Logpoints подтвердили причины UNLOAD/LOAD,
-  прежний UUID, oldRefValid=false и WorldThread; JSON до/после совпали по всем
-  сериализованным компонентам. Это не переход на другую роль или полный rollback
-  runtime AI. `chunk load` колонки сам по себе не доказал активную загрузку NPC;
-  настоящий цикл выгрузки/загрузки проверен отдельно ниже.
-- [x] 25.10.2026: естественный UNLOAD той же Fox после выхода игрока, без restart
-  и принудительной выгрузки: debugger подтвердил ChunkUnloadingSystem/EntitySection,
-  тот же UUID/WorldThread. Активный lookup после этого — not found, `who` — 0.
-- [x] 25.10.2026: обратный LOAD той же Fox после входа игрока, без restart;
-  debugger/plugin log/dump подтвердили исходные world/entity UUID, lookup=true,
-  Fox/Fox, WorldThread/storeThread=true. Все сериализованные данные до/после
-  выгрузки совпали; цикл chunk UNLOAD → LOAD одной тестовой Fox PASS.
-  Временные logpoints/config удалены, debugger отключён, сервер работает.
-- [x] 25.10.2026: [собственный namespaced marker и другой AI Role ID](stage-0-v07-role-marker-probe.md):
-  Fox → Genesis_CompatibilityFox → Fox, исходный UUID, marker/operation/snapshot
-  сохранены, старые Ref невалидны; после возврата/очистки все сериализованные
-  данные совпали с baseline. Мир сохранён, временная отладка убрана.
-  Учитывается validateDefaults; 6 новых тестов, полный прогон 348 JUnit/34 Python PASS.
-  Alias наследует Fox без нового rig/поведения; full AI rollback/сбой add,
-  На тот момент persist/reload установленного marker ещё TODO (закрыт общим
-  сценарием ниже); реальное принятие остаётся TODO.
+Проверено 25–28.10.2026:
 
-- [x] 25.10.2026: [общий сценарий с persist/reload marker](stage-0-v07-batch-probe.md)
-  через штатный stop/start и естественный EntitySection UNLOAD/LOAD без входа
-  игрока; точный marker/operation сохранены, returned=armed, final=baseline,
-  свой marker удалён, мир сохранён. Загрузка существующей секции и действие
-  объединены в callback мира, без генерации/форсированной выгрузки/ожидания на tick.
-  `verifyDevelopment` PASS: 349 JUnit/34 Python; 0A/D13 остаются открыты.
+- [x] Точный JAR/Assets 0.7.4, API-аудит и [матрица 12 видов](stage-0-v07-species-probes.md);
+  read-only `/genesiscompat`, UUID/WorldThread и fail-closed admission probe.
+- [x] Frozen Fox/Wolf_Black/Wolf_White: source → alias → source, marker,
+  штатный restart и естественный UNLOAD/LOAD; тот же UUID, final=baseline.
+- [x] Изолированные отказы ECS/RoleChangeSystem до и после регистрации Ref;
+  ограниченный lab-only source rebuild на том же NPC, не точный rollback AI.
+- [x] [RestorationPolicy v2](stage-0-v07-restoration-contract.md), 28.10.2026:
+  проверенный STANDARD_AI_RESET допустим для BEHAVIOUR; прочие домены сохраняются.
+  Scope/version/binding/checkpoint guards действуют; native квалификации ещё нет.
+- [x] Диагностический [AI checkpoint schema 12](stage-0-v07-binding-context.md): Timer/bindings,
+  переходы, StateSupport/base flags, ActionList/aliases и delays/регистрации
+  EntitySupport, MotionTimer/MotionSequence и InstructionRandomized; context guard
+  проверяет parent/index/aliases, parameter guard — final primitive/String/enum
+  поля, allowlist массивов настроек узлов/Role, включая headPitchAngleRange и
+  текущий non-final armor, InteractionVars Role/ActionAttack и множества Attitude/NavState;
+  закрытые offset/ModelParticle[] ActionSpawnParticles с Color/Vector3f/Direction;
+  пять реализаций SensorEntityBase.prioritiser/collector с порядком/таблицей Attitude
+  и EncounterMember.rememberFor; их targets/refs/aliases не сохраняются;
+  для group arrays SensorCount/EntityFilterNPCGroup — используемые NPCGroup ID,
+  flattened membership и значения member indices; остальные definition pins открыты;
+  все десять preflight до записи.
+  На трёх Frozen-профилях выбранная память
+  восстановлена после обычного возврата и обоих отказов add; serialized baseline
+  сохранён. Это дополнительная лабораторная проверка, не обязательный путь игрового
+  reset; полные runtime-состояния AI для приручения сохранять не требуется.
+- [x] [Контракт контакта](stage-0-v07-taming-contact.md), 28.10.2026:
+  фокус на игроке во время попытки; обычный reset при её неудачном завершении,
+  прерывании/ошибке. Уточнение принято пользователем, GDD/JSON не переписаны.
 
-- [x] 25.10.2026: [матрица 12 видов](stage-0-v07-species-probes.md) со ссылкой
-  на точные Role/model/clip-данные 0.7.4, статусами runtime/rig/возраста/прав
-  и причинами недопуска. Возрастные сигналы/controller остаются UNVERIFIED,
-  стартовый возраст UNDECIDED; таблица не включает виды в игровой taming.
-- [x] 25.10.2026: оба Wolf_Black/Wolf_White Frozen fixture прошли source → alias
-  → save/restart/естественный UNLOAD-LOAD → source → очистку; UUID/operation/
-  точный marker сохранены, final=baseline, Fox неизменна. Создание fixture отдельно
-  opt-in и выключено после подготовки; Frozen был в Holder до SPAWN. Закрытые
-  профили изолированы, 4 новых теста; verifyDevelopment: 353 JUnit/34 Python PASS.
-  Клиент/другое поведение/rig/ownership/игровой допуск этим не приняты.
-- [x] 25.10.2026: [чистые правила допуска/revalidate и read-only admission](stage-0-v07-adoption-preflight.md)
-  с разделением owner/controller/origin, UNKNOWN/конфликтами, actor/action/subject
-  scope, epoch/revision/ABA; 13 новых тестов, всего 366 JUnit/34 Python PASS.
-  Живые отказы Fox/двух wolf fixture с before=after; marker не даёт прав.
-  Внешние controller/отзыв прав проверены чистыми входами, не сторонним модом.
-- [ ] Реализовать и проверить доверенные runtime-источники provenance/owner/
-  controller и их state revision/epoch, реальные права игрока/Before*. Не
-  считать отсутствие компонента или reservation=false доказательством свободы.
+Текущий итог и оставшиеся задачи:
+
+- [x] **DONE 16.11.2026, переход 0.7.7:** [аудит](hytale-0.7.7.md),
+  exact dependency/manifest/JAR guard, 607 JUnit/39 validator/25 reference и
+  серверная загрузка/active Fox/Wolf PASS; прежние checkpoint 0.7.4 отклоняются.
+  Frozen restart/unload/load теперь проверены отдельно ниже; клиент и игровые gaps открыты.
+
+- [x] **DONE 16.11.2026, Frozen lifecycle на 0.7.7:**
+  [Fox/Wolf_Black/Wolf_White](stage-0-v08-lifecycle-077.md): штатный restart,
+  native section UNLOAD + отсутствие активного lookup + LOAD, точный marker и
+  entered=restarted=reloaded; после возврата/очистки и ещё одного restart
+  baseline=final=cleanrestart. Read-only admission ничего не меняет и даёт отказ.
+  Это сериализованные данные Frozen fixture; активный контакт/crash/store не приняты.
+- [x] **DONE 16.11.2026, инфраструктура допуска:** [authority/admission](stage-0-v08-control-authority.md):
+  закрытые publisher handles по доменам, freeze/revoke, immutable snapshots/происхождение,
+  CAS revision/epoch и ABA; unknown/конфликты отклоняются. Native actor/hasPermission
+  collector, async Before с timeout и повторным сбором на world executor; Passed не lease.
+  26 новых JUnit и живой diagnostic creation → role → reset на Fox/обоих Wolf:
+  ADMIN_FIXTURE и свой controller подтверждены, глобальная ownership/coverage UNKNOWN,
+  admission запрещён; важные данные сохранены.
+- [ ] Квалифицировать runtime backend создания/reload VANILLA_WILD, внешнего
+  owner/controller и полные native subject/authorization revisions; реального Player
+  и listeners/integrations. Registry revision не заменяет эти версии. Не считать
+  отсутствие компонента или reservation=false доказательством свободы.
 - [ ] На контролируемом настоящем NPC проверить принятие/освобождение того же
-  существа, сохранение идентичности/нужного прежнего поведения и отказ чужому
-  controller. Проверить snapshot исходного состояния и восстановление при сбое
-  на границе принятия; отсутствие общего ownership API не означает свободный NPC.
+  существа, сохранность важных жизненных/чужих данных и отказ чужому controller.
+  Во время контакта — фокус на игроке; после завершённой неудачи/ошибки — проверенный
+  reset исходного обычного поведения. Точный старый путь/цель/атака не возвращаются.
+  Отсутствие общего ownership API не означает свободный NPC.
+- [x] [Сверка покрытия](stage-0-v07-restoration-coverage.md): актуальный инвентарь
+  трёх профилей, десять доменов/пять границ, подтверждённые пробелы и порядок работ.
+  Подробный инвентарь AI не превращается в требование codec каждого поля;
+  актуальная приёмка — обычный reset и сохранность прочих доменов по v2.
+- [x] **DONE, перепроверен 16.11.2026 на 0.7.7, ограниченный серверный сценарий:** [активные Fox/
+  Wolf_Black/Wolf_White](stage-0-v08-active-contact-reset.md), без Frozen:
+  source → контактная роль/Watch на служебный NPC-якорь → source, тот же NPC/UUID.
+  Свежие Holder/Ref snapshots сохраняют текущие HP/Oxygen, инвентарь, modifiers,
+  model/scale/leash и независимый payload; native canary/отложенный эффект и свой
+  fenced callback проверены, обычное движение после reset возобновляется.
+  Snapshot назад не накатывается. Реальный Player и Native Ready этим не проверены.
+- [ ] Квалифицировать игровой вход/освобождение с настоящим Player и trusted
+  Request/revision/epoch/provider. Проверить неизвестные/чужие persistent timers,
+  эффекты и физические импульсы; активные атаки/опасная среда не получают допуск
+  по отсутствию ownership-компонента. Обычный reset не требует точного старого AI.
+- [ ] Проверить активные damage/death и границы отказов Holder/Ref add,
+  unload/reload/crash, повторные запросы и долговечный coordinator. Старый Frozen
+  rebuild и нормальный active lab cycle не являются доказательством этих границ.
 - [ ] Подтвердить потоки и порядок SPAWN/LOAD/UNLOAD/удаления/перезапуска,
   позднего наблюдателя и допустимых записей ECS. Для store определить гарантии
   native API; недостаточный native не блокирует SQLite, но исключает его выбор auto.
@@ -216,122 +196,77 @@ V07-01 DONE 25.10.2026: по поручению пользователя HORN_FO
 - [ ] Зафиксировать доступные UI-взаимодействия и серверную авторизацию действий;
   документировать границу наблюдения, принятия и изменения NPC.
 
-**Готово, когда:** каждый используемый путь имеет проверку на целевой 0.7.4 и явные
+**Готово, когда:** каждый используемый путь имеет проверку на целевой 0.7.7 и явные
 ограничения. До 2A нужны ECS/store-выводы, до 2B — принятие первого набора,
 до 2D — соответствующие боевые/ездовые/инвентарные API. Непроверенные прочие
 виды остаются недоступны; универсальная совместимость со всеми модами не заявляется.
 
-## Этап 1 — Core v0.7
+## Этап 1 — Core и правила v0.8
 
 Основание: §§2–7, 12. Прежние `Locus`, `Genome`, codec и контент не совместимы
 с v2 автоматически. Freeze, immutable snapshots, namespaced ID, независимые
 RNG-потоки и отказ при отсутствующем обязательном контенте сохраняют ценность
 как принципы. Стабильного Public API пока нет.
 
-- [x] 25.10.2026: read-only dev-валидатор шести JSON, графа/pairRules/ссылок/
-  наблюдаемых fingerprints и части config mirrors; 34 теста PASS. Исходный
-  пакет после исправления V07-01 проходит проверку; это не runtime-loader и не полный typed config.
-  [Проверки, команды и ограничения](stage-1-v07-catalog-validation.md).
-- [x] 25.10.2026: Java-loader шести JSON проверяет ссылки/версии/наблюдаемые
-  fingerprints/семейства/полные pairRules/граф/контентные связи до возврата
-  immutable bundle; исходный пакет принят, повреждённый HORN_FORM даёт отказ.
-  [Механизм и пределы проверки](stage-1-v07-runtime-config.md); resolver'ы и
-  реальные 3D/API bindings этой проверкой не реализуются;
-  expression resolver добавлен отдельным пакетом ниже.
-- [x] 25.10.2026: шесть источников упакованы без изменений в JAR, startup bootstrap
-  подключён в setup; все поля Server Config представлены чистыми typed records,
-  проверяются диапазоны/nullable quota/режимы и связи настроек. Отдельный config-only
-  reload атомарен, старые operation snapshots сохраняются, registry/genetic rule
-  changes запрещены; существующий ошибочный файл не заменяется defaults. 51 тест
-  PASS, включая bootstrap исходного пакета. Позднее 25.10 bootstrap подтверждён
-  живым запуском 0.7.4; [свидетельства](hytale-0.7.4.md).
-- [x] 25.10.2026: immutable-модель namespaced генов/генома v2 и семейной схемы,
-  exact fingerprint, три HERITAGE и подсчёт шести копий. На нормативных
-  определениях проверены 26/27/27/28 пар; 13 тестов модели PASS. Старый enum
-  сохранён отдельно. Это не runtime-loader и не приёмка expression/morphology.
-  [Контракт и проверки](stage-1-v07-genome.md).
-- [x] 25.10.2026: immutable hybridGraph v1 в bundle: 28 форм, 112 явных пар,
-  union исторических корней и точный graph fingerprint. Отдельный resolver
-  вычисляет effectiveSignatureForm по положительным HERITAGE-копиям, отклоняет
-  поддержку вне исторических корней. 13 новых тестов, все пары в обоих порядках,
-  2 916 HERITAGE-комбинаций, backcross/следующее поколение PASS.
-  [Контракт и границы](stage-1-v07-forms.md); игровые допуски/роли ещё TODO,
-  статы добавлены отдельным пакетом ниже.
-- [x] 25.10.2026: чистое Менделевское наследование v2 по namespaced ID, проверка
-  обоих родителей до RNG, два выбора на ген, независимый полный Python-вектор
-  и 20 000 потомков с проверкой частот/независимости; семь тестов наследования PASS.
-- [x] 25.10.2026: схема/наследование/формы/потенциал связаны с нейтральным
-  GenerationSeed scheme 1 и удержанным config/catalog context. Workflow v2
-  рассчитывает вероятность/cooldown, фиксирует в памяти версионированный replay
-  и возвращает только AwaitingMutation. 17 новых тестов, 28 независимых полных
-  векторов, все 112 пар, расход RNG/отказы и replay после reload PASS.
-  [Контракт и границы](stage-1-v07-breeding-workflow.md); без frailty/kinship gates.
-- [x] 25.10.2026: BreedingMutationWorkflow компонует наследование и мутации,
-  закрепляет research snapshot/алгоритмы и пересчитывает потенциал по итоговому
-  геному. Conceived — внутренний кандидат и CAS-предложение, не Искра/commit.
-  Семь новых тестов workflow и 28 полных независимых векторов PASS;
-  [контракт](stage-1-v07-mutations.md). Сериализация журнала и durable
-  идемпотентность — 2A, реальные исследования — 3; игровые проверки ещё TODO.
-- [x] 25.10.2026: чистый механизм генерации WildCandidateRecord: шесть чистых
-  HERITAGE-копий, допустимые семейные пары, фиксированные seed/algorithm,
-  удержанный config/bundle и fingerprint явной политики, одна проверка ARCANA
-  на кандидата из config; существующая запись сохраняет исходный геном.
-  15 новых тестов, 80 независимых Python-векторов и 40 000 gates PASS.
-  [Контракт и границы](stage-1-v07-wild-candidates.md); тестовая политика не игровая.
+Реализованное чистое ядро (без игрового commit), перепроверено с текущим пакетом 15.11.2026:
+
+- [x] [Валидатор каталогов](stage-1-v07-catalog-validation.md) и
+  [loader/config/snapshots](stage-1-v07-runtime-config.md): семь JSON,
+  typed config, атомарный config-only reload, исходный bundle принят;
+  ошибочный операторский файл не перезаписывается defaults.
+- [x] [Геном/HERITAGE/наследование](stage-1-v07-genome.md),
+  [граф/формы](stage-1-v07-forms.md) и [потенциал](stage-1-v07-phenotype.md):
+  все семейства/112 пар, historical/effective формы, семь статов и symbolic effects.
+- [x] [Replay workflow](stage-1-v07-breeding-workflow.md) и
+  [21 мутация/гарантия mastery](stage-1-v07-mutations.md): удержанный context,
+  Conceived/CAS-предложение без Искры/store, без frailty/kinship gates.
+- [x] [Wild-кандидаты](stage-1-v07-wild-candidates.md): полный фиксированный геном,
+  одна ARCANA-проверка, explicit policy fingerprint и приоритет existing record.
+- [x] [Выбор пассивов](stage-1-v07-signature-passives.md) по effective форме/роли,
+  [GEN1 schema 2](stage-1-v07-genesis-code.md) с JCS/Base64url/CRC32/exact pins,
+  [знания/паспорт/доступ](stage-1-v07-knowledge.md) с независимыми фактами и CAS.
+  Описания пассивов не исполняются; публичный DTO не раскрывает генотип.
+
+Оставшиеся задачи:
+
+- [x] **DONE 15.11.2026:** упаковка/loader/fixtures/dev-валидатор переведены на
+  семь JSON. Проверяются rules ID/version/raw-byte SHA-256, registry references,
+  mutation order и mirrors стартового config/rules. Публикуется immutable source
+  и типизированный pin/order; taming definitions также исполняются resolver-ом ниже. Config-only
+  overrides используют удержанные определения, смена rules pin отклоняется.
+- [x] **DONE 15.11.2026:** mutation evaluator/workflow v3 использует порядок §17:
+  magic → physiology → behavior → cosmetic → none. Явный replay v2 сохраняет
+  прежний порядок/seed-векторы; неизвестные наборы алгоритмов отклоняются.
+  Новые независимые v3-векторы и RNG-границы проходят `verifyDevelopment`.
+  Это поддержка удержанных чистых Replay, не сериализация/миграция store.
+- [x] **DONE 15.11.2026:** [чистый resolver приручения](stage-1-v08-taming.md):
+  серверный cue/ход, typed definitions из Rules, TEMPER из закреплённой pairRule,
+  repetition/half-up/clamp, food cost proposal, guards, terminal outcomes,
+  interruption retention/cooldown, auto-step/quick eligibility и retained Context.
+  Проверены 1512 независимых reference-векторов и `verifyDevelopment`.
+  NPC/права/store/охлаждение тревоги и фактический расход предметов не подключены.
+- [ ] Реализовать оставшиеся чистые resolver-ы §§16–22: оценку Гармонии/среды,
+  раскрытие пар генов, уход/рост, XP/роль/способность. Чистый расчёт не заменяет
+  авторизацию, durable commit и клиентскую проверку.
 - [ ] Утвердить ещё не заданные wild-частоты немагических пар/дозировки ARCANA
   и назначение affinity-тегов; зарегистрировать принятую игровую политику.
 - [ ] После проверок 0A/сохранений 2A: стабильный NPC-ключ, атомарный первый осмотр,
   восстановление фиксированной записи после рестарта, один геном для всех игроков.
   Lookup существующей записи до нового предложения; не подменять её генерацией.
-- [x] 25.10.2026: семь генетических статов по шести HERITAGE-копиям исходных
-  видов; сумма percentDelta/clamp/flat/minimum/HALF_UP, скорость два знака.
-  Деление на шесть только в конце без промежуточного округления. Эталон
-  волк/лисица 3:3 → 100 HP и 5.65 блока/с PASS; гибридные baseStats исключены.
-- [x] 25.10.2026: все 111 пар, symbolic visual/utility и ARCANA+ELEMENT potential
-  из типизированных expression tables в bundle. 14 новых JUnit-тестов, независимые
-  Python/Fraction-векторы и три дополнительных теста loader PASS.
-  [Контракт и границы](stage-1-v07-phenotype.md); результат внутренний, не паспорт.
-- [x] 25.10.2026: typed catalog 28 signature passives в bundle; чистый выбор
-  по effectiveSignatureForm и совпадению selectedRole, без суммирования исторических
-  пассивов и без изменения генетического потенциала. Восемь тестов Core и пять
-  loader PASS; 2 916 HERITAGE-назначений × семь ролей. Описания — display data.
-  [Контракт и границы](stage-1-v07-signature-passives.md).
 - [ ] Определить версионированный машинный контракт численных эффектов пассивов,
   условий/duration/cooldown и порядка суммирования/округления после потенциала.
   Не исполнять локализованный текст; в исходных JSON машинных effect-полей нет.
 - [ ] Возраст/обучение/роль/экипировку применять после генетического потенциала;
   невидимый носитель и неизученный ген независимы. Реальные эффекты пассивов,
   допуски ролей/магии и поддержка rig ещё нужны в 2C/2D.
-- [x] 25.10.2026: typed catalog 21 мутации, uniform eligible ID/copy, одно новое
-  событие без HERITAGE и старого impact/8% policy. Гарантия первого открытия
-  по focused mastery quiet/quiet с player/family snapshot; неудачи/admin/import
-  не тратят счётчик. 12 новых тестов evaluator, 42 независимых вектора копий,
-  120 000 расчётов частот tiers/ID и три новых теста loader PASS.
-  [Условия, принятые детали алгоритма и пределы](stage-1-v07-mutations.md);
-  постоянные счётчики/одноразовая выдача прогресса ещё нужны в 2A/3.
 - [ ] Сохранить родословную без дополнительных frailty/soft/strict штрафов,
   ограничений пары или отказа из-за неопределённого родства. Pedigree ancestry
   не является источником статов и не заменяет HERITAGE.
 - [ ] Описать manifest визуальных состояний и возрастов infant/juvenile/adult;
   ключ `(rigId, slot, visualState, age)`, явный NONE и отказ при отсутствии
-  обязательной привязки. Старые 864 сигнатуры не оценка покрытия v0.7.
-- [x] 25.10.2026: новый `GEN1.<base64url canonical JSON>.<CRC32_HEX8>` реализован
-  в отдельном `core.code.v2`: закрытая payload-схема 2, UTF-8/JCS для всего её
-  домена (строки/int32/объекты/массивы), без padding, точные pins, visualSeed
-  строкой int64, opaque bytes и четыре config limits. Старый GEN1-... отклоняется.
-  GeneticBlueprintResolver требует точных определений и полной генетической
-  проверки; любые unresolved extensions дают отказ зависимой операции.
-  13 тестов, 31 независимый полный Python-вектор и три JCS-вектора PASS.
-  [Payload/порядок/CRC/границы](stage-1-v07-genesis-code.md). Registry fingerprints
-  сохраняют исходный source profile; JCS payload не переопределяет их под теми же ID.
+  обязательной привязки. Старые 864 сигнатуры не оценка покрытия v0.8.
 - [ ] Trusted v2 extension support/validators, архив точных definitions и импортные
   допуски permissions/assets/store. Decode сам по себе не означает готовый импорт.
-- [x] 25.10.2026: чистые знания/паспорт: visual observations отдельно от analyzed
-  genes, scope игрок+subject+blueprint hash, immutable CAS-предложения. PublicPassport
-  содержит только subject/observed visuals; отдельный AnalysisView — только
-  изученные пары. Full GEN1 требует права и after_analysis/always, экспорт —
-  отдельного owner capability/флага. 16 новых тестов PASS, в том числе сериализация
-  DTO и визуально неразличимые скрытые носители. [Контракт](stage-1-v07-knowledge.md).
 - [ ] После 0A/2A: реальная авторизация/owner и факты завершённых действий,
   постоянные знания, перенос scope wild/Spark → creature, свежая проверка прав/
   policy перед выдачей. Сам чистый access snapshot не доказывает авторизацию.
@@ -344,7 +279,8 @@ RNG-потоки и отказ при отсутствующем обязате�
   сохранении исторической формы, формулы/округления и независимые RFC8785/GEN1/
   seed-векторы. Частоты наследования/мутаций проверять с фиксированным seed и
   статистическим допуском; гарантию магии — по точным условиям и границам счётчика.
-  Существующие 149 тестов прототипа не заменяют этот набор.
+  Сохранить уже реализованные v2/GEN1 векторы и адаптировать их к новому bundle;
+  149 исторических тестов прототипа не заменяют проверки v0.8.
 
 **Готово, когда:** нормативные реестры проверены; расчёты покрывают все группы,
 пары и варианты; новый код воспроизводится независимо; старые прототипные
@@ -380,64 +316,114 @@ RNG-потоки и отказ при отсутствующем обязате�
 Основание: §§6–10, 12. Зависимость: контракты 1, D02 и нужные ECS/store-выводы
 этапа 0A по D13; завершения всех прочих проверок 0A ждать не требуется.
 
+**IN_PROGRESS.** [Контракт SQLite ledger](stage-2a-sqlite-ledger.md), storage schema 1;
+[Startup/shutdown SQLite](stage-2a-storage-bootstrap.md) подключён к плагину;
+неявного переключения существующего provider или игрового принятия нет.
+
+- [x] **DONE 16.11.2026, provider primitives:** async StateLedger/SQLite,
+  уникальные operation/event/NPC binding, CAS revision/activationEpoch, атомарные
+  state+journal+outbox, retained receipts, durable ack и непрозрачные BLOB.
+  Три crash-процесса до/после commit, concurrent CAS/first binding, busy/corrupt/
+  foreign/missing/schema/identity отказы PASS. Driver/natives/licenses в одном JAR,
+  standalone create/commit/reopen и Hytale bootstrap PASS; 19 новых JUnit.
+
+- [x] **DONE 16.11.2026, [candidate/session storage](stage-2a-candidate-taming-storage.md):**
+  immutable геном/полный wild replay/архив семи документов, typed Context/State,
+  contactSeed/trust/fear/uses/outcome, retainedTrust и абсолютный retryAt.
+  CAS/operation dedup, единственный session slot, opaque extensions и fresh-admission
+  fence при загрузке; 20 JUnit, в том числе три отдельные JVM с продолжением и
+  прерыванием сессии. Восстановление не возобновляет контакт/не списывает еду.
+
+- [x] **DONE 16.11.2026, [plugin storage lifecycle](stage-2a-storage-bootstrap.md):**
+  async start/READY/FAILED, persistent selection/storeId, OS owner lock,
+  INITIALIZING → READY через fsync/atomic rename; auto выбирает SQLite при
+  NOT_QUALIFIED native. Shutdown закрывает приём, drain-ит операции/JDBC.
+  Реальный server restart 0.7.7 восстановил кандидата/сессию; отсутствующая база
+  дала FAILED без нового файла, после явного возврата исходного файла данные PASS.
+  Восемь lifecycle JUnit; игровые операции/новая попытка/ресурсы отдельно TODO.
+
+- [x] **DONE 16.11.2026, [возобновление ACTIVE сессии](stage-2a-taming-resume.md):**
+  свежий admission/Before на executor мира до и после SQL, runtime epoch и
+  исключительный PENDING/ACTIVE claim; seed/прогресс не сбрасываются.
+  Конкурентные запросы/ходы, неизвестные/отозванные права, stale handles и три
+  отдельные JVM и повторный server restart 0.7.7 PASS; 16 профильных проверок.
+  Серверные права синтетические; native Player/AI/еда не квалифицированы.
+
 - [ ] Спроектировать постоянные записи: creatureId, неизменный геном/родословная,
   owner/controller/provenance отдельно; жизненный статус, возраст, XP, навыки,
   привязанность, груз, Искры, WildCandidateRecord и прогресс исследования отдельно.
-- [ ] Привязать WildCandidateRecord к устойчивой идентичности исходного NPC:
-  конкурентный первый осмотр создаёт одну запись; разграничить знания игроков.
+- [ ] Подключить готовую уникальную candidate/NPC binding к реальному первому осмотру;
+  добавить долговечные знания по игрокам. Конкурентная первая запись в SQLite
+  уже создаёт одного кандидата; runtime provenance/eligibility этим не доказываются.
   Зафиксировать начальные возраст/XP/состояние по проверенным данным или явно
   принятой политике, без автоматического объявления каждого дикого NPC взрослым.
-- [ ] Ввести operationId/eventId, уникальности, CAS/revision, activationEpoch,
-  журнал и durable outbox. Фиксация в store и ECS не одна транзакция;
-  reconciliation восстанавливает проекции после сбоя без повторного RNG/выдачи.
-- [ ] Задать состояния и разрешённые переходы кандидата/приручения, breeding
+- [ ] Подключить реализованные operationId/eventId, CAS/revision/activationEpoch,
+  journal/outbox к остальным типизированным игровым операциям и consumer-ам.
+  Observe/begin/save candidate/session уже используют атомарный ledger. Фиксация в store
+  и ECS не одна транзакция; reconciliation/receiver dedup/fencing восстанавливают
+  проекции без повторного RNG/выдачи. Сам ledger не является правом на изменение NPC.
+- [ ] После готового resume ACTIVE реализовать новую попытку после terminal,
+  live fear/cooldown, disconnect/timeout и реальный контакт; задать полный lifecycle breeding
   session, Искры/воплощения и companion lifecycle. В одной попытке родитель
   участвует только раз; пара и слот резервируются конкурентно. Disconnect grace,
   timeout, отмена и авария освобождают резерв без нового seed/двойного cooldown.
   Гарантия первого открытия и novelty research credit фиксируются вместе
   с результатом операции, чтобы сбой не терял и не повторял награду.
-- [ ] Сделать сменные auto/hytale_native/sqlite/postgresql с одинаковыми
-  гарантиями. Auto: проверенный native, иначе SQLite. Открытый вопрос — достаточность
-  native API, а не необходимость провайдерного контракта. Сбой выбранного store
-  не запускает пустой запасной; миграция явная и с backup.
+- [ ] Расширить готовый auto/sqlite lifecycle на квалифицированные native/postgresql
+  и явную миграцию с backup. Сейчас auto выбирает SQLite, explicit unavailable
+  provider даёт FAILED. Сбой/потеря выбранного store не создаёт пустой запасной.
 - [ ] Проверить конкурентные попытки, расход Искры, смену владельца, груз,
   воплощение/активацию/восстановление и сбой на каждой границе commit/мира/outbox.
   Не допускать двух валидных NPC или двух результатов по одному operationId.
-- [ ] Сохранять неизвестные расширения побайтово, блокировать зависимые операции;
+- [ ] Расширить готовые candidate/session opaque/replay guards на остальные
+  типизированные записи и их зависимые операции;
   генетические snapshots/хеши не переписывать при reload. Диск/сеть не блокируют tick.
-- [ ] Версионировать собственную схему store отдельно от генетики; проверить
-  backup/restore, обновление схемы, shutdown с операциями в полёте и повторную
-  доставку outbox. Миграция собственного store не означает поддержку genetic v1.
+- [ ] После schema 1 реализовать backup/restore и явные миграции/обновления;
+  shutdown с принятыми SQL-запросами и повторный pending/ack проверены, но shutdown
+  игрового coordinator и повторная доставка эффектов ECS ещё требуют приёмки.
+  Миграция собственного store не означает поддержку genetic v1.
 
 **Готово, когда:** подтверждены долговечность, уникальность, конкуренция,
 восстановление и миграция провайдеров; API ECS проверен на целевой сборке.
 
 ## Этап 2B — первый игровой срез
 
-Основание: §§1, 6–7, 10–11. Зависимость: нужные проверки 0A, ядро 1,
+Основание: §§1, 6–7, 10–11, 13–18, 23. Зависимость: нужные проверки 0A, ядро 1,
 первый набор 1V и записи/операции 2A. Этот этап заканчивается рождением;
 повторяемый цикл до следующего поколения принимается в 2C.
 
-- [ ] Проверить реальные ванильные Role ID/ассеты волка и лисицы на 0.7.4.
+- [ ] Квалифицировать волка и лисицу для игрового принятия на 0.7.7:
+  статический инвентарь Role/ассетов и технический active reset PASS, но игровой допуск отсутствует.
   Добровольный осмотр создаёт WildCandidateRecord с фиксированным геномом,
   исходного NPC не меняет. Taming присоединяет Genesis к тому же существу;
   проверить права/controller до начала и до commit, безопасный отказ без клона.
 - [ ] Реализовать доверие/тревогу, необязательный таймер и ускоренное приручение
-  после трёх успехов по виду; безопасное освобождение восстанавливает поведение.
+  после трёх успехов по виду. Шесть действий, серверный сигнал/seed, TEMPER для положительной тревоги,
+  затухание повторного доверия и порядок clamp/half-up — по §15/Gameplay Rules.
+  Проверить пример `example-170` до 100/4, раннее прикосновение как плохой ход,
+  невалидную команду без расхода, панику/лимит ходов, retained trust и retry.
+  Quick/no-minigame используют тот же resolver и серверный выбор действия;
+  быстрый интерфейс не гарантирует успех.
+  [Контакт](stage-0-v07-taming-contact.md) удерживает фокус на игроке, успешное
+  завершение присоединяет Genesis, завершённая неудача/прерывание/ошибка возвращает
+  обычное поведение с сохранением важных данных. Точное продолжение старого AI не нужно.
 - [ ] Дать игровой доступ к наблюдению/анализу/карточке, сравнению родителей,
   Колыбели/яслям, корму и действиям ухода. Выбрать рецепты/стоимость станций
   и разрешённые предметы на этом этапе (D03), не подставлять debug-выдачу.
-  Определить измеримые readiness/environment и основание допуска взрослых
-  родителей; без этих источников формула успеха не является игровым циклом.
+  Реализовать измерения §16: четыре бинарных критерия среды и welfare/дистанцию/
+  взрослость родителей; связать категории еды с проверенными item ID. Среда
+  фиксируется до раундов, первый раунд не редактирует блоки или E.
 - [ ] Реализовать изменение знаний при анализе и безопасные UI/экспорт/фильтры
-  по модели этапа 1; оба режима visibility и отключённые мини-игры проверить
+  по модели этапа 1 и §17: детерминированное раскрытие до четырёх неизвестных
+  полных пар за scan, server duration/cooldown, максимум семь успешных scan
+  на полный геном. Прогресс знаний отдельный по игроку/группе; оба режима visibility и отключённые мини-игры проверить
   сервером, в том числе при поддельном/повторном запросе клиента.
 - [ ] Взрослые совместимые родители, условия и резерв слота; Гармония из трёх
-  раундов и авто-режим. Значения Q, environment и cooldown — по GDD/config.
+  раундов и авто-режим. Оценки 0/50/100, H, environment и cooldown — по §16/rules.
   Score ≥80 уменьшает cooldown на 10%, даже при cap успеха. Повтор UI/пакета/
   reconnect не меняет исход/generationSeed; авто открывается после трёх успехов
   в группе либо сразу при отключённой мини-игре.
-- [ ] Выдать ровно одну Искру без живого NPC; Колыбель 16/48, просмотр только
+- [ ] Выдать ровно одну Искру без живого NPC; Колыбель 16/48 и все шесть действий §18 (изучить/сравнить/сохранить/пометить/рассеять/воплотить), просмотр только
   доступных признаков, KEEP для неизвестного, рассеивание без возврата материалов.
   Воплощение потребляет её один раз, только после preflight моделей/прав/store.
 - [ ] Принять реальные возрастные bindings первого гибрида: генотип не менять
@@ -446,26 +432,33 @@ RNG-потоки и отказ при отсутствующем обязате�
 **Готово, когда:** путь от наблюдения настоящих взрослых родителей до первого
 детёныша работает после перезапуска, в совместной игре, без debug-команд,
 присвоения чужих NPC/дюпов/утечки скрытых генов. Рост до нового производителя
-и непрерывный цикл ещё требуют 2C; это не релиз v0.7.
+и непрерывный цикл ещё требуют 2C; это не релиз v0.8.
 
 ## Этап 2C — взросление, опыт и жизненный цикл
 
-Основание: §§8–10. Зависимость: 2B, возрастные ассеты 1V и соответствующие
+Основание: §§8–10, 19–20, 22–23. Зависимость: 2B, возрастные ассеты 1V и соответствующие
 проверки жизненного цикла 0A; контракты состояния — 2A.
 
 - [ ] Реализовать возраст по времени/благополучию/уходу: infant 15 мин,
   juvenile 45 мин, adult; бонус ухода только будущему времени, offline ≤240 мин.
   XP не ускоряет возраст и не наследуется; отсутствие ухода не убивает по умолчанию.
 - [ ] Реализовать насыщение/уют/отдых и привязанность как источники состояния,
-  welfareMultiplier и readiness; конкретные изменения и действия ухода оформить
-  как явные решения, не новые скрытые модификаторы генома. Определить часы/
+  welfareMultiplier и readiness по §19/growth rules; decay активного времени,
+  cooldown одного вида заботы, bond и уникальные milestones за стадию.
+  Значения/формулы уже заданы, не требуют нового согласования. Определить часы/
   checkpoints для online/offline/перезапуска; повторный вход не выдаёт один
   интервал роста дважды, перевод системных часов не даёт повторных наград.
+- [ ] Отложенный аккаунтный кредит за первый след до питомца (§20): явное
+  получение первым доступным молодым питомцем, ровно один перевод XP, без
+  копирования/replay. Пропущенное обучение доступно взрослому, offline не даёт XP.
 - [ ] Уровни 1–30, XP-кривая и 17038 XP суммарно, eventId против повторных наград;
   novelty 1/0.4/0.1/0 для одного контекста за 20 мин, без глобального дневного cap.
   Veteran ≥25, bond ≥75 и достижения; adult rig; наставничество ≤10%, без stacking.
 - [ ] Follow/Stay/ReturnHome, назначение/смена допустимой взрослой роли без потери
-  общего XP; два ролевых слота, умения 12/20/28, возрастной допуск врождённой магии.
+  общего XP; два активных ролевых слота, умения 12/20/28, возрастной допуск врождённой магии.
+  По §21/rules нулевая стоимость означает пассивное умение: без ручной активации,
+  отката и занятия слота. Retraining в безопасном месте с cooldown и сохранением
+  мастерства; неподходящее снаряжение отправлять в безопасное хранилище.
   Здесь принимаются состояние/команды/допуски; полные AI и эффекты — в 2D.
 - [ ] Summon/dismiss той же записи, максимум одна валидная проекция. Боевой
   запрет вызова/10 с после боя проверить до commit и перед активацией; уже
@@ -485,7 +478,7 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
 
 ## Этап 2D — AI, роли и игровые способности
 
-Основание: §§4–5, 8–9, 12. Зависимость: базовый 2C и нужные API/ассеты 0A/1V.
+Основание: §§4–5, 8–9, 12, 21. Зависимость: базовый 2C и нужные API/ассеты 0A/1V.
 Реализовывать по одному проверяемому набору; этап 4 проверяет готовые функции.
 
 - [ ] Соединить genetic potential → возраст/обучение/роль/состояние/экипировка
@@ -511,11 +504,12 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
 
 ## Этап 3 — исследование и Полевой путеводитель
 
-Основание: §§6, 8, 11. Зависимость: наблюдение/анализ 2B, базовый 2C;
+Основание: §§6, 8, 11, 17, 20, 24. Зависимость: наблюдение/анализ 2B, базовый 2C;
 ролевые задания требуют соответствующей реализации 2D, хранение счётчиков — 2A.
 
-- [ ] Исследование base/discovery/mastery за разные наблюдения/маршруты,
-  первый гибрид и сравнение генов, без дешёвого повторения одной пары.
+- [ ] Ступени base/discovery/mastery по §17/research rules: два разных диких
+  кандидата + маршрут; затем парный гибрид + два разных сложных задания +
+  сравнение геномов. Проверять факты/уникальность на сервере, не по UI-событию.
 - [ ] Магия 6/12/22%, одноразовая гарантия первого открытия на ≤7 подходящих
   успешных рождений на игрока/группу; счётчик и выдача устойчивы к повтору и crash.
   Не выбирать гарантией конкретное заклинание; проверить альтернативную дикую
@@ -530,7 +524,7 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
 **Готово, когда:** прогресс понятен и не эксплуатируется повторными событиями;
 игрок проходит обучение с выключенными мини-играми и без обязательной магии.
 
-## Этап 4 — полный контент и приёмка v0.7
+## Этап 4 — полный контент и приёмка v0.8
 
 Основание: §§3–5, 8, 11–12. Зависимость: 0A/1/1V/2A–2D/3.
 
@@ -551,7 +545,7 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
   ~39–48 мин, взрослый гибрид ~99–109 мин календарно. Проверить пользу семи
   ролей/стоимость содержания и отсутствие обязательного мутационного фарма.
   Модельные числа не объявлять измеренными характеристиками Hytale.
-- [ ] Сверить release-матрицу со всеми §§1–12, каждым ключом config и
+- [ ] Сверить release-матрицу со всеми §§1–25, каждым ключом config и
   статусами видов/ассетов/API; отдельно проверить включённые/выключенные режимы,
   повреждённые данные/недоступный store и несовместимые fingerprints. Для
   недоступных ванильных видов проверить запрет подключения, а граф/формулы
@@ -561,7 +555,7 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
   инструкции администратору по config/provider/backup/recovery и список реально
   поддержанных видов/функций; выполнить итоговую сборку/упаковку/клиентскую приёмку.
 
-**Готово, когда:** выполнены обязательные критерии §12 с записанными
+**Готово, когда:** выполнены обязательные критерии §§12 и 25 с записанными
 свидетельствами. Непроверенные Role ID/ассеты/UI/бой/native store остаются
 открытыми интеграционными условиями; успешный JAR их не закрывает.
 
@@ -575,8 +569,8 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
 | --- | --- | --- |
 | D01 | DONE 16.10.2026, [контракт стенда](stage-0-anatomy-decision.md) | Новые family/age bindings требуют собственной приёмки; D01 не сертифицирует их |
 | D02 | Искра не NPC; постоянная запись, CAS/epoch/journal/outbox; четыре режима provider | TODO: схема store, физическое представление Искры, проверка native, crash recovery (2A) |
-| D03 | Рассеивание без возврата; возрождение без платы; числа из config | TODO до 2B: рецепты/доступ к станциям, корм/уход и источники readiness/environment без выдуманной валюты возрождений |
-| D04 | Три раунда Гармонии, необязательный таймер, условия авто и Q/cooldown | TODO: реальные UI/действия, доступность, плейтест (2B/3) |
+| D03 | Рассеивание без возврата; возрождение без платы; числа из config | TODO до 2B: рецепты/доступ к станциям, реальные item ID корма и API измерения среды/благополучия без выдуманной валюты возрождений |
+| D04 | Taming resolver/auto по §15 и candidate/session/resume в SQLite проверены; §16 задаёт Гармонию и H/cooldown | TODO: чистая Гармония (1), новые попытки/ресурсы/игровой commit (2A), реальные UI/действия и плейтест (2B/3) |
 | D05 | Gene/expression/morphology v2, graph v1, 28 форм; возраст отделён от XP; модель/наследование, loader, граф/формы и потенциал проверены 25.10 | Проверки исходного bundle PASS 25.10 (V07-01 исправлен); workflow/мутации/wild/выбор пассивов PASS; TODO: контракт эффектов пассивов/игровая политика wild (1), применение (2C/2D); новый арт/bindings (1V до 2B/2C, затем 4) |
 | D06 | 21 мутация, три ступени вероятностей, ARCANA+ELEMENT, гарантия mastery | ARCANA+ELEMENT potential, 21 mutation evaluator и чистая гарантия проверены 25.10; TODO: постоянные счётчики/исследование (2A/3), игровые способности (2D) |
 | D07 | Родословная сохраняется; дополнительных штрафов за инбридинг нет; HERITAGE определяет базу | TODO: идентичность/начальное состояние wild founder (1/2A), архив/неизвестные предки/UI; исключить старые frailty/kinship gates |
@@ -585,6 +579,6 @@ crash/reconnect/конкуренцию без дюпов и потерь гру�
 | D10 | Постоянные creatureId/геном/родословная, историческая/effective форма различаются | TODO: provenance в store; Хроники/передача/имена не переносить из старого плана автоматически |
 | D11 | Новый GEN1 codec/payload-схема 2 и JCS-векторы PASS 25.10; точные pins, нет genetic v1/migration provider | Транспорт/генетическая проверка/чистые знания готовы; source hashes отделены от JCS payload; TODO: trusted v2 extensions/настоящие permissions/assets (1/0A/2B), архив определений/миграции store (2A) |
 | D12 | Прежнее решение о лицензии не принято | TODO: лицензия и права перед распространением |
-| D13 | Автономность, тот же NPC, сменные провайдеры, ECS/store раздельны; аудит/readonly probe 25.10 | OPEN, 0A IN_PROGRESS: UUID codec/role rebind/native fallback/12 видов изучены; live takeover/события/атрибуты/права ещё TODO; bare native не квалифицирован |
+| D13 | Тот же NPC, ECS/store раздельны; Frozen lifecycle и ограниченный active контакт/reset трёх профилей PASS 15.11 | OPEN, 0A IN_PROGRESS: реальный Player, trusted права/provenance/controller, активные failures/death/reload/crash и игровой adopt/release TODO; Native Ready не выдан, bare native не квалифицирован |
 | D14 | Опциональный versioned API, immutable snapshots, namespaces/freeze, критические зависимости fail closed | OPEN: стабильная граница, DTO/events, наследование payload и политика версий |
-| D15 | Не требуется v0.7; чужих питомцев не перехватывать | Отдельная будущая задача при наличии взаимного API, по умолчанию трансфер выключен |
+| D15 | Не требуется v0.8; чужих питомцев не перехватывать | Отдельная будущая задача при наличии взаимного API, по умолчанию трансфер выключен |

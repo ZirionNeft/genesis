@@ -1,15 +1,16 @@
 # Genesis: инструкции для агентов
 
-Применяются ко всему репозиторию. Актуализировано **25.10.2026** по GDD v0.7.
+Применяются ко всему репозиторию. Актуализировано **16.11.2026** по GDD v0.8.
 
 ## Проект и границы
 
 - **Genesis**, разработчик **Zirion**, издатель **if-else.dev** — https://if-else.dev.
-- Цель: **Hytale Release 0.7.4**, мод `0.1.0-SNAPSHOT`, **Java 25**, Gradle Wrapper.
-- Спецификация: [GDD RU v0.7](specs/Genesis_GDD_v0.7/Genesis_GDD_RU_v0.7.md),
-  [EN v0.7](specs/Genesis_GDD_v0.7/Genesis_GDD_EN_v0.7.md) и **все пять нормативных
-  JSON-каталогов** из того же каталога; v0.4/v0.5 и прежние контентные draft — история.
-  Серверные значения брать из [Server Config](specs/Genesis_GDD_v0.7/Genesis_GDD_v0.7_Server_Config.json),
+- Цель: **Hytale Release 0.7.7**, мод `0.1.0-SNAPSHOT`, **Java 25**, Gradle Wrapper.
+- Спецификация: [GDD RU v0.8](specs/Genesis_GDD_RU_v0.8.md),
+  [EN v0.8](specs/Genesis_GDD_EN_v0.8.md) и **все пять нормативных
+  JSON-каталогов**, Server Config и [Gameplay Rules](specs/Genesis_GDD_v0.8_Gameplay_Rules.json)
+  из того же каталога (семь JSON); подробные §§13–25/rules приоритетнее кратких разделов; v0.4/v0.5 и прежние контентные draft — история.
+  Серверные значения брать из [Server Config](specs/Genesis_GDD_v0.8_Server_Config.json),
   не поддерживать вторую независимую таблицу defaults в документации/коде.
   **Не изменять исходный GDD без прямого поручения пользователя.** Уточнения
   фиксировать в плане/профильных документах, отделяя принятые решения от draft.
@@ -28,224 +29,110 @@
 | --- | --- | --- |
 | Основа | DONE | Java plugin/JAR, asset pack, мирный `Genesis_TestNPC` |
 | 0. Анатомия / D01 | DONE 16.10.2026 | Клиентская приёмка, поздний Walk и модульные голова/хвост исправлены |
-| 0A. Интеграционные условия / D13 | IN_PROGRESS | Fox и оба wolf fixture: серверные циклы PASS на 0.7.4; принятие/права/другие виды/store ещё TODO |
-| 1. Core v0.7 | IN_PROGRESS | Генетический контур, GEN1 и чистые знания/паспорт/доступ готовы; интеграция прав/анализа/store, политика wild, эффекты и Public API ещё TODO |
+| 0A. Интеграционные условия / D13 | IN_PROGRESS | Fox/оба Wolf на 0.7.7: active контакт/reset и Frozen restart/unload/load PASS; authority/admission/Before готовы, native источники/версии прав/Player/store TODO |
+| 1. Core и правила v0.8 | IN_PROGRESS | Bundle/проверки, GEN1/знания, mutation v3/replay v2 и чистый taming resolver готовы; прочие resolver-ы, права/store, wild, эффекты и API TODO |
 | 1V. Дизайн и игровые ассеты | TODO | Согласование → производство → bindings → клиентская приёмка; первый набор до воплощения в 2B |
-| 2A. Сохранения | TODO | Провайдеры, журнал/outbox, revision/activationEpoch, reconciliation |
+| 2A. Сохранения | IN_PROGRESS | SQLite lifecycle/auto и typed candidate/session с server restart PASS; resume с новым admission/CAS PASS; knowledge, резервы и ECS reconciliation TODO |
 | 2B. Первый игровой срез | TODO | Наблюдение/анализ → приручение взрослых родителей → одна Искра → детёныш |
 | 2C. Жизненный цикл | TODO | Уход/рост до следующего поколения, XP, команды, summon/death |
 | 2D. Роли, AI и способности | TODO | Семь ролей, реальные параметры/груз/езда/производство и пять заклинаний до приёмки 4 |
 | 3. Исследование и обучение | TODO | Три ступени магии, гарантия первого открытия, Полевой путеводитель |
-| 4. Полный контент и приёмка v0.7 | TODO | 28 форм, все гены, семь ролей, пять заклинаний, провайдеры и плейтесты |
+| 4. Полный контент и приёмка v0.8 | TODO | 28 форм, все гены, семь ролей, пять заклинаний, провайдеры и плейтесты |
 
-В прежнем контуре Core есть детерминированное наследование, frozen namespaced-реестры,
-resolver'ы, мутации, родословная, opaque-данные, GenerationSeed и чистый
-BreedingWorkflow, **на старой 12-локусной модели**. `canids_draft@2` —
-старый контентный кандидат, не `geneSchema v2` из v0.7. Старый GEN1 использует
-бинарный payload/Base32/усечённый SHA-256 и несовместим с новым транспортом.
-Frailty/soft/strict присутствуют в коде, но не разрешены актуальной спецификацией.
-Игровых транзакций, сохранений, приручения, роста, summon/death и стабильного
-Public API нет; payload расширений при разведении консервативно отклоняется.
-Финальных визуальных планов нет; число 864 относится только к старому draft.
+Реализованы чистый Core v0.7 (геном/HERITAGE, формы, потенциал, мутации,
+replay-workflow, wild-кандидаты, выбор пассивов), loader/config, GEN1 и знания/паспорт.
+Контракты — в `docs/stage-1-v07-*.md`. Игровые транзакции, права, анализ и store
+ещё не подключены. Старый 12-локусный контур, canids_draft@2 и бинарный GEN1
+несовместимы с v0.7; frailty/soft/strict не разрешены новым контрактом.
 
-Новый `core.genetics.v2`: immutable-определения/семейная схема/геном с namespaced
-ID и fingerprint, три HERITAGE и подсчёт шести копий, чистое наследование без
-kinship/frailty gate. На нормативных определениях проверены 26/27/27/28 пар;
-20 новых JUnit-тестов, полный независимый Python-вектор и 20 000 потомков PASS
-25.10.2026. [Контракт](docs/stage-1-v07-genome.md). Генотипная модель не заменяет
-проверку полного registry bundle, expression/morphology или GEN1.
+SQLite ledger **DONE 16.11.2026, primitives**: async state+journal+outbox,
+CAS revision/activationEpoch, request/proposal dedup, unique NPC binding и BLOB
+round-trip; crash до/после commit и отдельный single-JAR smoke PASS. Driver/natives/
+licenses встроены; storage schema 1 отдельно от генетики.
+[Контракт/ограничения](docs/stage-2a-sqlite-ledger.md).
+Typed candidate/session **DONE 16.11.2026**: immutable genome/wild replay с архивом
+семи документов, retained Context/State/seed/trust/fear/counters и retryAt, CAS и
+один session slot. Три отдельные JVM подтвердили восстановление/продолжение/прерывание
+без нового seed; load всегда требует свежего допуска, SUCCEEDED не делает adopt.
+[Контракт](docs/stage-2a-candidate-taming-storage.md). Knowledge, остальные records,
+миграция, новая попытка после terminal, резервы и ECS consumer/reconciliation ещё TODO.
+Resume ACTIVE **DONE 16.11.2026**, внутренний механизм: свежий admission/Before до/после
+SQL, runtime epoch и исключительный CAS claim; seed/прогресс сохраняются. Конкурентные
+resume/ходы, три отдельные JVM и server restart 0.7.7 с тестовыми правами PASS;
+unknown права дают отказ.
+[Контракт/границы](docs/stage-2a-taming-resume.md). Native Player/AI/еда не квалифицированы.
+Startup/shutdown SQLite **DONE 16.11.2026**: auto/sqlite открываются off tick,
+persistent selection/storeId/OS lock и INITIALIZING/READY исключают пустой fallback.
+Shutdown закрывает admission и ждёт drain вне WorldThread. Серверный restart 0.7.7
+восстановил кандидата/сессию; missing DB дал FAILED без замены.
+[Контракт](docs/stage-2a-storage-bootstrap.md). Игровой контакт автоматически не включается.
 
-Java-loader/typed config/snapshots реализованы 25.10.2026: шесть JSON копируются
-в JAR без изменений, проверяются перед публикацией семейных схем. Core-настройки —
-чистые Java records; Gson из серверного JAR используется только в адаптере config.
-`setup()` вызывает bootstrap: отсутствие `getDataDirectory()/genesis-config.json`
-означает packaged defaults, существующий ошибочный файл даёт отказ без перезаписи.
-Config-only reload атомарен, registry/genetic rule changes запрещены; вызов чтения
-вне tick/world thread. [Контракт и 56 тестов](docs/stage-1-v07-runtime-config.md).
-После согласованного исправления HORN_FORM исходный bundle загружается и bootstrap
-публикует v0.7-снимок в тестах. Bootstrap подтверждён живым запуском 0.7.4
-25.10.2026; это не приёмка действий/NPC.
+Переход на **0.7.7 DONE 16.11.2026**: точная dependency/manifest и native JAR pin,
+607 JUnit/39 validator/25 reference PASS; серверная загрузка и active контакт/reset
+Fox/обоих Wolf перепроверены. [Артефакты/ограничения](docs/hytale-0.7.7.md).
+Frozen restart/unload/load Fox/обоих Wolf **DONE 16.11.2026 на 0.7.7**:
+реальные section UNLOAD/LOAD и отсутствие активного UUID lookup подтверждены
+read-only RefSystem, полный serialized baseline и marker сохранены, удаление marker
+проверено чтением с диска после ещё одного restart.
+[Протокол/границы](docs/stage-0-v08-lifecycle-077.md). Клиент не повторён;
+активные lifecycle/failure/crash/store остаются TODO.
 
-Read-only [dev-валидатор v0.7](tools/validate_gdd_v07.py) реализован 25.10.2026:
-проверяет шесть JSON, граф/pairRules/ссылки/наблюдаемые хеши и часть config mirrors.
-Исходный пакет проходит проверки; 34 теста инструмента PASS, включая отказ
-при повторном исключении Бегунов из HORN_FORM.
-Этот Python-инструмент отделён от нового Java-loader и не является RFC8785/GEN1 encoder.
-[Команды, результат и границы](docs/stage-1-v07-catalog-validation.md).
+0A/D13: на 0.7.7 для Frozen Fox/Wolf_Black/Wolf_White подтверждены идентичность,
+alias-role cycle, marker, штатный restart и естественный UNLOAD/LOAD с равенством
+сериализованного baseline. Lab-only восстановление на том же NPC после отказов
+add проверено; игровая передача управления ещё не принята. 15.11.2026 активные Fox/Wolf_Black/
+Wolf_White прошли ограниченный контакт → обычный reset на том же NPC с сохранностью
+текущих данных и отменой двух проверенных каналов эффектов. Фокус — на NPC-якоре,
+не на реальном Player; Native Ready не выдан.
+[Сценарий/границы](docs/stage-0-v08-active-contact-reset.md).
 
-Граф/формы реализованы 25.10.2026: типизированный hybridGraph в bundle, точный
-graph fingerprint в исторической идентичности; effectiveSignatureForm — по
-положительным HERITAGE-копиям с проверкой их включения в исторические корни.
-Все 112 пар, backcross/следующее поколение, 2 916 HERITAGE-комбинаций и отказы
-проверены 13 тестами; один дополнительный тест loader проверяет extension policy.
-[Контракт и границы](docs/stage-1-v07-forms.md).
+**Уточнение пользователя 28.10.2026:** во время приручения животное сосредоточено
+на игроке. После неудачного завершения/прерывания/ошибки всей попытки достаточно
+безопасно запустить исходное обычное поведение того же NPC заново. Точный возврат
+старого пути/цели/атаки, внутренних AI timers/очередей не требуется. Осмотр остаётся
+read-only; контакт — отдельное явное действие после проверок. При reset сохраняются
+текущие здоровье/жив/мёртв, предметы/груз, прогресс, постоянные игровые ограничения
+и чужие данные; собственные незавершённые эффекты контакта отменяются.
+[Контакт и пробелы спецификации](docs/stage-0-v07-taming-contact.md).
 
-Генетический потенциал реализован 25.10.2026: семь статов по исходным видам
-и HERITAGE, сумма percentDelta/clamp/flat/minimum/HALF_UP без промежуточного
-деления на шесть, все 111 пар, symbolic visual/utility и ARCANA+ELEMENT potential.
-14 новых тестов и независимые Python/Fraction-векторы PASS; три теста loader
-проверяют исполняемые контракты. Численные эффекты signature passives, возраст/обучение,
-активация магии и реальные bindings ещё TODO. Полный результат внутренний,
-не публичный паспорт. [Контракт](docs/stage-1-v07-phenotype.md).
+RestorationPolicy contract v2 допускает STANDARD_AI_RESET только для BEHAVIOUR,
+включая transient AI execution/таймеры/очереди. Прочие домены требуют сохранности.
+Generic REINITIALIZED не доказывает безопасный reset; Native Ready пока не выдан,
+bare native store NOT_QUALIFIED. [Контракт v2](docs/stage-0-v07-restoration-contract.md).
+NativeAiCheckpoint schema 12/parameter guards и прежние Frozen-проверки остаются
+лабораторной диагностикой; полное точное восстановление AI снято с обязательного
+пути приручения. Не расширять этот стенд ради восстановления каждого внутреннего
+AI-поля вместо продвижения игрового контакта/reset/прав/сохранений.
 
-Workflow v2 до мутаций реализован 25.10.2026: удержанный config/catalog context,
-версионированный replay, attempt chance/cooldown и наследование/формы/потенциал.
-Результат успеха — только `AwaitingMutation`, без готовой Искры или commit.
-17 новых тестов, 28 независимых Python-векторов по всем семействам, все 112 пар
-и replay после reload PASS; один дополнительный тест runtime context.
-Нейтральный GenerationSeed scheme 1 сохранён; frailty не вызывается.
-[Контракт и границы](docs/stage-1-v07-breeding-workflow.md).
+Доверенный in-memory реестр и pre-contact admission **DONE 16.11.2026**:
+publisher capabilities по доменам, freeze/revoke, CAS/epoch, immutable provenance,
+async Before/timeout и свежий сбор на world executor. Native actor/hasPermission
+collector реализован; полные версии прав/subject не квалифицированы, остаются пустыми.
+Положительный runtime источник только diagnostic ADMIN_FIXTURE и свой controller;
+внешний backend отсутствует, owner/coverage UNKNOWN. Это отказ, а не свободный NPC.
+[Контракт/проверки](docs/stage-0-v08-control-authority.md).
+Ближайшее: backend создания/reload wild и внешнего покрытия, полные ревизии,
+реальный Player, долговечные права/controller и координация ECS/store; resume lease уже готов. Набор действий/шкал задан в v0.8 §15/Gameplay Rules; чистый resolver готов,
+нужны игровая сессия/резерв/права/commit, не повторное согласование набора. Категории корма связать с реальными item ID.
+Оставшиеся игровые проверки — [сверка](docs/stage-0-v07-restoration-coverage.md).
+Отсутствие компонента не является разрешением. Release сохраняет текущее жизненное
+состояние, не старый taming snapshot. Lab-only rebuild не считается готовым игровым
+reset автоматически; прочие десять видов недоступны до проверки.
+Параллельные направления: игровая политика wild/affinity, машинные эффекты пассивов,
+согласование 1V и стабильный Public API. План и D01–D15 —
+[docs/implementation-plan.md](docs/implementation-plan.md).
 
-Мутации/полный генетический workflow реализованы 25.10.2026: 21 ID из typed
-catalog, одно событие/одна отличающаяся копия, без HERITAGE/impact-roll;
-research snapshot и гарантия по qualifying focused mastery quiet/quiet.
-BreedingMutationWorkflow возвращает генетический Conceived с пересчитанным
-потенциалом и предложением CAS для открытия, без выдачи Искры/записи store.
-12 новых тестов evaluator, семь workflow и три loader; 42 независимых вектора
-копий + 28 полных попыток, 120 000 расчётов частот PASS.
-[Решения, условия гарантии и границы](docs/stage-1-v07-mutations.md).
+Переход bundle v0.8 **DONE 15.11.2026**: семь JSON в JAR и loader,
+immutable Gameplay Rules source + typed pin/order, проверка raw-byte хеша,
+registry references и config mirrors. Mutation evaluator/workflow v3 использует
+порядок §17; явный replay v2 сохраняет прежние расчёты. Taming resolver по §15 также готов: [контракт](docs/stage-1-v08-taming.md),
+1512 независимых векторов. Прочие игровые rules ещё не исполняются. [Контракт](docs/stage-1-v08-package.md).
 
-Генератор wild реализован 25.10.2026: шесть чистых HERITAGE-копий исходного вида,
-явная полная таблица пар/версионированный fingerprint политики, одна ARCANA-проверка
-на кандидата из config, удержанный replay и приоритет существующей записи.
-15 новых тестов, 80 независимых Python-векторов и 40 000 gates PASS. Игровой
-политики частот нет; тестовая не подключена. Стабильность NPC-ключа, атомарный
-первый осмотр/сохранение и восстановление после рестарта ещё 0A/2A.
-[Контракт и открытые решения](docs/stage-1-v07-wild-candidates.md).
-
-Выбор signature passive реализован 25.10.2026: typed catalog всех 28 форм,
-точные ссылки в bundle, выбор по effectiveSignatureForm и совпадению selectedRole.
-Восемь тестов Core и пять loader PASS, все 2 916 HERITAGE-назначений × семь ролей.
-Описания не исполняются: численных machine-полей/формальных условий в каталоге
-нет; отдельный контракт эффектов, возрастные/учебные/rig-допуски и применение
-в мире ещё TODO. [Контракт и границы](docs/stage-1-v07-signature-passives.md).
-
-Новый GEN1 codec реализован 25.10.2026 в `core.code.v2`: закрытая payload-схема 2,
-JCS/UTF-8/Base64url/CRC32, точные registry/content pins, visualSeed строкой int64,
-opaque extensions и config limits. Decode структурный; GeneticBlueprintResolver
-отдельно проверяет точный bundle/весь геном и отклоняет любые неразрешённые
-расширения. 13 новых тестов, 31 полный Python-вектор и три JCS-вектора PASS.
-Новых игровых import/export-команд нет; права/анализ/ассеты/store этим не доказаны.
-[Схема, решения канонизации и проверки](docs/stage-1-v07-genesis-code.md).
-
-Знания/паспорт реализованы 25.10.2026 в чистом `core.knowledge`: независимые
-наблюдённые visual slots/изученные пары, scope игрок+subject+blueprint hash,
-CAS-предложения, публичный DTO без генотипа и отдельный приватный AnalysisView.
-After_analysis требует все пары конкретной особи; always не выдаёт права сам.
-16 тестов PASS, включая неразличимость скрытых носителей и сериализацию паспорта.
-Access/факты — доверенные входы будущего сервера; реальной авторизации, store
-и игрового действия анализа нет. [Контракт и границы](docs/stage-1-v07-knowledge.md).
-
-0A начат 25.10.2026: локальный JAR совпал с Maven 0.7.2; инвентарь нашёл
-16 кандидатов Role ID для 12 видов, runtime eligibility UNVERIFIED. UUID codec
-сохраняет существующий ID, но генерирует новый при отсутствии поля (два теста PASS).
-RoleChangeSystem делает UNLOAD/LOAD Holder с новым Ref; bare native disk resource
-storage допускает default при некоторых ошибках и пока NOT_QUALIFIED для auto.
-Read-only `/genesiscompat` подготовлен под отдельным opt-in/permission.
-[Аудит, инвентарь и границы](docs/stage-0-v07-api-audit.md).
-25.10.2026 по сообщению пользователя выполнен переход на **0.7.4**: локальный
-JAR совпал с Maven, 82 выбранных класса API совпали с 0.7.2, повторный инвентарь
-12 видов/16 ролей не изменился. После backup dev-мира сервер 0.7.4 загрузил
-Genesis/pack/определения, auth status и help genesiscompat PASS. Скриншот и серверный
-dump подтвердили два осмотра одной командно созданной Fox: тот же UUID, lookup=true,
-Fox/Fox, reserved=false; controller/eligibility UNVERIFIED. Приняты только эти
-наблюдения, не естественное появление/AI/приручение. Журналирование результатов
-развёрнуто после build/342 JUnit PASS; штатный restart сохранил UUID мира.
-После повторного входа скриншот/plugin log/серверный dump подтвердили тот же
-entity UUID, Fox/Fox и lookup=true; UUID/Model/NPC/Transform/Frozen совпали,
-Ref сменился (index 152 → 3), callback — WorldThread/default, storeThread=true.
-Штатный restart одной тестовой Fox PASS 25.10.2026; ранний not found не означал
-потерю. Это не crash recovery/реальный chunk unload/приёмка сохранений Genesis.
-[Значения и границы](docs/stage-0-v07-fox-live.md).
-Далее 25.10: logpoints подтвердили LOAD из EntitySection после входа игрока и
-перепривязку **Fox → Fox** через RoleChangeSystem: UNLOAD/LOAD, тот же UUID,
-oldRefValid=false. Серверные JSON до/после совпали по всем сериализованным
-компонентам. Это не переход на другую роль/полный rollback AI/принятие Genesis.
-Успешная `chunk load` колонки не доказала активацию NPC. После выхода игрока
-зафиксирован настоящий UNLOAD через ChunkUnloadingSystem/EntitySection и
-исчезновение активного lookup. После повторного входа подтверждён обратный LOAD
-на том же сервере, прежние world/entity UUID/lookup/Fox/Fox/WorldThread;
-все сериализованные данные до/после совпали. Цикл chunk UNLOAD → LOAD этой Fox
-PASS 25.10; это не crash recovery или приёмка Genesis store. Временные четыре
-agent-logpoints/attach configuration убраны, debugger отключён, пользовательские
-breakpoints сохранены; сервер продолжил работу.
-[Runtime-свидетельства](docs/stage-0-v07-lifecycle-probe.md).
-25.10 добавлен ограниченный консольный стенд другой AI Role и собственный
-`genesis:compatibility_probe_v1` (это не ownership/генетическая v1). Цикл
-Fox → Genesis_CompatibilityFox → Fox PASS: alias наследует Fox без изменения
-rig/параметров, marker/operation/точный snapshot сохранены, UUID прежний,
-старые Ref невалидны. Финальный сериализованный снимок полностью совпал,
-marker удалён, мир сохранён; debugger очищен, сервер работает.
-Codec учитывает native validateDefaults: пустой default неактивен, частичные
-данные/неизвестная schema отклоняются. 6 новых тестов, полный прогон — 348 JUnit
-и 34 Python PASS. [Стенд, guards и границы](docs/stage-0-v07-role-marker-probe.md).
-Старый D01 не переоткрыт;
-его клиентская приёмка остаётся свидетельством 0.7.2, не 0.7.4.
-[Артефакты, проверки и оставшаяся работа](docs/hytale-0.7.4.md).
-
-25.10 общий сценарий Fox подтвердил persist/reload установленного marker через
-штатный restart и естественный EntitySection UNLOAD/LOAD, без повторного входа
-игрока. Operation/точный marker сохранены; после возврата/очистки весь снимок
-равен исходному, мир сохранён. Загрузка существующей 3D-секции и действие
-объединены в callback мира; tick не ждёт future, генерация/форсированный unload
-не используются. Debugger очищен/отключён, сервер работает.
-[Общий протокол и оставшаяся матрица](docs/stage-0-v07-batch-probe.md).
-
-25.10 серверный общий сценарий обоих вариантов Wolf_Black/Wolf_White PASS:
-новые независимые Frozen fixture созданы через отдельный opt-in, затем создание
-выключено. UUID/marker/operation/полные снимки сохранены через смену alias-роли,
-естественный UNLOAD/LOAD и штатный restart. Возврат/очистка дали final=baseline
-для обоих; Fox неизменна. Формат RoleProbeMarker не менялся; закрытые профили
-запрещают чужие роли и повторный UUID. 4 новых теста, 353 JUnit/34 Python PASS.
-Мир сохранён, debugger очищен/отключён, сервер работает; клиент не проверялся.
-[Матрица 12 видов, команды и свидетельства](docs/stage-0-v07-species-probes.md).
-
-25.10 чистый WildAdoptionPolicy и read-only admission probe реализованы: origin/
-owner/controller разделены, UNKNOWN/конфликты/чужое управление запрещают допуск;
-actor/action/subject scope, ревизии/epoch и revalidate защищают от подмены/ABA.
-13 новых тестов, всего 366 JUnit/34 Python PASS. Живой scoped probe отклонил
-Fox/оба wolf fixture, включая Fox с marker; before=after целиком у всех.
-RoleProbeMarker не стал ownership, формат не менялся. Мир сохранён, сервер
-работает без JDWP; клиент/реальная авторизация/внешний мод не проверялись.
-[Контракт и границы](docs/stage-0-v07-adoption-preflight.md).
-
-**Сейчас:** 0A/D13 для первого набора Wolf/Fox: доверенные runtime-источники
-provenance/controller/owner/ревизий и настоящие права/Before* явного действия,
-контролируемое принятие, отличающиеся AI/rig
-bindings и полный snapshot/rollback/сбой add. Прочие десять видов — до их включения.
-Alias-роли не закрывают произвольный takeover; игровой допуск Wolf/Fox UNVERIFIED.
-Для 2A проектировать store с fail-closed/CAS/outbox, bare native не выбирать
-без дополнительных гарантий. Сохранение/приручение пока не реализованы.
-Отдельно определить машинный контракт эффектов пассивов и утвердить игровую
-политику wild (включая дозировку ARCANA и источник affinity-тегов).
-Независимо вести согласование 1V; Public API/родословная/представления знаний ещё требуют работы.
-Частоты немагических диких вариантов, начальный возраст принятого NPC, конкретные
-действия анализа/ухода и источники readiness/environment ещё требуют явных
-решений; их нельзя считать реализованными по наличию формулы/конфига.
-V07-01 DONE 25.10.2026 по поручению пользователя: `genes.HORN_FORM.families`
-в expression rules включает Бегунов и Тяжеловесов; SHA-256 в Server Config обновлён.
-Валидатор и Java-loader принимают исходный bundle; повторный конфликт отклоняется.
-Подробности — [сверка v0.7](docs/gdd-v0.7-reconciliation.md).
-
-Проверка 25.10.2026: общая задача `verifyDevelopment` (`build verifyPluginJar
-testGddCatalogValidator verifyGddCatalogs`) PASS;
-34 Python-теста и **366 JUnit-тестов выполнены** (149 прежних + 20 модели v2 +
-56 loader/config + 13 графа/форм + 14 потенциала + 17 pre-workflow + 12 мутаций + 7 полного workflow + 15 wild + 8 выбора пассивов + 13 GEN1 + 16 знаний + 2 Hytale UUID + 7 marker/snapshot + 4 профилей стенда + 13 допуска), 0 failures/errors/skipped.
-Повторный полный прогон выполнен на 0.7.4. Живой сервер 0.7.4 запущен;
-двойной клиентский осмотр и штатный restart одной тестовой Fox PASS 25.10,
-с сохранением UUID и чтением в WorldThread. Остальной 0A/D13 ещё не принят.
-Отдельно приняты перепривязка Fox → Fox и chunk UNLOAD → LOAD той же тестовой
-особи, с равенством сериализованных снимков. Это не полная приёмка lifecycle.
-Это не приёмка игры v0.7;
-технические роли — TestNPC, AnatomyProbe, Genesis_CompatibilityFox,
-Genesis_CompatibilityWolfBlack/White (alias ванильных ролей, не генетические
-формы и не семь игровых ролей).
-Задачи, зависимости и D01–D15 — в [актуальном плане](docs/implementation-plan.md);
-[план v0.5](docs/implementation-plan-v0.5.md) сохранён как история.
-Аудит пропущенных шагов: [проверка плана](docs/plan-v0.7-audit.md).
-0A начат 25.10; 1V и 2D остаются TODO; D01 остаётся DONE в прежних границах.
-2B принимает рождение первого детёныша, 2C — его рост и следующее поколение;
-полная приёмка 4 начинается после реализации ролей/обучения, а не вместо неё.
+Последняя проверка **16.11.2026, Hytale 0.7.7**: `verifyDevelopment` PASS — **670 JUnit /
+39 Python валидатора / 25 reference**, без ошибок/пропусков. Reference-пакет/ZIP
+генерируется в `build/`, specs не меняются. Это не приёмка игры v0.8.
+Исправленный HORN_FORM разрешён Бегунам/Тяжеловесам; исходный bundle принимается,
+повторное исключение Бегунов отклоняется. Подробнее — [сверка](docs/gdd-v0.7-reconciliation.md).
 
 ## Генетика и контент v0.7
 
@@ -348,7 +235,11 @@ Genesis_CompatibilityWolfBlack/White (alias ванильных ролей, не 
 - Статусы плана: TODO / IN_PROGRESS / BLOCKED / DONE. Обновлять текущий этап,
   ближайший шаг и решения с последствиями для генетики, сохранений и форматов.
   Для DONE нужны дата и свидетельства; успешная сборка не заменяет клиента.
-  Подробные исследования/журналы хранить в профильных docs, здесь — итог и ссылка.
+  В Git хранить текущий итог, контракт, ограничения и способ проверки.
+  Не дописывать хронологию сеансов, промежуточные счётчики тестов, UUID fixture,
+  стенограммы debugger или повторяющиеся отчёты. Подробные локальные заметки —
+  в игнорируемом `docs/.local/`, логи/дампы/миры — в `run/`.
+  При изменении состояния переписывать итог, а не добавлять очередной дневник.
 - `GenesisPlugin` держать небольшим: регистрация в `setup()`, действия после
   старта в `start()`, освобождение ресурсов в `shutdown()`; игровая логика вне конструктора.
 - Использовать регистры плагина, `getLogger()`, `getDataDirectory()` и локализацию.
@@ -357,7 +248,7 @@ Genesis_CompatibilityWolfBlack/White (alias ванильных ролей, не 
 - API/JSON/команды GDD — проектные контракты. Проверять реальные возможности по
   JAR/ассетам целевой версии и клиенту; сначала официальные источники/артефакт,
   затем сообщество. При обновлении заново сверять API и сборки клиента/сервера.
-- Манифест в корне JAR, `ServerVersion: =0.7.4`, `IncludesAssetPack: true`.
+- Манифест в корне JAR, `ServerVersion: =0.7.7`, `IncludesAssetPack: true`.
   Не расширять диапазон без проверки; не добавлять выдуманные поля манифеста.
   Hytale dependency — compileOnly; сервер, Assets.zip, credentials, миры и логи
   не включать в Git/JAR. `run/` — отдельный игнорируемый каталог.
@@ -393,7 +284,8 @@ Genesis_CompatibilityWolfBlack/White (alias ванильных ролей, не 
 ./gradlew runServer -PhytaleAssets="/absolute/path/to/Assets.zip" --console=plain
 ```
 
-Две задачи GDD требуют Python 3.10+ и запускаются отдельно от обычного build;
+Задачи GDD (`testGddCatalogValidator`, `verifyGddCatalogs`, `testGddGameplayReference`)
+требуют Python 3.10+ и запускаются отдельно от обычного build;
 интерпретатор можно задать через `-PpythonExecutable=/path/to/python3`.
 Проверка каталогов не содержит исключений для известных ошибок; V07-01 исправлен в источнике.
 
@@ -413,7 +305,8 @@ debug через `--debug-jvm` (5005, ждёт debugger). Ассеты и сер
 
 - Этап 0: [принятый D01](docs/stage-0-anatomy-decision.md),
   [матрица приёмки](docs/stage-0-acceptance.md), [API/стенд](docs/stage-0-anatomy.md).
-- [D13: совместимость](docs/stage-0-compatibility.md), [переход на 0.7.4](docs/hytale-0.7.4.md),
+- [D13: совместимость](docs/stage-0-compatibility.md), [текущая 0.7.7](docs/hytale-0.7.7.md),
+  [история 0.7.4](docs/hytale-0.7.4.md),
   [история перехода на 0.7.2](docs/hytale-0.7.2.md).
 - [0A v0.7: UUID/lifecycle/native store, инвентарь и read-only probe](docs/stage-0-v07-api-audit.md).
 - [0A: другая AI Role и собственный marker/snapshot](docs/stage-0-v07-role-marker-probe.md).
@@ -434,5 +327,6 @@ debug через `--debug-jvm` (5005, ждёт debugger). Ассеты и сер
 - Контент: [draft v1](docs/stage-1-canid-content.md),
   [кандидат v2](docs/stage-1-canid-breeding-content.md); оба исторические, не схема v0.7.
 - Нормативные JSON и карта расхождений с кодом — [сверка v0.7](docs/gdd-v0.7-reconciliation.md).
-- Датированные старые отчёты сохраняют исторические статусы. Текущий статус —
-  здесь и в [плане](docs/implementation-plan.md); художественная приёмка — по актуальному ТЗ.
+- Текущий статус — здесь и в [плане](docs/implementation-plan.md);
+  художественная приёмка — по актуальному ТЗ. Устаревшие итоги заменять,
+  подробную хронологию не накапливать в Git.
