@@ -1,0 +1,128 @@
+package dev.ifelse.zirion.genesis.persistence;
+
+import dev.ifelse.zirion.genesis.core.config.ServerConfig;
+import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Function;
+
+/** Plugin-owned async store lifecycle. Persistent selection is never repaired, reset or replaced automatically. */
+public final class StorageRuntime {
+    public enum State { OPENING, READY, FAILED, CLOSING, CLOSED }
+    public static final String SELECTION = "genesis-storage.identity", LOCK = "genesis-storage.lock";
+    private static final String NEXT = SELECTION + ".next";
+    private final ExecutorService lifecycle = Executors.newSingleThreadExecutor(r -> daemon(r,"genesis-storage-lifecycle"));
+    private final ExecutorService codecs = Executors.newSingleThreadExecutor(r -> daemon(r,"genesis-storage-codecs"));
+    private final CompletableFuture<UUID> ready = new CompletableFuture<>();
+    private final Set<CompletableFuture<?>> accepted = new HashSet<>();
+    private volatile State state = State.OPENING;
+    private CompletableFuture<Void> closing;
+    private FileChannel lockChannel;
+    private FileLock lock;
+    private SqliteLedger ledger;
+    private TamingRepository repository;
+    private static Thread daemon(Runnable r,String name) { var thread=new Thread(r,name); thread.setDaemon(true); return thread; }
+    private StorageRuntime() {}
+    public static StorageRuntime start(Path directory, ServerConfig.Storage config, Duration busyTimeout) {
+        var runtime = new StorageRuntime();
+        runtime.lifecycle.execute(() -> {
+            try {
+                runtime.initialize(directory,config,busyTimeout);
+                synchronized(runtime) {
+                    if(runtime.state==State.OPENING) { runtime.state=State.READY; runtime.ready.complete(runtime.ledger.storeId()); }
+                    else runtime.ready.completeExceptionally(new IllegalStateException("Storage closing"));
+                }
+            } catch(Throwable failure) {
+                synchronized(runtime) { if(runtime.state==State.OPENING)runtime.state=State.FAILED; runtime.ready.completeExceptionally(failure); }
+                if(runtime.state!=State.CLOSING)runtime.releaseLock();
+            }
+        });
+        return runtime;
+    }
+    public synchronized State state() { return state; }
+    public CompletableFuture<UUID> ready() { return ready.copy(); }
+    /** A tracked submission; callers cannot retain a raw ledger or start work after shutdown admission closes. */
+    public synchronized <T> CompletableFuture<T> use(Function<TamingRepository,CompletableFuture<T>> work) {
+        Objects.requireNonNull(work);
+        if(state!=State.READY)return CompletableFuture.failedFuture(new IllegalStateException("Storage not ready: "+state));
+        var actual=new CompletableFuture<T>(); accepted.add(actual);
+        actual.whenComplete((value,failure)->{synchronized(this){accepted.remove(actual);}});
+        codecs.execute(()->{
+            try { Objects.requireNonNull(work.apply(repository)).whenComplete((value,failure)->{
+                if(failure==null)actual.complete(value);else actual.completeExceptionally(failure);
+            }); } catch(Throwable failure){actual.completeExceptionally(failure);}
+        });
+        return actual.copy(); // Cancellation of a caller's view must not hide accepted work from shutdown.
+    }
+    public synchronized CompletableFuture<Void> closeAsync() {
+        if(closing!=null)return closing.copy();
+        state=State.CLOSING; closing=new CompletableFuture<>();
+        var drain=CompletableFuture.allOf(accepted.stream().map(f->f.handle((v,e)->null)).toArray(CompletableFuture[]::new));
+        lifecycle.execute(()->{
+            Throwable error=null;
+            try { drain.join(); if(ledger!=null)ledger.closeAsync().join(); }
+            catch(Throwable failure){error=failure;}
+            finally { codecs.shutdown(); releaseLock(); synchronized(this){state=State.CLOSED;} }
+            if(error==null)closing.complete(null);else closing.completeExceptionally(error);
+        });
+        lifecycle.shutdown(); return closing.copy();
+    }
+    private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
+        // Native is NOT_QUALIFIED. An explicit unavailable provider never falls back to SQLite.
+        if(config.provider()!=ServerConfig.Provider.AUTO && config.provider()!=ServerConfig.Provider.SQLITE)throw new IOException("Configured provider unavailable; no fallback");
+        String file=config.sqlite().file();
+        if(Set.of(SELECTION,LOCK,NEXT).contains(file))throw new IOException("Reserved storage filename");
+        Files.createDirectories(directory); directory=directory.toRealPath();
+        Path pin=directory.resolve(SELECTION), lockFile=directory.resolve(LOCK), database=directory.resolve(file);
+        boolean previousLock=Files.exists(lockFile,LinkOption.NOFOLLOW_LINKS);
+        if(Files.isSymbolicLink(lockFile))throw new IOException("Storage lock symlink denied");
+        lockChannel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+        lock=lockChannel.tryLock(); if(lock==null)throw new IOException("Storage already owned");
+        UUID identity;
+        if(Files.exists(pin,LinkOption.NOFOLLOW_LINKS)) {
+            var selection=read(pin);
+            if(!selection.file.equals(file) || !selection.phase.equals("READY"))throw new IOException("Storage selection incomplete/changed; explicit recovery required");
+            identity=selection.id;
+            ledger=SqliteLedger.open(database,identity,config.sqlite(),busyTimeout).get();
+        } else {
+            if(previousLock || Files.exists(database,LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(file+"-wal"),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(file+"-shm"),LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(NEXT),LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Unclaimed/pre-existing storage artifacts; explicit recovery required");
+            identity=UUID.randomUUID(); write(pin,new Selection(identity,file,"INITIALIZING")); syncDirectory(directory);
+            ledger=SqliteLedger.create(database,identity,config.sqlite(),busyTimeout).get();
+            Path next=directory.resolve(NEXT);write(next,new Selection(identity,file,"READY"));
+            Files.move(next,pin,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);syncDirectory(directory);
+        }
+        repository=new TamingRepository(ledger,codecs);
+    }
+    private record Selection(UUID id,String file,String phase) {}
+    private static Selection read(Path pin) throws IOException {
+        if(!Files.isRegularFile(pin,LinkOption.NOFOLLOW_LINKS) || Files.size(pin)>4096)throw new IOException("Invalid storage selection");
+        String text=Files.readString(pin,StandardCharsets.UTF_8);
+        String[] lines=text.split("\n",-1);
+        if(lines.length!=6 || !lines[0].equals("genesis-storage-v1") || !lines[1].equals("sqlite") || !lines[5].isEmpty())throw new IOException("Unknown storage selection");
+        UUID id=UUID.fromString(lines[2]); if(!id.toString().equals(lines[2]))throw new IOException("Invalid storage identity");
+        if(!lines[4].equals("READY") && !lines[4].equals("INITIALIZING"))throw new IOException("Unknown storage phase");
+        return new Selection(id,lines[3],lines[4]);
+    }
+    private static void write(Path file,Selection value) throws IOException {
+        byte[] bytes=("genesis-storage-v1\nsqlite\n"+value.id+"\n"+value.file+"\n"+value.phase+"\n").getBytes(StandardCharsets.UTF_8);
+        try(var channel=FileChannel.open(file,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)) {
+            var buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())channel.write(buffer);channel.force(true);
+        }
+    }
+    private static void syncDirectory(Path path)throws IOException {try(var channel=FileChannel.open(path,StandardOpenOption.READ)){channel.force(true);}}
+    private void releaseLock() {
+        try { if(ledger!=null)ledger.closeAsync().join(); }
+        catch(Throwable ignored) { }
+        try { if(lock!=null && lock.isValid())lock.release(); } catch(IOException ignored) { }
+        try { if(lockChannel!=null)lockChannel.close(); } catch(IOException ignored) { }
+    }
+}
