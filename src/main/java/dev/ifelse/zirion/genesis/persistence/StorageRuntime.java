@@ -7,6 +7,9 @@ import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
 import dev.ifelse.zirion.genesis.control.ContactAdmission;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
+import dev.ifelse.zirion.genesis.persistence.knowledge.KnowledgeRepository;
+import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService;
+import java.util.function.Supplier;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.*;
@@ -75,13 +78,24 @@ public final class StorageRuntime {
                 .retry(operation, previousSession, nextSession, actor, collector, world, budget)).thenApply(ResumedSession::new);
     }
     /** A tracked submission; callers cannot retain a raw ledger or start work after shutdown admission closes. */
-    public synchronized <T> CompletableFuture<T> use(Function<TamingRepository,CompletableFuture<T>> work) {
+    public <T> CompletableFuture<T> use(Function<TamingRepository,CompletableFuture<T>> work) {
+        Objects.requireNonNull(work);
+        return submit(() -> work.apply(repository));
+    }
+
+    public <T> CompletableFuture<T> useKnowledge(KnowledgeService policy, Function<KnowledgeRepository, CompletableFuture<T>> work) {
+        Objects.requireNonNull(policy);
+        Objects.requireNonNull(work);
+        return submit(() -> work.apply(new KnowledgeRepository(ledger, policy, codecs)));
+    }
+
+    private synchronized <T> CompletableFuture<T> submit(Supplier<CompletableFuture<T>> work) {
         Objects.requireNonNull(work);
         if(state!=State.READY)return CompletableFuture.failedFuture(new IllegalStateException("Storage not ready: "+state));
         var actual=new CompletableFuture<T>(); accepted.add(actual);
         actual.whenComplete((value,failure)->{synchronized(this){accepted.remove(actual);}});
         codecs.execute(()->{
-            try { Objects.requireNonNull(work.apply(repository)).whenComplete((value,failure)->{
+            try { Objects.requireNonNull(work.get()).whenComplete((value,failure)->{
                 if(failure==null)actual.complete(value);else actual.completeExceptionally(failure);
             }); } catch(Throwable failure){actual.completeExceptionally(failure);}
         });

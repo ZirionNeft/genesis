@@ -54,6 +54,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private NpcControlProjection projection;
     private ReleasedWolfContact releasedContact;
     private NativeFoodPersistence nativeFood;
+    private OwnedScanCommand ownedScan;
     private ReleasedWolfBinding wolfBinding;
     private Supplier<StorageRuntime> storage = () -> null;
 
@@ -95,6 +96,8 @@ public final class NpcControlRuntime implements AutoCloseable {
         plugin.getEntityStoreRegistry().registerSystem(new RetamingDamageSystem(releasedContact));
         var gameplay = new RetamingGameplay(this, releasedContact, storage, plugin.getLogger());
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay));
+        ownedScan = new OwnedScanCommand(this, projection, storage, configuration);
+        plugin.getCommandRegistry().registerCommand(ownedScan);
         NativeWildOrigins.install(plugin,this,storage);
         if (Boolean.getBoolean("genesis.compatibilityProbe")) {
             plugin.getCommandRegistry().registerCommand(new ContactCheckCommand(this, plugin.getLogger()));
@@ -522,6 +525,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
     @Override public synchronized void close() {
         closed = true;
+        if (ownedScan != null) ownedScan.close();
         if (releasedContact != null) releasedContact.shutdown();
         if (projection != null) projection.close();
         subjects.close(); permissions.close(); externalSources.close(); authority.close(); createdFixtures.clear(); nativeWild.clear(); ACTIVE.compareAndSet(this, null);

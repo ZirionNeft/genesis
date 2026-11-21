@@ -9,6 +9,7 @@ import dev.ifelse.zirion.genesis.core.mutation.v2.MutationCatalog.Category;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.time.Duration;
 
 /** Validates supported rules identity, algorithm order and mirrors before publication. */
 final class GameplayRulesLoader {
@@ -88,8 +89,13 @@ final class GameplayRulesLoader {
             JsonNode rule = at(rules, pair[0]), setting = at(configSource, pair[1]);
             rule.require(rule.value().equals(setting.value()), "CONFIG_MIRROR", "Gameplay default differs from config");
         }
+        var scan = rules.field("research").field("geneticScan");
+        var scanRules = new GameplayRules.GeneticScan(Duration.ofSeconds(scan.field("timeSeconds").integer()),
+                Duration.ofSeconds(scan.field("repeatCooldownSeconds").integer()),
+                scan.field("completeGenePairsRevealedPerUse").integer(), scan.field("maxScansForFullGenotype").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
-                names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming), source);
+                names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
+                scanRules, source);
     }
 
     private static JsonNode at(JsonNode node, String path) {

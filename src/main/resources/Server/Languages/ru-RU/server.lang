@@ -60,3 +60,14 @@ genesis.retaming.description = Повторное приручение выпу�
 genesis.retaming.action = start, status, cancel, auto или название действия
 genesis.retaming.turn = Номер хода из сообщения о текущем состоянии
 genesis.retaming.result = Приручение Genesis: {result}.
+
+genesis.scan.description = Исследовать гены своего существа Genesis
+genesis.scan.action = Начать или отменить генетическое сканирование
+genesis.scan.usage = Используйте /genesisscan start или /genesisscan cancel.
+genesis.scan.denied = Сейчас это существо недоступно для сканирования.
+genesis.scan.busy = Генетическое сканирование уже идёт.
+genesis.scan.idle = Активного сканирования нет.
+genesis.scan.started = Сканирование началось. Оставайтесь рядом и держите существо в поле зрения.
+genesis.scan.cancelled = Генетическое сканирование отменено.
+genesis.scan.cooldown = Дождитесь окончания паузы между сканированиями.
+genesis.scan.complete = Генетическое сканирование завершено. Результат сохранён.

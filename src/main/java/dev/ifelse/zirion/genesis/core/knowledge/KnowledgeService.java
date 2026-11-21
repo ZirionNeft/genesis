@@ -4,6 +4,7 @@ import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisCodeCodec;
 import dev.ifelse.zirion.genesis.core.code.v2.GeneticBlueprintResolver;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
+import dev.ifelse.zirion.genesis.core.config.GameplayRules.GeneticScan;
 import dev.ifelse.zirion.genesis.core.content.v2.CatalogBundle;
 import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
@@ -41,11 +42,26 @@ public final class KnowledgeService {
     private final ServerConfig.Code policy;
     private final GenesisCodeCodec codec;
     private final GeneticBlueprintResolver resolver;
+    private final GeneticScan geneticScan;
 
     public KnowledgeService(CatalogBundle catalogs, ServerConfig.Code policy) {
         this.policy = Objects.requireNonNull(policy);
         this.codec = new GenesisCodeCodec(policy.limits());
         this.resolver = new GeneticBlueprintResolver(Objects.requireNonNull(catalogs));
+        this.geneticScan = catalogs.gameplayRules().geneticScan();
+    }
+
+    public GeneticScan geneticScan() { return geneticScan; }
+
+    public Update scan(GenesisBlueprint blueprint, KnowledgeSnapshot current, DisclosureAccess access) {
+        require(access, RECORD_ANALYSIS);
+        var genes = blueprint.genome().genes().keySet();
+        if (genes.size() > (long) geneticScan.pairsPerScan() * geneticScan.maxScans())
+            throw denied("Genome exceeds supported scan rules");
+        var selected = new TreeSet<ContentId>();
+        genes.stream().filter(gene -> !current.analyzedGenes().contains(gene)).sorted()
+                .limit(geneticScan.pairsPerScan()).forEach(selected::add);
+        return recordAnalysis(blueprint, current, access, selected);
     }
 
     public KnowledgeSnapshot unknown(UUID viewerId, KnowledgeSubject subject, GenesisBlueprint blueprint) {
