@@ -1,6 +1,6 @@
 # GDD v0.8: контракт и состояние реализации
 
-Актуализировано **16.11.2026**. Цель — Hytale 0.7.7 / Java 25.
+Актуализировано **17.11.2026**. Цель — Hytale 0.7.7 / Java 25.
 Статусы/дальнейшая работа — в [плане](implementation-plan.md).
 
 ## Источники контракта
@@ -31,9 +31,9 @@ GDD v0.8 сохраняет генетические версии 2/2/2 и graph
 | Формы и потенциал | [Граф](stage-1-v07-forms.md), [расчёты](stage-1-v07-phenotype.md) | Historical union roots отдельно от effective HERITAGE; реальные bindings ещё нужны |
 | Разведение и мутации | [Replay](stage-1-v07-breeding-workflow.md), [полный workflow](stage-1-v07-mutations.md) | Conceived/CAS-предложение без durable commit; порядок §17 исполняется v3, старый replay v2 сохранён |
 | Wild и пассивы | [Кандидаты](stage-1-v07-wild-candidates.md), [выбор пассивов](stage-1-v07-signature-passives.md) | Игровая политика частот/affinity и машинные эффекты ещё не определены |
-| Код и знания | [GEN1](stage-1-v07-genesis-code.md), [паспорт/доступ](stage-1-v07-knowledge.md) | Реальные права/анализ/store ещё не подключены |
-| Приручение | [Чистый resolver](stage-1-v08-taming.md) | Cue/ход/авто/прерывание проверены; [SQLite candidate/session и resume с новым admission](stage-2a-taming-resume.md) готовы; native права/корм/реальный adopt/reset ещё TODO |
-| NPC/AI | [Матрица видов](stage-0-v07-species-probes.md), [контакт и обычный сброс поведения](stage-0-v07-taming-contact.md) | Frozen Fox/оба wolf fixture и диагностический checkpoint schema 12; active нормальный контакт/reset трёх профилей PASS; Player/права/store/failures/crash и игровой допуск TODO |
+| Код и знания | [GEN1](stage-1-v07-genesis-code.md), [паспорт/доступ](stage-1-v07-knowledge.md) | SQLite хранит знания каждого игрока. Игровое действие анализа и проверка прав перед выдачей ещё открыты |
+| Приручение | [Чистый resolver](stage-1-v08-taming.md) | Cue/ход/авто/прерывание проверены; [SQLite candidate/session и resume с новым admission](stage-2a-taming-resume.md) и [retry INTERRUPTED](stage-2a-taming-retry.md) готовы; native права/тревога/корм/реальный adopt/reset ещё TODO |
+| NPC/AI | [Матрица видов](stage-0-v07-species-probes.md), [контакт и обычный сброс поведения](stage-0-v07-taming-contact.md) | Frozen Fox/оба wolf fixture и диагностический checkpoint schema 12; active нормальный контакт/reset трёх профилей PASS; [world-spawn ledger/reload и Player preflight](stage-0-v08-native-wild-player.md) PASS; [версии встроенных прав и внешний review](stage-0-v08-control-authority.md#внешнее-покрытие-и-версия-прав) PASS; [версия живого NPC](stage-0-v08-control-authority.md#версия-живого-npc) PASS; реальное покрытие, binding/Ready и игровой допуск TODO |
 
 Старые canids_draft@1/@2, бинарный GEN1 и frailty/soft/strict не являются контрактом
 v0.8. Генетическая v1/migration provider не поддерживаются. Старые ID/байты
@@ -55,7 +55,7 @@ Source fingerprints используют наблюдённое compact/sorted J
 это отдельный контракт от RFC8785/JCS payload GEN1. JSON с `vanillaRoleId=null`
 и `assetIntegrationValidatedInHytale=false` не доказывают поддержку NPC/ассетов.
 
-Проверка **16.11.2026**: `verifyDevelopment` PASS — 670 JUnit / 39 Python
+Проверка **17.11.2026**: `verifyDevelopment` PASS — 705 JUnit / 39 Python
 валидатора / 25 reference, без ошибок/пропусков. Reference-suite проверяет staged
 пакет с воспроизводимым ZIP, не требует архив в исходных specs.
 [Контракт загрузки/replay v0.8](stage-1-v08-package.md). Полная игровая приёмка
