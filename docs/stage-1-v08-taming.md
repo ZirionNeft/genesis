@@ -62,8 +62,9 @@ State/Context/seed/retained trust/deadline восстанавливаются п
 
 Кривая постепенного охлаждения тревоги нормативно не задана. Resolver не лечит
 животное, не стирает страх и не назначает серверные часы. Долговечные deadlines сохранены;
-игровое возобновление/новая попытка с сохранёнными candidate/seed/trust и авторитетным
-текущим fear требуют coordinator в 2A/2B.
+[resume](stage-2a-taming-resume.md) и [retry INTERRUPTED](stage-2a-taming-retry.md)
+с сохранёнными candidate/seed/trust реализованы в 2A. Retry принимает авторитетный
+текущий fear; native источник/охлаждение и игровой контакт ещё требуют 0A/2B.
 
 ## Авто и ускоренный интерфейс
 
