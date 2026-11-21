@@ -37,9 +37,14 @@ public interface StateLedger extends AutoCloseable {
     record Event(UUID id, ContentId topic, RulesetVersion format, ImmutableBytes payload) {
         public Event { Objects.requireNonNull(id); Objects.requireNonNull(topic); Objects.requireNonNull(format); Objects.requireNonNull(payload); }
     }
-    record Commit(OperationKey operation, List<Change> changes, List<Event> events, ImmutableBytes result) {
+    record Commit(OperationKey operation, List<Change> changes, List<Event> events, ImmutableBytes result,
+                  Map<Key, Version> preconditions) {
+        public Commit(OperationKey operation, List<Change> changes, List<Event> events, ImmutableBytes result) {
+            this(operation, changes, events, result, Map.of());
+        }
         public Commit {
             Objects.requireNonNull(operation); changes = List.copyOf(changes); events = List.copyOf(events); Objects.requireNonNull(result);
+            preconditions = Map.copyOf(preconditions);
             if (changes.stream().map(Change::key).distinct().count() != changes.size()
                     || events.stream().map(Event::id).distinct().count() != events.size()) throw new IllegalArgumentException("Duplicate transaction keys");
         }
@@ -59,6 +64,7 @@ public interface StateLedger extends AutoCloseable {
     CompletableFuture<Receipt> commit(Commit proposal);
     /** At-least-once delivery: consumer must fence/deduplicate eventId and current revision/activationEpoch. */
     CompletableFuture<List<Pending>> pending(int limit);
+    CompletableFuture<List<Pending>> pendingAfter(long sequence, Set<ContentId> topics, int limit);
     CompletableFuture<Boolean> acknowledge(UUID eventId);
     /** Stops new submissions, drains accepted work, then closes resources without blocking the caller. */
     CompletableFuture<Void> closeAsync();
