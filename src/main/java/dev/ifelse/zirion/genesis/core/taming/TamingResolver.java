@@ -66,7 +66,7 @@ public final class TamingResolver {
     }
     public enum Reason { DISABLED, TERMINAL, STALE_TURN, STALE_CUE, NOT_AUTHORIZED, NOT_OBSERVED, CONTACT_NOT_CONFIRMED, CANDIDATE_UNAVAILABLE,
                          INACCESSIBLE, OUT_OF_RANGE, NO_FOOD, PANICKING, ALREADY_TOUCHING, NO_VALID_ACTION, AUTO_NOT_AVAILABLE }
-    public sealed interface Result permits Rejected, Turn, Interrupted {}
+    public sealed interface Result permits Rejected, Turn, Interrupted, Attacked {}
     /** No turn/resource proposal exists for a rejected command. */
     public record Rejected(State state, Reason reason) implements Result {}
     /** Food is a proposed cost, never an actual debit; even a mismatch food choice costs one unit. */
@@ -78,6 +78,7 @@ public final class TamingResolver {
     }
     /** No fear cooling curve is invented; the adapter tracks cooling and a server-clock retry deadline separately. */
     public record Interrupted(State before, State after, int retainedTrust, int retryCooldownSeconds) implements Result {}
+    public record Attacked(State before, State after, int retryCooldownSeconds) implements Result {}
 
     private final Context context;
     public TamingResolver(long revision, ServerConfig.Taming policy, GameplayRules definitions,
@@ -185,6 +186,14 @@ public final class TamingResolver {
                 .multiply(context.policy().retainedTrustOnInterrupt()).setScale(0, RoundingMode.FLOOR).intValueExact());
         return new Interrupted(state, new State(context, state.trust(), state.fear(), state.turns(), state.uses(), Outcome.INTERRUPTED),
                 retained, context.rules().retryCooldownSeconds());
+    }
+
+    /** A confirmed hit by the player ends contact, including a successful turn awaiting adoption. */
+    public Result attacked(State state) {
+        own(state);
+        if (state.outcome() != Outcome.ACTIVE && state.outcome() != Outcome.SUCCEEDED) return new Rejected(state, Reason.TERMINAL);
+        return new Attacked(state, new State(context, 0, 100, state.turns(), state.uses(), Outcome.FEAR_FAILURE),
+                context.rules().retryCooldownSeconds());
     }
     private Reason common(State state, Facts facts) {
         if (!context.policy().enabled()) return Reason.DISABLED;

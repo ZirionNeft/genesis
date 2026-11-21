@@ -1,0 +1,393 @@
+package dev.ifelse.zirion.genesis.control;
+
+import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.Store;
+import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.math.shape.Box;
+import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
+import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
+import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.core.util.TargetUtil;
+import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Intent;
+import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Gate;
+import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
+import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
+import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
+import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredSession;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.PreparedFood;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+final class RetamingGameplay {
+    private static final Duration ADMISSION_BUDGET = Duration.ofSeconds(2);
+    private final NpcControlRuntime control;
+    private final ReleasedWolfContact contact;
+    private final Supplier<StorageRuntime> storage;
+    private final HytaleLogger logger;
+    private final Clock clock;
+    private final Map<UUID, Attempt> attempts = new ConcurrentHashMap<>();
+
+    private static final class Attempt {
+        final Request request;
+        final PlayerRef actor;
+        final World world;
+        final Store<EntityStore> store;
+        final Ref<EntityStore> target;
+        final StorageRuntime backend;
+        StoredSession saved;
+        boolean busy = true;
+        boolean ended;
+        boolean ownsFocus;
+        boolean releasing;
+        boolean attacked;
+        boolean adopted;
+        boolean foodUnsettled;
+
+        Attempt(Request request, PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target, StorageRuntime backend) {
+            this.request = request;
+            this.actor = actor;
+            this.world = world;
+            this.store = store;
+            this.target = target;
+            this.backend = backend;
+        }
+    }
+
+    RetamingGameplay(NpcControlRuntime control, ReleasedWolfContact contact, Supplier<StorageRuntime> storage, HytaleLogger logger) {
+        this(control, contact, storage, logger, Clock.systemUTC());
+    }
+
+    RetamingGameplay(NpcControlRuntime control, ReleasedWolfContact contact, Supplier<StorageRuntime> storage,
+                     HytaleLogger logger, Clock clock) {
+        this.control = control;
+        this.contact = contact;
+        this.storage = storage;
+        this.logger = logger;
+        this.clock = java.util.Objects.requireNonNull(clock);
+    }
+
+    CompletableFuture<String> start(PlayerRef actor, World world, Store<EntityStore> store) {
+        double range = control.contactRange();
+        var target = range > 0 ? TargetUtil.getTargetEntity(actor.getReference(), (float) range, store) : null;
+        if (target == null || !target.isValid()) return result("NO_TARGET");
+        var uuid = store.getComponent(target, UUIDComponent.getComponentType());
+        var backend = storage.get();
+        if (uuid == null || backend == null || backend.state() != StorageRuntime.State.READY) return result("TARGET_OR_STORAGE_UNAVAILABLE");
+        var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
+        var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.ADOPT);
+        var attempt = new Attempt(request, actor, world, store, target, backend);
+        if (attempts.putIfAbsent(actor.getUuid(), attempt) != null) return result("CONTACT_ALREADY_OPEN");
+        return recoverFood(attempt).thenComposeAsync(ignored -> prepare(attempt), world).thenCompose(permit -> {
+            if (attempt.ended) return result("CONTACT_ENDED");
+            var state = permit.state();
+            var prior = state.session();
+            var outcome = prior.snapshot().state().outcome();
+            boolean attach = state.currentAttempt() && (outcome == TamingResolver.Outcome.ACTIVE || outcome == TamingResolver.Outcome.SUCCEEDED);
+            if (attach && !actor.getUuid().equals(prior.snapshot().actorId())) return result("ATTEMPT_RESERVED");
+            if (!attach && !prior.snapshot().canStartRetaming(clock.instant())) return result(retryStatus(prior));
+            var liveRules = control.rulesFor(permit);
+            var rules = !attach && outcome == TamingResolver.Outcome.SUCCEEDED ? liveRules.policy() : prior.snapshot().state().context().policy();
+            if (rules.minigameEnabled() && rules.reactionTimerEnabled()) return result("UNSUPPORTED_TAMING_MODE");
+            if (!contact.startGameplay(npc, world, store, target, actor, range,
+                    () -> control.watchGame(request, actor, world, store, backend, permit),
+                    reason -> {
+                        attempt.attacked = ReleasedWolfContact.ATTACKED.equals(reason);
+                        ended(attempt);
+                    })) return result("CONTACT_UNAVAILABLE");
+            attempt.ownsFocus = true;
+            var begin = attach ? backend.use(repo -> repo.attachRetaming(prior, npc, state.control().version(), actor.getUuid()))
+                    : backend.use(repo -> repo.beginRetaming(request.operationId(), actor.getUuid(), npc,
+                            UUID.randomUUID(), state.control().version(), clock.instant(), liveRules));
+            return begin.thenComposeAsync(saved -> {
+                attempt.saved = saved;
+                if (attempt.ended) return result("CONTACT_ENDED");
+                return saved.snapshot().state().outcome() == TamingResolver.Outcome.SUCCEEDED
+                        ? adopt(attempt) : result(status(saved));
+            }, world);
+        }).whenCompleteAsync((message, failure) -> {
+            if (failure != null || attempt.saved == null) close(attempt);
+            settled(attempt);
+        }, world);
+    }
+
+    CompletableFuture<String> action(PlayerRef actor, World world, ActionId action, int expectedTurn) {
+        var attempt = find(actor, world);
+        if (attempt == null || attempt.ended) return result("NO_CONTACT");
+        if (attempt.busy) return result("ACTION_PENDING");
+        if (!attempt.saved.snapshot().state().context().policy().minigameEnabled()) return result("USE_AUTO");
+        if (attempt.saved.snapshot().state().turns() != expectedTurn) return result(status(attempt.saved));
+        attempt.busy = true;
+        return settleAfter(attempt, advance(attempt, action, expectedTurn));
+    }
+
+    CompletableFuture<String> auto(PlayerRef actor, World world) {
+        var attempt = find(actor, world);
+        if (attempt == null || attempt.ended) return result("NO_CONTACT");
+        if (attempt.busy) return result("ACTION_PENDING");
+        if (attempt.saved.snapshot().state().context().policy().minigameEnabled()) return result("AUTO_NOT_AVAILABLE");
+        attempt.busy = true;
+        return settleAfter(attempt, automatic(attempt));
+    }
+
+    private CompletableFuture<String> automatic(Attempt attempt) {
+        int turn = attempt.saved.snapshot().state().turns();
+        return advance(attempt, null, turn).thenComposeAsync(message -> {
+            var state = attempt.saved.snapshot().state();
+            return !attempt.ended && state.outcome() == TamingResolver.Outcome.ACTIVE && state.turns() > turn
+                    ? automatic(attempt) : result(message);
+        }, attempt.world);
+    }
+
+    private CompletableFuture<String> advance(Attempt attempt, ActionId action, int expectedTurn) {
+        var actor = attempt.actor;
+        var world = attempt.world;
+        return prepare(attempt).thenCompose(permit -> {
+            if (attempt.ended || !contact.active(attempt.request.npc(), actor)) return result("CONTACT_ENDED");
+            if (!permit.state().currentAttempt() || !permit.state().session().equals(attempt.saved)) return result("SESSION_CHANGED");
+            var saved = attempt.saved;
+            var before = saved.snapshot();
+            var state = before.state();
+            var resolver = new TamingResolver(state.context());
+            double distance = ReleasedWolfContact.distance(attempt.store, attempt.target, actor.getReference());
+            if (!Double.isFinite(distance)) return result("CONTACT_UNAVAILABLE");
+            var touching = intersecting(attempt);
+            if (touching == null && (action == null || action == ActionId.GENTLE_APPROACH)) return result("CONTACT_UNAVAILABLE");
+            var food = action == null || action == ActionId.OFFER_FOOD
+                    ? WolfFood.selected(attempt.store, actor.getReference()) : null;
+            boolean canSaveFood = food != null && control.nativeFood().supports(world);
+            var facts = new TamingResolver.Facts(true, true, true, true, true, BigDecimal.valueOf(distance),
+                    food == null || (action == null && !canSaveFood) ? 0 : food.stack().getQuantity(), Boolean.TRUE.equals(touching));
+            var turn = action == null ? resolver.automaticStep(state, facts)
+                    : resolver.turn(state, new TamingResolver.Request(expectedTurn, resolver.cue(state), action), facts);
+            if (turn instanceof TamingResolver.Rejected rejected) return result(rejected.reason() + " " + status(saved));
+            var next = before.after(turn, clock.instant());
+            if (((TamingResolver.Turn) turn).foodItems() > 0) return canSaveFood
+                    ? feed(attempt, permit, food, next) : result("FOOD_PERSISTENCE_UNAVAILABLE");
+            return attempt.backend.use(repo -> repo.save(UUID.randomUUID(), actor.getUuid(), saved.version(), next))
+                    .thenComposeAsync(receipt -> accepted(attempt, receipt), world);
+        });
+    }
+
+    private CompletableFuture<String> settleAfter(Attempt attempt, CompletableFuture<String> action) {
+        return action.whenCompleteAsync((message, failure) -> {
+            if (failure != null) close(attempt);
+            settled(attempt);
+        }, attempt.world);
+    }
+
+    private CompletableFuture<String> feed(Attempt attempt, NpcControlRuntime.GameAdmission permit, WolfFood food,
+                                           TamingSessionSnapshot next) {
+        var backend = attempt.backend;
+        var nativeFood = control.nativeFood();
+        var actor = attempt.actor;
+        var player = actor.getReference();
+        var previous = nativeFood.live(attempt.store, player);
+        var current = attempt.saved;
+        // A primary native baseline makes an absent new receipt recoverable even on the first feeding.
+        var baseline = previous.isEmpty() ? nativeFood.save(attempt.world, attempt.store, actor) : CompletableFuture.<Void>completedFuture(null);
+        return baseline.thenCompose(ignored -> nativeFood.saved(actor.getUuid())).thenCompose(persisted -> {
+                    if (!previous.equals(persisted))
+                        return CompletableFuture.<java.util.Optional<PreparedFood>>failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+                    return backend.use(repo -> repo.prepareFood(UUID.randomUUID(), current, food.slot(),
+                            food.stack().getItemId(), food.stack().getQuantity(), previous, next));
+                })
+                .thenComposeAsync(reserved -> {
+                    if (reserved.isEmpty()) return result("FOOD_PENDING_REVIEW");
+                    var prepared = reserved.orElseThrow();
+                    var debit = prepared.debit();
+                    attempt.foodUnsettled = true;
+                    if (attempt.ended || !contact.active(attempt.request.npc(), attempt.actor)
+                            || !control.gameCurrent(attempt.request, attempt.actor, attempt.world, attempt.store, backend, permit)
+                            || !nativeFood.supports(attempt.world) || player != actor.getReference()
+                            || !previous.equals(nativeFood.live(attempt.store, player))) {
+                        return cancelPreparedFood(attempt, prepared);
+                    }
+                    var receipt = nativeFood.install(attempt.store, player);
+                    if (!food.takeOne(attempt.store, player)) return cancelPreparedFood(attempt, prepared);
+                    receipt.set(debit.operation());
+                    return nativeFood.save(attempt.world, attempt.store, actor)
+                            .thenCompose(ignored -> nativeFood.saved(actor.getUuid()))
+                            .thenCompose(savedReceipt -> {
+                                if (prepared.recoveryFor(savedReceipt) != PreparedFood.Recovery.COMMIT)
+                                    return CompletableFuture.failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+                                return backend.use(repo -> repo.savePaidFood(debit, next));
+                            })
+                            .thenComposeAsync(saved -> {
+                                attempt.foodUnsettled = false;
+                                logger.atInfo().log("Genesis retaming food accepted turn=%s item=%s units=1", debit.turn(), debit.item());
+                                return accepted(attempt, saved);
+                            }, attempt.world);
+                }, attempt.world);
+    }
+
+    private CompletableFuture<String> cancelPreparedFood(Attempt attempt, PreparedFood prepared) {
+        return attempt.backend.use(repo -> repo.cancelFood(prepared.debit())).thenApplyAsync(ignored -> {
+            attempt.foodUnsettled = false;
+            return "FOOD_OR_CONTACT_CHANGED";
+        }, attempt.world);
+    }
+
+    private CompletableFuture<Void> recoverFood(Attempt attempt) {
+        var actor = attempt.actor;
+        var nativeFood = control.nativeFood();
+        return attempt.backend.use(repo -> repo.pendingFood(actor.getUuid())).thenComposeAsync(found -> {
+            if (found.isEmpty()) return CompletableFuture.completedFuture(null);
+            var prepared = found.orElseThrow();
+            if (!nativeFood.supports(attempt.world)
+                    || HytaleContactAuthorization.inspectIdentity(attempt.request, actor, attempt.world, attempt.store).actor() != Gate.PASS)
+                return CompletableFuture.failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+            var player = actor.getReference();
+            return nativeFood.saved(actor.getUuid()).handle((persisted, failure) -> {
+                if (failure != null) throw new IllegalStateException("FOOD_PENDING_REVIEW", failure);
+                return persisted;
+            }).thenComposeAsync(persisted -> {
+                if (!player.isValid() || actor.getReference() != player || !persisted.equals(nativeFood.live(attempt.store, player)))
+                    return CompletableFuture.failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+                return switch (prepared.recoveryFor(persisted)) {
+                    case CANCEL -> attempt.backend.use(repo -> repo.cancelFood(prepared.debit())).thenRun(() ->
+                            logger.atInfo().log("Genesis recovered food turn without a native debit"));
+                    case COMMIT -> attempt.backend.use(repo -> repo.recoverPaidFood(prepared)).thenAccept(ignored ->
+                            logger.atInfo().log("Genesis recovered food turn from the saved native receipt"));
+                    case REVIEW -> CompletableFuture.failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+                };
+            }, attempt.world);
+        }, attempt.world);
+    }
+
+    private CompletableFuture<String> accepted(Attempt attempt, StoredSession receipt) {
+        attempt.saved = receipt;
+        if (attempt.ended) return result("CONTACT_ENDED");
+        return switch (receipt.snapshot().state().outcome()) {
+            case ACTIVE -> result(status(receipt));
+            case SUCCEEDED -> adopt(attempt);
+            default -> {
+                close(attempt);
+                yield result(status(receipt));
+            }
+        };
+    }
+
+    String inspect(PlayerRef actor, World world) {
+        var attempt = find(actor, world);
+        if (attempt == null || attempt.ended || !contact.active(attempt.request.npc(), actor)) return "NO_CONTACT";
+        return attempt.busy || attempt.saved == null ? "ACTION_PENDING" : status(attempt.saved);
+    }
+
+    String cancel(PlayerRef actor, World world) {
+        var attempt = find(actor, world);
+        if (attempt == null) return "NO_CONTACT";
+        close(attempt);
+        return "CANCELLED";
+    }
+
+    private CompletableFuture<NpcControlRuntime.GameAdmission> prepare(Attempt attempt) {
+        try {
+            return control.prepareGame(attempt.request, attempt.actor, attempt.world, attempt.store, ADMISSION_BUDGET);
+        } catch (RuntimeException denied) {
+            return CompletableFuture.failedFuture(denied);
+        }
+    }
+
+    private CompletableFuture<String> adopt(Attempt attempt) {
+        var saved = attempt.saved;
+        return prepare(attempt).thenCompose(permit -> {
+            if (attempt.ended || !permit.state().currentAttempt() || !permit.state().session().equals(saved)
+                    || !contact.active(attempt.request.npc(), attempt.actor)) return result("FINISH_REQUIRES_CONTACT");
+            return attempt.backend.use(repo -> repo.commitAdoption(UUID.randomUUID(), attempt.actor.getUuid(),
+                            attempt.request.npc(), saved.snapshot().sessionId(), saved.version(), java.util.Optional.empty()))
+                    .thenApplyAsync(receipt -> {
+                        attempt.adopted = true;
+                        close(attempt);
+                        logger.atInfo().log("Genesis retaming ADOPTED same NPC; owner committed");
+                        return "ADOPTED";
+                    }, attempt.world);
+        });
+    }
+
+    private void close(Attempt attempt) {
+        if (!attempt.ownsFocus || !contact.cancel(attempt.actor, attempt.world)) ended(attempt);
+    }
+
+    private void ended(Attempt attempt) {
+        attempt.ended = true;
+        if (!attempt.busy) release(attempt);
+    }
+
+    private void settled(Attempt attempt) {
+        attempt.busy = false;
+        if (attempt.ended) release(attempt);
+    }
+
+    private void release(Attempt attempt) {
+        var actor = attempt.actor.getUuid();
+        if (attempts.get(actor) != attempt || attempt.releasing) return;
+        var saved = attempt.saved;
+        if (attempt.adopted || attempt.foodUnsettled || saved == null || (saved.snapshot().state().outcome() != TamingResolver.Outcome.ACTIVE
+                && !(attempt.attacked && saved.snapshot().state().outcome() == TamingResolver.Outcome.SUCCEEDED))) {
+            attempts.remove(actor, attempt);
+            return;
+        }
+        attempt.releasing = true;
+        var before = saved.snapshot();
+        var resolver = new TamingResolver(before.state().context());
+        var transition = attempt.attacked ? resolver.attacked(before.state()) : resolver.interrupt(before.state());
+        var after = before.after(transition, clock.instant());
+        var operation = UUID.randomUUID();
+        attempt.backend.use(repo -> attempt.attacked
+                        ? repo.saveContactHit(operation, actor, saved.version(), after, attempt.request.npc())
+                        : repo.save(operation, actor, saved.version(), after))
+                .whenComplete((stored, failure) -> {
+                    attempts.remove(actor, attempt);
+                    if (failure != null) logger.atWarning().log("Genesis retaming interruption was not stored; a new live admission is required");
+                });
+    }
+
+    private Attempt find(PlayerRef actor, World world) {
+        var attempt = attempts.get(actor.getUuid());
+        return attempt != null && attempt.actor == actor && attempt.world == world ? attempt : null;
+    }
+
+    private static Boolean intersecting(Attempt attempt) {
+        var a = bounds(attempt.store, attempt.target);
+        var b = bounds(attempt.store, attempt.actor.getReference());
+        return a == null || b == null ? null : a.isIntersecting(b);
+    }
+
+    private static Box bounds(Store<EntityStore> store, Ref<EntityStore> ref) {
+        var box = store.getComponent(ref, BoundingBox.getComponentType());
+        var transform = store.getComponent(ref, TransformComponent.getComponentType());
+        return box == null || transform == null ? null : new Box(box.getBoundingBox()).offset(transform.getPosition());
+    }
+
+    private static String status(StoredSession saved) {
+        var state = saved.snapshot().state();
+        if (state.outcome() != TamingResolver.Outcome.ACTIVE) return retryStatus(saved);
+        var cue = new TamingResolver(state.context()).cue(state);
+        var mode = state.context().policy().minigameEnabled() ? "" : " AUTO";
+        return "TURN " + state.turns() + " " + cue + " TRUST " + state.trust() + " FEAR " + state.fear() + mode;
+    }
+
+    private static String retryStatus(StoredSession saved) {
+        var snapshot = saved.snapshot();
+        return snapshot.retryAt().map(deadline -> snapshot.state().outcome() + " RETRY_AT " + deadline)
+                .orElse(snapshot.state().outcome().name());
+    }
+
+    private static CompletableFuture<String> result(String message) {
+        return CompletableFuture.completedFuture(message);
+    }
+}

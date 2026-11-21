@@ -1,0 +1,271 @@
+package dev.ifelse.zirion.genesis.control;
+
+import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
+import com.hypixel.hytale.component.*;
+import com.hypixel.hytale.component.query.Query;
+import com.hypixel.hytale.component.dependency.Dependency;
+import com.hypixel.hytale.component.dependency.Order;
+import com.hypixel.hytale.component.dependency.SystemDependency;
+import com.hypixel.hytale.component.system.RefSystem;
+import com.hypixel.hytale.component.system.HolderSystem;
+import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.plugin.JavaPlugin;
+import com.hypixel.hytale.server.core.universe.Universe;
+import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.systems.NPCSystems;
+import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
+import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Version;
+import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+
+/** SQLite desired state -> one live ECS representation. The worker never spawns, removes or swaps an NPC. */
+final class NpcControlProjection extends RefSystem<EntityStore> implements AutoCloseable {
+    private static final int PAGE = 32;
+    private final ComponentType<EntityStore, GenesisNpcControl> type;
+    private final Supplier<StorageRuntime> storage;
+    private final NpcControlRuntime authority;
+    private final HytaleLogger logger;
+    private final NpcRoleTransition roles;
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("genesis-control-outbox").factory());
+    private final AtomicBoolean polling = new AtomicBoolean();
+    private final Map<Ref<EntityStore>, Attachment> attachments = new ConcurrentHashMap<>();
+    private final Queue<Runnable> hydration = new ConcurrentLinkedQueue<>();
+    private volatile boolean closed;
+    private long cursor;
+
+    /** Accessed only by the target world thread after insertion. */
+    private static final class Attachment {
+        UUID store;
+        Version version;
+        boolean released;
+        final NPCEntity npc;
+        Attachment(NPCEntity npc) { this.npc = npc; }
+    }
+
+    NpcControlProjection(JavaPlugin plugin, Supplier<StorageRuntime> storage, NpcControlRuntime authority) {
+        // This component has no codec. Acknowledged claims are hydrated again on RefAdded.
+        type = plugin.getEntityStoreRegistry().registerComponent(GenesisNpcControl.class,
+                () -> { throw new IllegalStateException("A durable claim is required"); });
+        this.storage = storage;
+        this.authority = authority;
+        logger = plugin.getLogger();
+        roles = new NpcRoleTransition(authority, logger);
+        plugin.getEntityStoreRegistry().registerSystem(this);
+        plugin.getEntityStoreRegistry().registerSystem(new CaptureHolder());
+    }
+
+    private final class CaptureHolder extends HolderSystem<EntityStore> {
+        @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+        @Override public void onEntityAdd(Holder<EntityStore> holder, AddReason reason, Store<EntityStore> store) {
+            var uuid = holder.getComponent(UUIDComponent.getComponentType());
+            if (closed || uuid == null) return;
+            var world = store.getExternalData().getWorld();
+            roles.holderAdded(new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid()),
+                    holder, reason);
+        }
+        @Override public void onEntityRemoved(Holder<EntityStore> holder, RemoveReason reason, Store<EntityStore> store) {}
+    }
+
+    void start() { worker.scheduleWithFixedDelay(this::poll, 0, 500, TimeUnit.MILLISECONDS); }
+
+    @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+    @Override public Set<Dependency<EntityStore>> getDependencies() {
+        return Set.of(new SystemDependency<>(Order.AFTER, NPCSystems.AddedSystem.class));
+    }
+
+    @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
+        if (closed) return;
+        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+        var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
+        if (npc == null || uuid == null) return;
+        var world = store.getExternalData().getWorld();
+        var identity = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
+        var attachment = new Attachment(npc);
+        attachments.put(ref, attachment);
+        roles.added(identity, ref, reason, npc, store);
+        // A Holder may carry transient components after an in-memory detach/reattach.
+        if (store.getComponent(ref, type) != null) buffer.removeComponent(ref, type);
+        if (storage.get() == null) {
+            hydration.add(() -> hydrate(world, identity, ref, attachment));
+        } else {
+            hydrate(world, identity, ref, attachment);
+        }
+    }
+
+    private void hydrate(World world, NpcIdentity identity, Ref<EntityStore> ref, Attachment attachment) {
+        var backend = storage.get();
+        if (closed || backend == null || attachments.get(ref) != attachment) return;
+        backend.ready().thenCompose(ignored -> backend.use(repo -> repo.loadNpcControlState(identity)))
+                .thenCompose(state -> state.isEmpty() ? CompletableFuture.completedFuture(true)
+                        : dispatch(backend, world, identity, state, ref, attachment))
+                .whenComplete((applied, failure) -> {
+                    if (!closed && attachments.get(ref) == attachment && (failure != null || !applied)) {
+                        hydration.add(() -> hydrate(world, identity, ref, attachment));
+                    }
+                });
+    }
+
+    @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
+        if (attachments.remove(ref) != null) {
+            var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
+            if (uuid != null) {
+                var world = store.getExternalData().getWorld();
+                var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
+                authority.invalidateFocus(npc, ref, "NPC removed");
+                roles.removed(npc, ref, reason, store);
+            }
+        }
+    }
+
+    private void poll() {
+        if (closed || !polling.compareAndSet(false, true)) return;
+        var backend = storage.get();
+        if (backend == null || backend.state() != StorageRuntime.State.READY) {
+            polling.set(false);
+            return;
+        }
+        for (int i = 0; i < PAGE; i++) {
+            var task = hydration.poll();
+            if (task == null) break;
+            task.run();
+        }
+        backend.use(repo -> repo.pendingControl(cursor, PAGE).thenCompose(page -> {
+            if (page.isEmpty()) cursor = 0;
+            var chain = CompletableFuture.completedFuture(false);
+            for (var pending : page) {
+                chain = chain.thenCompose(ignored -> {
+                    cursor = pending.sequence();
+                    if (closed) return CompletableFuture.completedFuture(false);
+                    final TamingRepository.ControlDelivery delivery;
+                    try {
+                        delivery = TamingRepository.controlDelivery(pending);
+                    } catch (IllegalArgumentException unsupported) {
+                        return CompletableFuture.completedFuture(false);
+                    }
+                    return repo.loadNpcControlState(delivery.npc()).thenCompose(state -> state.isEmpty()
+                            ? CompletableFuture.completedFuture(false)
+                            : dispatch(backend, delivery.npc(), state, null, null)
+                                .thenCompose(applied -> applied && !closed ? repo.confirmRoleInstalled(state.orElseThrow())
+                                        .thenCompose(confirmed -> confirmed && !closed ? repo.acknowledgeControl(delivery)
+                                                : CompletableFuture.completedFuture(false))
+                                        : CompletableFuture.completedFuture(false))).exceptionally(failure -> false);
+                });
+            }
+            return chain;
+        })).whenComplete((ignored, failure) -> polling.set(false));
+    }
+
+    private CompletableFuture<Boolean> dispatch(StorageRuntime backend, NpcIdentity npc, Optional<NpcControlState> state,
+                                                  Ref<EntityStore> expectedRef, Attachment expectedAttachment) {
+        var universe = Universe.get();
+        var world = universe == null ? null : universe.getWorld(npc.worldId());
+        return dispatch(backend, world, npc, state, expectedRef, expectedAttachment);
+    }
+
+    private CompletableFuture<Boolean> dispatch(StorageRuntime backend, World world, NpcIdentity npc, Optional<NpcControlState> state,
+                                                  Ref<EntityStore> expectedRef, Attachment expectedAttachment) {
+        if (closed || world == null || !npc.provider().equals(NpcControlRuntime.PROVIDER))
+            return CompletableFuture.completedFuture(false);
+
+        var done = new CompletableFuture<Boolean>();
+        world.execute(() -> {
+            if (done.isDone() || closed || backend != storage.get() || backend.state() != StorageRuntime.State.READY) {
+                done.complete(false);
+                return;
+            }
+            try {
+                done.complete(apply(world, npc, state, expectedRef, expectedAttachment));
+            } catch (RuntimeException failure) {
+                logger.atWarning().atMostEvery(1, TimeUnit.MINUTES).log("Genesis control projection deferred: %s", failure.getClass().getSimpleName());
+                done.complete(false);
+            }
+        });
+        return done.completeOnTimeout(false, 3, TimeUnit.SECONDS);
+    }
+
+    private boolean apply(World world, NpcIdentity npc, Optional<NpcControlState> state,
+                          Ref<EntityStore> expectedRef, Attachment expectedAttachment) {
+        if (!npc.worldId().equals(world.getWorldConfig().getUuid())) return false;
+        var store = world.getEntityStore().getStore();
+        var ref = world.getEntityStore().getRefFromUUID(npc.entityId());
+        if (!store.isInThread()) return false;
+        if (ref == null) {
+            if (expectedRef == null && state.filter(value -> value.npc().equals(npc)).isPresent()) roles.recover(npc, store);
+            return false;
+        }
+        if (!ref.isValid() || ref.getStore() != store) return false;
+        var attachment = attachments.get(ref);
+        if (attachment == null || (expectedRef != null && (ref != expectedRef || attachment != expectedAttachment))) return false;
+        var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
+        if (uuid == null || !npc.entityId().equals(uuid.getUuid())
+                || store.getComponent(ref, NPCEntity.getComponentType()) != attachment.npc) return false;
+
+        if (state.isEmpty()) {
+            // A missing-row read that started before a commit must not undo a newer applied revision.
+            if (attachment.version == null) store.removeComponentIfExists(ref, type);
+            return false;
+        }
+        var desired = state.orElseThrow();
+        if (!desired.npc().equals(npc)) return false;
+        if (attachment.version != null && attachment.store.equals(desired.storeId())
+                && attachment.version.revision() > desired.version().revision()) return false;
+
+        if (desired.claim().isPresent()) authority.invalidateFocus(npc, ref, "control claimed");
+        var claim = desired.claim().filter(value -> value.controller().equals(WildAdoptionPolicy.GENESIS_CONTROLLER));
+        if (claim.isEmpty()) {
+            // A previously confirmed Genesis role may need replay after loading an older native save.
+            if (desired.roleInstalled() && !roles.reconcile(npc, desired.roleBinding().orElseThrow(),
+                    ref, attachment.npc, store)) return false;
+            store.removeComponentIfExists(ref, type);
+        } else {
+            var owner = claim.orElseThrow().owner();
+            var deployableType = DeployableComponent.getComponentType();
+            if (owner.isEmpty() || attachment.npc.isReserved() || deployableType == null || store.getComponent(ref, deployableType) != null
+                    || authority.projectionConflicts(npc)) {
+                store.removeComponentIfExists(ref, type);
+                return false;
+            }
+            if (desired.roleBinding().isPresent() && !roles.reconcile(npc, desired.roleBinding().orElseThrow(),
+                    ref, attachment.npc, store)) return false;
+            var projected = new GenesisNpcControl(npc, owner.orElseThrow(), desired.storeId(), desired.version());
+            if (!projected.equals(store.getComponent(ref, type))) store.putComponent(ref, type, projected);
+        }
+        attachment.store = desired.storeId();
+        attachment.version = desired.version();
+        attachment.released = desired.claim().isEmpty() && desired.roleInstalled();
+        return true;
+    }
+
+    boolean hasAppliedRelease(NpcIdentity npc, Ref<EntityStore> target, NpcControlState release, Store<EntityStore> store) {
+        if (target == null || !target.isValid() || target.getStore() != store
+                || !npc.equals(release.npc()) || !release.roleInstalled() || release.claim().isPresent()) return false;
+        var attachment = attachments.get(target);
+        return attachment != null && attachment.released && release.storeId().equals(attachment.store)
+                && attachment.version.activationEpoch() == release.version().activationEpoch()
+                && attachment.version.revision() <= release.version().revision()
+                && store.getComponent(target, type) == null;
+    }
+
+    boolean hasAppliedOwner(Ref<EntityStore> target, NpcControlState state, UUID owner, Store<EntityStore> store) {
+        return new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(store.getComponent(target, type));
+    }
+
+    @Override public void close() {
+        closed = true;
+        worker.shutdownNow();
+        roles.clear();
+        hydration.clear();
+        attachments.clear();
+    }
+}

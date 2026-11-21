@@ -16,16 +16,24 @@ import java.util.function.Supplier;
 public final class ContactAdmission {
     public record Conditions(NpcIdentity npc, Optional<StateVersion> subjectVersion, Gate available, Gate unreserved, Gate bindingSupported,
                              Optional<RegistryFingerprint> binding, Optional<RestorationPolicy.Ready> restoration,
-                             Gate initialAgeResolved, Gate durableCommitSupported, boolean diagnosticTarget) {
+                             Gate initialAgeResolved, Gate durableCommitSupported, boolean diagnosticTarget, boolean releasedGenesis) {
+        public Conditions(NpcIdentity npc, Optional<StateVersion> subjectVersion, Gate available, Gate unreserved,
+                          Gate bindingSupported, Optional<RegistryFingerprint> binding, Optional<RestorationPolicy.Ready> restoration,
+                          Gate initialAgeResolved, Gate durableCommitSupported, boolean diagnosticTarget) {
+            this(npc, subjectVersion, available, unreserved, bindingSupported, binding, restoration,
+                    initialAgeResolved, durableCommitSupported, diagnosticTarget, false);
+        }
         public Conditions {
             Objects.requireNonNull(npc); Objects.requireNonNull(subjectVersion); Objects.requireNonNull(available); Objects.requireNonNull(unreserved);
             Objects.requireNonNull(bindingSupported); Objects.requireNonNull(binding); Objects.requireNonNull(restoration);
             Objects.requireNonNull(initialAgeResolved); Objects.requireNonNull(durableCommitSupported);
         }
         public NpcFacts facts(NpcAuthority.Snapshot authority) {
-            return new NpcFacts(npc, subjectVersion, authority.provenance(), authority.ownership(),
+            var origin = authority.provenance();
+            if (releasedGenesis && origin != Origin.ADMIN_FIXTURE && origin != Origin.CONFLICT) origin = Origin.GENESIS;
+            return new NpcFacts(npc, subjectVersion, origin, authority.ownership(),
                     authority.controllerCoverage(), authority.controllers(), available, unreserved, bindingSupported, binding,
-                    restoration, initialAgeResolved, durableCommitSupported, diagnosticTarget);
+                    restoration, initialAgeResolved, durableCommitSupported, diagnosticTarget, releasedGenesis);
         }
     }
     /** A collector must read these on the world thread, binding the actual server actor and configuration. */
@@ -94,18 +102,42 @@ public final class ContactAdmission {
                     : new Denied(Set.of(Failure.POLICY_DENIED), ((WildAdoptionPolicy.Denied) checked).reasons(), Optional.empty());
         });
     }
+
+    CompletableFuture<BeforeContactChecks.Outcome> beforeFocus(Request request, Duration budget) {
+        return before.evaluate(request, budget);
+    }
+
+    Optional<Denied> inspectReleasedFocus(Request request, Frame frame, Gate beforeGate) {
+        var blocked = inspectFrame(request, frame);
+        if (blocked != null) return Optional.of(blocked);
+        var reasons = EnumSet.noneOf(WildAdoptionPolicy.Reason.class);
+        reasons.addAll(policy.inspectReleasedFocus(request, frame.conditions().facts(frame.authority()), authorized(frame, beforeGate)));
+        if (beforeGate == Gate.UNKNOWN) reasons.remove(WildAdoptionPolicy.Reason.BEFORE_CHECKS_NOT_PASSED);
+        return reasons.isEmpty() ? Optional.empty() : Optional.of(new Denied(Set.of(Failure.POLICY_DENIED), reasons, Optional.empty()));
+    }
+
+    static boolean sameReleasedFocus(Frame initial, Frame fresh) {
+        return initial.configurationVersion().equals(fresh.configurationVersion()) && same(initial, fresh);
+    }
+
     private Denied inspect(Request request, Frame frame, boolean beforeCompleted) {
-        if (frame == null) return denied(Failure.COLLECTOR_ERROR);
-        if (!authority.isCurrent(frame.authority())) return denied(Failure.UNTRUSTED_AUTHORITY);
-        if (!request.npc().equals(frame.authority().npc()) || !request.npc().equals(frame.conditions().npc())) return denied(Failure.SUBJECT_MISMATCH);
-        if (frame.configurationVersion().isEmpty()) return denied(Failure.CONFIGURATION_UNVERIFIED);
-        if (frame.tamingEnabled() != Gate.PASS) return denied(Failure.TAMING_DISABLED);
+        var blocked = inspectFrame(request, frame);
+        if (blocked != null) return blocked;
         var checked = policy.begin(request, frame.conditions().facts(frame.authority()), authorized(frame, beforeCompleted ? Gate.PASS : Gate.UNKNOWN));
         if (checked instanceof WildAdoptionPolicy.Denied denied) {
             var reasons = EnumSet.copyOf(denied.reasons());
             if (!beforeCompleted) reasons.remove(WildAdoptionPolicy.Reason.BEFORE_CHECKS_NOT_PASSED);
             if (!reasons.isEmpty()) return new Denied(Set.of(Failure.POLICY_DENIED), reasons, Optional.empty());
         }
+        return null;
+    }
+
+    private Denied inspectFrame(Request request, Frame frame) {
+        if (frame == null) return denied(Failure.COLLECTOR_ERROR);
+        if (!authority.isCurrent(frame.authority())) return denied(Failure.UNTRUSTED_AUTHORITY);
+        if (!request.npc().equals(frame.authority().npc()) || !request.npc().equals(frame.conditions().npc())) return denied(Failure.SUBJECT_MISMATCH);
+        if (frame.configurationVersion().isEmpty()) return denied(Failure.CONFIGURATION_UNVERIFIED);
+        if (frame.tamingEnabled() != Gate.PASS) return denied(Failure.TAMING_DISABLED);
         return null;
     }
     private static Authorization authorized(Frame frame, Gate before) {

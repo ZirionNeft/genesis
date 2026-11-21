@@ -18,8 +18,12 @@ public final class NpcAuthority implements AutoCloseable {
         public static Controller unknown() { return new Controller(ClaimState.UNKNOWN, Optional.empty()); }
     }
     /** Empty means this source does not cover the domain, never unowned/unclaimed. */
-    public record Observation(Optional<Origin> provenance, Optional<Ownership> ownership, Optional<Controller> control) {
-        public Observation { Objects.requireNonNull(provenance); Objects.requireNonNull(ownership); Objects.requireNonNull(control); }
+    public record Observation(Optional<Origin> provenance, Optional<Ownership> ownership, Optional<Controller> control,
+                              Optional<StateVersion> backendVersion) {
+        public Observation(Optional<Origin> provenance, Optional<Ownership> ownership, Optional<Controller> control) {
+            this(provenance,ownership,control,Optional.empty());
+        }
+        public Observation { Objects.requireNonNull(provenance); Objects.requireNonNull(ownership); Objects.requireNonNull(control); Objects.requireNonNull(backendVersion); }
     }
     public final class Publisher {
         private final ContentId id;
@@ -135,9 +139,10 @@ public final class NpcAuthority implements AutoCloseable {
         }
         Origin origin = origins.contains(Origin.CONFLICT) || origins.size() > 1 ? Origin.CONFLICT
                 : provenanceComplete && origins.size() == 1 ? origins.iterator().next() : Origin.UNKNOWN;
+        // An observed owner vetoes adoption even if other required sources cannot be read.
         Ownership owner = ownerConflict || owners.size() > 1 ? new Ownership(OwnerState.CONFLICT, Optional.empty())
-                : !ownershipComplete ? new Ownership(OwnerState.UNKNOWN, Optional.empty())
-                : owners.isEmpty() ? new Ownership(OwnerState.UNOWNED, Optional.empty()) : new Ownership(OwnerState.OWNED, Optional.of(owners.iterator().next()));
+                : !owners.isEmpty() ? new Ownership(OwnerState.OWNED, Optional.of(owners.iterator().next()))
+                : new Ownership(ownershipComplete ? OwnerState.UNOWNED : OwnerState.UNKNOWN, Optional.empty());
         return new Snapshot(this, npc, entry == null ? new StateVersion(epoch, 0) : version(entry), origin, owner,
                 controlComplete ? Gate.PASS : Gate.UNKNOWN, controllers, observations);
     }

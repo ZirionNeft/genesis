@@ -79,6 +79,8 @@ final class TamingRulesLoader {
         exact(source.field("sameActionFactorAppliesTo"), "positive trust only; calming fear reduction remains available");
         exact(source.field("positiveFearTempered"), "roundHalfUp(deltaFear * fearGainScale); only if deltaFear>0; negative fear changes unscaled");
         exact(source.field("foodCost"), "one suitable ordinary feed item on valid offer_food turn; invalid command consumes nothing");
+        var wolfFood = source.field("foodTagsByFounder").field("wolf");
+        wolfFood.require(wolfFood.strings().contains("protein"), "TAMING_RULES", "Wolf protein binding requires the protein tag");
         // The supported auto algorithm is versioned alongside the resolver; reject changed semantics even if rehashed.
         exact(source.field("noMinigameFallback"), "after observation and explicit consent, server simulates up to 6 normal turns; at each turn score every currently legal action as actualTrustGain - max(actualFearDelta,0) + 0.5*max(-actualFearDelta,0), where actual means after repeat/temperament/clamping; pick highest score with lexicographic action-ID tiebreak; when no legal move stop with NO_VALID_ACTION, no turn charged; normal failure and cooldown on six turns or fear 100; no candidate/genome reroll");
         try {

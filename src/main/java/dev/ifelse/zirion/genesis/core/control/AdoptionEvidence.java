@@ -59,7 +59,14 @@ public final class AdoptionEvidence {
                            Gate controllerCoverage, List<ControlClaim> controllers, Gate available, Gate unreserved,
                            Gate bindingSupported, Optional<RegistryFingerprint> binding,
                            Optional<RestorationPolicy.Ready> restoration, Gate initialAgeResolved,
-                           Gate durableCommitSupported, boolean diagnosticTarget) {
+                           Gate durableCommitSupported, boolean diagnosticTarget, boolean releasedGenesis) {
+        public NpcFacts(NpcIdentity npc, Optional<StateVersion> version, Origin origin, Ownership ownership,
+                        Gate controllerCoverage, List<ControlClaim> controllers, Gate available, Gate unreserved,
+                        Gate bindingSupported, Optional<RegistryFingerprint> binding, Optional<RestorationPolicy.Ready> restoration,
+                        Gate initialAgeResolved, Gate durableCommitSupported, boolean diagnosticTarget) {
+            this(npc, version, origin, ownership, controllerCoverage, controllers, available, unreserved, bindingSupported,
+                    binding, restoration, initialAgeResolved, durableCommitSupported, diagnosticTarget, false);
+        }
         public NpcFacts {
             Objects.requireNonNull(npc); Objects.requireNonNull(version); Objects.requireNonNull(origin);
             Objects.requireNonNull(ownership); Objects.requireNonNull(controllerCoverage);

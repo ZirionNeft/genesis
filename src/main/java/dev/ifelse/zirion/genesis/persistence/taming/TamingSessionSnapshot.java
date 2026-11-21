@@ -50,6 +50,10 @@ public record TamingSessionSnapshot(UUID sessionId, UUID candidateId, UUID actor
         if (transition instanceof TamingResolver.Turn turn && turn.before().equals(state)) {
             next = turn.after(); retained = next.trust(); cooldown = turn.retryCooldownSeconds();
             if (next.turns() != state.turns() + 1) throw new IllegalArgumentException("Invalid turn progression");
+        } else if (transition instanceof TamingResolver.Attacked hit && hit.before().equals(state)) {
+            if (!new TamingResolver(state.context()).attacked(state).equals(hit))
+                throw new IllegalArgumentException("Invalid confirmed hit");
+            next = hit.after(); retained = next.trust(); cooldown = hit.retryCooldownSeconds();
         } else if (transition instanceof TamingResolver.Interrupted interrupted && interrupted.before().equals(state)) {
             var expected = new TamingResolver(state.context()).interrupt(state);
             if (!expected.equals(interrupted)) throw new IllegalArgumentException("Invalid interruption");
@@ -61,5 +65,9 @@ public record TamingSessionSnapshot(UUID sessionId, UUID candidateId, UUID actor
     private static boolean terminalRetry(TamingResolver.State state) {
         return state.outcome() == TamingResolver.Outcome.INTERRUPTED || state.outcome() == TamingResolver.Outcome.FEAR_FAILURE
                 || state.outcome() == TamingResolver.Outcome.TURN_LIMIT_FAILURE;
+    }
+    public boolean canStartRetaming(Instant now) {
+        return state.outcome() == TamingResolver.Outcome.SUCCEEDED
+                || retryAt.filter(deadline -> !now.isBefore(deadline)).isPresent();
     }
 }

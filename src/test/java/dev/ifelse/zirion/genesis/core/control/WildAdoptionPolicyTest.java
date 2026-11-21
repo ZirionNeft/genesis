@@ -56,6 +56,23 @@ class WildAdoptionPolicyTest {
     }
 
     @Test
+    void explicitlyReleasedGenesisStillRequiresFreeControlAndPermission() {
+        var facts = new Scene().facts();
+        var released = new NpcFacts(facts.npc(), facts.version(), Origin.GENESIS, facts.ownership(),
+                facts.controllerCoverage(), facts.controllers(), facts.available(), facts.unreserved(),
+                facts.bindingSupported(), facts.binding(), facts.restoration(), facts.initialAgeResolved(),
+                facts.durableCommitSupported(), false, true);
+        assertInstanceOf(Ready.class, policy.begin(REQUEST, released, authorization(REQUEST)));
+        assertReasons(policy.begin(REQUEST, released,
+                new Authorization(REQUEST, Optional.of(VERSION), Gate.BLOCKED, Gate.PASS)), Reason.PERMISSION_NOT_GRANTED);
+        var owned = new NpcFacts(facts.npc(), facts.version(), Origin.GENESIS,
+                new Ownership(OwnerState.OWNED, Optional.of(REQUEST.actorId())), facts.controllerCoverage(),
+                facts.controllers(), facts.available(), facts.unreserved(), facts.bindingSupported(), facts.binding(),
+                facts.restoration(), facts.initialAgeResolved(), facts.durableCommitSupported(), false, true);
+        assertReasons(policy.begin(REQUEST, owned, authorization(REQUEST)), Reason.OWNER_PRESENT);
+    }
+
+    @Test
     void unknownConflictingAndExistingOwnersDenyIncludingTheSamePlayer() {
         var scene = new Scene();
         scene.owner = new Ownership(OwnerState.UNKNOWN, Optional.empty());
@@ -129,6 +146,31 @@ class WildAdoptionPolicyTest {
         }
         var scene = new Scene(); scene.npc = new NpcIdentity(PROVIDER, UUID.randomUUID(), NPC.entityId());
         assertReasons(begin(scene), Reason.SUBJECT_MISMATCH);
+    }
+
+    @Test
+    void releasedGenesisFocusRequiresCurrentRightsAndLeavesAdoptionGuardsInPlace() {
+        var scene = new Scene();
+        scene.origin = Origin.GENESIS;
+        scene.released = true;
+        scene.binding = scene.age = scene.commit = Gate.UNKNOWN;
+        scene.bindingReference = Optional.empty();
+        scene.restoration = Optional.empty();
+        assertTrue(policy.inspectReleasedFocus(REQUEST, scene.facts(), authorization(REQUEST)).isEmpty());
+        assertReasons(begin(scene), Reason.BINDING_UNVERIFIED, Reason.RESTORATION_UNVERIFIED,
+                Reason.INITIAL_AGE_UNRESOLVED, Reason.DURABLE_COMMIT_UNVERIFIED);
+
+        var unknown = new Authorization(REQUEST, Optional.empty(), Gate.UNKNOWN, Gate.PASS);
+        assertEquals(Set.of(Reason.AUTHORIZATION_REVISION_UNVERIFIED, Reason.PERMISSION_NOT_GRANTED),
+                policy.inspectReleasedFocus(REQUEST, scene.facts(), unknown));
+        scene.coverage = Gate.UNKNOWN;
+        assertEquals(Set.of(Reason.CONTROLLER_UNKNOWN), policy.inspectReleasedFocus(REQUEST, scene.facts(), authorization(REQUEST)));
+        scene.coverage = Gate.PASS;
+        scene.claims = List.of(claim(OTHER, "other:controller"));
+        assertEquals(Set.of(Reason.EXTERNAL_CONTROLLER), policy.inspectReleasedFocus(REQUEST, scene.facts(), authorization(REQUEST)));
+        scene.claims = List.of(unclaimed(NATIVE));
+        scene.released = false;
+        assertEquals(Set.of(Reason.ORIGIN_NOT_WILD), policy.inspectReleasedFocus(REQUEST, scene.facts(), authorization(REQUEST)));
     }
 
     @Test
@@ -241,10 +283,10 @@ class WildAdoptionPolicyTest {
         Optional<RegistryFingerprint> bindingReference = Optional.of(RestorationFixtures.BINDING);
         Optional<RestorationPolicy.Ready> restoration = Optional.of(RestorationFixtures.ready(REQUEST, VERSION));
         List<ControlClaim> claims = List.of(unclaimed(NATIVE));
-        boolean diagnostic;
+        boolean diagnostic, released;
         NpcFacts facts() {
             return new NpcFacts(npc, version, origin, owner, coverage, claims, available, unreserved,
-                    binding, bindingReference, restoration, age, commit, diagnostic);
+                    binding, bindingReference, restoration, age, commit, diagnostic, released);
         }
     }
     private static final class SceneWithUnknownOrigin extends Scene {

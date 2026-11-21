@@ -48,3 +48,15 @@ genesis.contactProbe.description = Isolated active NPC contact/reset probe
 genesis.contactProbe.action = Probe action
 genesis.contactProbe.profile = Explicit fixture profile
 genesis.contactProbe.result = Contact probe: {result}
+
+genesis.contactCheck.description = Check player/NPC admission without starting contact
+genesis.contactCheck.result = Preflight: player={actor}, permission={permission}, origin={origin}, admission={admission}. Contact was not started.
+genesis.retameContact.start = Start a short contact check with a released Genesis wolf
+genesis.retameContact.cancel = End the Genesis wolf contact check
+genesis.retameContact.result = Genesis retaming contact: {result}.
+
+server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Tamed Wolf
+genesis.retaming.description = Tame a released Genesis wolf
+genesis.retaming.action = start, status, cancel, auto, or an action name
+genesis.retaming.turn = Turn number from the last status message
+genesis.retaming.result = Genesis taming: {result}.

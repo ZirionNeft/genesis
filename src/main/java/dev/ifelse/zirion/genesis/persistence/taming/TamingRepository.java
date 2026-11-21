@@ -1,9 +1,11 @@
 package dev.ifelse.zirion.genesis.persistence.taming;
 
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
+import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.core.genetics.*;
 import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
+import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import java.time.Instant;
 import java.util.*;
@@ -32,6 +34,297 @@ public final class TamingRepository {
     }
     public boolean managedRuntime(){return runtimeEpoch!=null;}
     private static ContentId id(String value) { return ContentId.parse("genesis:" + value); }
+    private static final RulesetVersion WILD_ORIGIN = new RulesetVersion(id("wild_origin"), 1);
+    private static Key originKey(NpcIdentity npc) {
+        var bytes = SnapshotBinary.encode(0x4f524944, out -> out.npc(npc));
+        return new Key(WILD_ORIGIN.id(), UUID.nameUUIDFromBytes(bytes.copy()));
+    }
+    private static ImmutableBytes originBytes(WildOriginRecord value) {
+        return SnapshotBinary.encode(0x4f524947, out -> { out.npc(value.npc()); out.text(value.spawnRole());
+            out.text(value.spawnConfig()); out.instant(value.spawnInstant()); out.text(value.sourceSha256()); });
+    }
+    private static WildOriginRecord origin(Row row, NpcIdentity npc) {
+        format(row, WILD_ORIGIN, false);
+        var value = SnapshotBinary.decode(row.payload(), 0x4f524947, in -> new WildOriginRecord(in.npc(), in.text(), in.text(), in.instant(), in.text()));
+        if (!value.npc().equals(npc) || !row.key().equals(originKey(npc))) throw new IllegalArgumentException("Origin identity differs");
+        return value;
+    }
+    public CompletableFuture<Optional<WildOriginRecord>> loadWildOrigin(NpcIdentity npc) {
+        return ledger.read(originKey(npc)).thenApplyAsync(found -> found.map(row -> origin(row, npc)), codecExecutor);
+    }
+    /** Trusted server storage primitive. Only the private native observer publishes these as authority facts. */
+    public CompletableFuture<WildOriginRecord> recordWildOrigin(WildOriginRecord birth) {
+        var key = originKey(birth.npc()); var bytes = originBytes(birth);
+        return loadWildOrigin(birth.npc()).thenComposeAsync(found -> {
+            if (found.isPresent()) {
+                if (!found.get().equals(birth)) throw new IllegalStateException("Immutable birth evidence conflicts");
+                return CompletableFuture.completedFuture(found.get());
+            }
+            var operation = new OperationKey(key.id(), ledger.storeId(), id("record_wild_origin"), bytes);
+            return commit(new Commit(operation, List.of(new Change(key, Optional.empty(), 0, WILD_ORIGIN, bytes, Optional.empty())), List.of(), bytes))
+                    .thenCompose(receipt -> loadWildOrigin(birth.npc()).thenApply(Optional::orElseThrow));
+        }, codecExecutor);
+    }
+    private static final RulesetVersion NPC_CONTROL = new RulesetVersion(id("npc_control"), 1);
+    private static final RulesetVersion CONTROL_ROLE = new RulesetVersion(id("npc_control_role"), 1);
+    private static final RulesetVersion NPC_RELEASED = new RulesetVersion(id("npc_control_released"), 1);
+    private static final RulesetVersion CONTROL_EVENT = new RulesetVersion(id("npc_control_transition"), 1);
+    private static final ContentId ADOPTED = id("npc_adopted"), RELEASED = id("npc_released");
+
+    public record ControlReceipt(UUID operationId, NpcIdentity npc, Version version, Optional<UUID> owner) {}
+    public record StoredNpcControl(UUID storeId, Version version, NpcControlRecord claim) {}
+    public record NpcControlState(UUID storeId, Version version, NpcIdentity npc, Optional<NpcControlRecord> claim,
+                                  Optional<ControlRoleBinding> roleBinding, boolean roleInstalled) {}
+
+    /** Read-only ownership precondition for a knowledge commit on an already adopted creature. */
+    public static Map<Key, Version> ownerPrecondition(NpcControlState state, UUID actor) {
+        var claim = state.claim().orElseThrow();
+        if (!state.roleInstalled() || !claim.npc().equals(state.npc()) || !claim.owner().equals(Optional.of(actor))
+                || !claim.controller().equals(dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy.GENESIS_CONTROLLER))
+            throw new IllegalArgumentException("Installed Genesis ownership required");
+        return Map.of(controlKey(state.npc()), state.version());
+    }
+
+    private static Key controlKey(NpcIdentity npc) {
+        var identity = SnapshotBinary.encode(0x4e434944, out -> out.npc(npc));
+        return new Key(NPC_CONTROL.id(), UUID.nameUUIDFromBytes(identity.copy()));
+    }
+
+    public CompletableFuture<Optional<StoredNpcControl>> loadNpcControl(NpcIdentity npc) {
+        return loadNpcControlState(npc).thenApply(found -> found.flatMap(state ->
+                state.claim().map(claim -> new StoredNpcControl(state.storeId(), state.version(), claim))));
+    }
+
+    public CompletableFuture<Optional<NpcControlState>> loadNpcControlState(NpcIdentity npc) {
+        var key = controlKey(npc);
+        return ledger.read(key).thenComposeAsync(found -> {
+            if (found.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
+            return ledger.read(bindingKey(npc)).thenCompose(binding -> roleInstalled(npc, binding).thenApply(installed -> found.map(row -> {
+                var roles = binding.map(value -> decodeBinding(value, npc));
+                if (!row.key().equals(key)) throw new IllegalArgumentException("Control key differs");
+                if (row.format().equals(NPC_RELEASED)) {
+                    format(row, NPC_RELEASED, false);
+                    if (!SnapshotBinary.decode(row.payload(), 0x4e524c53, SnapshotBinary.Reader::npc).equals(npc))
+                        throw new IllegalArgumentException("Released NPC identity differs");
+                    return new NpcControlState(ledger.storeId(), row.version(), npc, Optional.empty(), roles, installed);
+                }
+                return new NpcControlState(ledger.storeId(), row.version(), npc, Optional.of(decodeControl(row, npc).claim()), roles, installed);
+            })));
+        }, codecExecutor);
+    }
+
+    private static Key bindingKey(NpcIdentity npc) { return new Key(CONTROL_ROLE.id(), controlKey(npc).id()); }
+    private static ControlRoleBinding decodeBinding(Row row, NpcIdentity npc) {
+        format(row, CONTROL_ROLE, false);
+        return SnapshotBinary.decode(row.payload(), 0x4e524f4c, in -> {
+            if (!row.key().equals(bindingKey(npc)) || !in.npc().equals(npc))
+                throw new IllegalArgumentException("NPC role binding identity differs");
+            return ControlRoleBinding.valueOf(in.text());
+        });
+    }
+
+    private static Key installationKey(NpcIdentity npc) { return new Key(id("npc_role_installed"), controlKey(npc).id()); }
+
+    private CompletableFuture<Boolean> roleInstalled(NpcIdentity npc, Optional<Row> binding) {
+        if (binding.isEmpty()) return CompletableFuture.completedFuture(false);
+        return ledger.read(installationKey(npc)).thenApply(found -> found.map(installed -> {
+            format(installed, CONTROL_ROLE, false);
+            if (!installed.payload().equals(binding.orElseThrow().payload()))
+                throw new IllegalStateException("Role installation does not match binding");
+            return true;
+        }).orElse(false));
+    }
+
+    /** Called only after the registered live NPC has the verified Genesis role. */
+    public CompletableFuture<Boolean> confirmRoleInstalled(NpcControlState state) {
+        if (state.roleInstalled() || state.roleBinding().isEmpty() || state.claim().isEmpty())
+            return CompletableFuture.completedFuture(true);
+        var npc = state.npc();
+        return ledger.read(bindingKey(npc)).thenCompose(raw -> {
+            var binding = raw.orElseThrow();
+            if (!state.storeId().equals(ledger.storeId()) || decodeBinding(binding, npc) != state.roleBinding().orElseThrow())
+                throw new IllegalStateException("Role installation scope differs");
+            var key = installationKey(npc);
+            return roleInstalled(npc, raw).thenCompose(installed -> {
+                if (installed) return CompletableFuture.completedFuture(true);
+                var operation = new OperationKey(key.id(), ledger.storeId(), key.kind(), binding.payload());
+                var change = new Change(key, Optional.empty(), 0, CONTROL_ROLE, binding.payload(), Optional.empty());
+                return commit(new Commit(operation, List.of(change), List.of(), binding.payload())).thenApply(receipt -> true);
+            });
+        });
+    }
+
+    private StoredNpcControl decodeControl(Row row, NpcIdentity npc) {
+        format(row, NPC_CONTROL, false);
+        var claim = SnapshotBinary.decode(row.payload(), 0x4e434c4d, in -> new NpcControlRecord(
+                in.npc(), in.flag() ? Optional.of(in.uuid()) : Optional.empty(), in.id()));
+        if (!row.key().equals(controlKey(npc)) || !claim.npc().equals(npc)) throw new IllegalArgumentException("Control identity differs");
+        return new StoredNpcControl(ledger.storeId(), row.version(), claim);
+    }
+
+    private static ImmutableBytes controlBytes(NpcControlRecord claim) {
+        return SnapshotBinary.encode(0x4e434c4d, out -> {
+            out.npc(claim.npc());
+            out.writeBoolean(claim.owner().isPresent());
+            if (claim.owner().isPresent()) out.uuid(claim.owner().orElseThrow());
+            out.id(claim.controller());
+        });
+    }
+
+    /** Internal create-only registry import. */
+    public CompletableFuture<StoredNpcControl> recordNpcControl(NpcControlRecord claim) {
+        var key = controlKey(claim.npc());
+        var bytes = controlBytes(claim);
+        return loadNpcControl(claim.npc()).thenComposeAsync(found -> {
+            if (found.isPresent()) {
+                if (!found.get().claim().equals(claim)) throw new IllegalStateException("NPC control claim conflicts");
+                return CompletableFuture.completedFuture(found.get());
+            }
+            var operation = new OperationKey(key.id(), ledger.storeId(), id("record_npc_control"), bytes);
+            var change = new Change(key, Optional.empty(), 0, NPC_CONTROL, bytes, Optional.empty());
+            return commit(new Commit(operation, List.of(change), List.of(), bytes))
+                    .thenCompose(receipt -> loadNpcControl(claim.npc()).thenApply(Optional::orElseThrow));
+        }, codecExecutor);
+    }
+
+    private static OperationKey adoptionOperation(UUID operation, UUID actor, NpcIdentity npc, UUID session, Version expected) {
+        return new OperationKey(operation, actor, ADOPTED, SnapshotBinary.encode(0x4e414450, out -> {
+            out.npc(npc); out.uuid(session); out.writeLong(expected.revision()); out.writeLong(expected.activationEpoch());
+        }));
+    }
+
+    public CompletableFuture<Optional<ControlReceipt>> adoptionReceipt(UUID operation, UUID actor, NpcIdentity npc, UUID session, Version expected) {
+        return ledger.lookup(adoptionOperation(operation, actor, npc, session, expected))
+                .thenApply(found -> found.map(receipt -> controlReceipt(receipt, npc, Optional.of(actor))));
+    }
+
+    /** Trusted commit after fresh live admission. The terminal session alone grants no permission. */
+    public CompletableFuture<ControlReceipt> commitAdoption(UUID operation, UUID actor, NpcIdentity npc, UUID session, Version expected) {
+        return commitAdoption(operation, actor, npc, session, expected, Optional.empty());
+    }
+
+    public CompletableFuture<ControlReceipt> commitAdoption(UUID operation, UUID actor, NpcIdentity npc, UUID session, Version expected,
+                                                            Optional<ControlRoleBinding> roleBinding) {
+        Objects.requireNonNull(roleBinding);
+        var key = adoptionOperation(operation, actor, npc, session, expected);
+        return ledger.lookup(key).thenComposeAsync(prior -> {
+            if (prior.isPresent()) return CompletableFuture.completedFuture(controlReceipt(prior.orElseThrow(), npc, Optional.of(actor)));
+            return ledger.read(sessionKey(session)).thenCompose(raw -> {
+                var row = raw.orElseThrow(() -> new IllegalArgumentException("Session missing"));
+                format(row, TamingSnapshots.SESSION, false);
+                if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return requiredCandidate(sessionCandidate(row.payload())).thenCompose(candidate -> {
+                    var snapshot = TamingSnapshots.session(row.payload(), candidate.snapshot());
+                    known(candidate.snapshot(), snapshot);
+                    if (!snapshot.sessionId().equals(session) || !snapshot.actorId().equals(actor)
+                            || !candidate.snapshot().candidate().npc().equals(npc)
+                            || snapshot.state().outcome() != TamingResolver.Outcome.SUCCEEDED)
+                        throw new IllegalStateException("No successful session for this actor and NPC");
+                    return ledger.read(slotKey(snapshot.candidateId())).thenCompose(slotRow -> {
+                        var slot = slotRow.orElseThrow();
+                        format(slot, TamingSnapshots.SLOT, false);
+                        if (!TamingSnapshots.slot(slot.payload(), snapshot.candidateId()).equals(session)) throw new IllegalStateException("Session superseded");
+                        var payload = controlBytes(new NpcControlRecord(npc, Optional.of(actor),
+                                dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy.GENESIS_CONTROLLER));
+                        var control = new Change(controlKey(npc), Optional.empty(), 0, NPC_CONTROL, payload, Optional.empty());
+                        var changes = new ArrayList<>(List.of(candidateFence(candidate), ResumeLeases.fence(row),
+                                ResumeLeases.fence(slot), control));
+                        roleBinding.ifPresent(binding -> {
+                            var bytes = SnapshotBinary.encode(0x4e524f4c, out -> { out.npc(npc); out.text(binding.name()); });
+                            changes.add(new Change(bindingKey(npc), Optional.empty(), 0, CONTROL_ROLE, bytes, Optional.empty()));
+                        });
+                        return ledger.read(controlKey(npc)).thenCompose(existing -> {
+                            if (existing.isEmpty()) return controlCommit(key, npc, Optional.of(actor), changes);
+                            var released = existing.orElseThrow();
+                            if (roleBinding.isPresent() || !released.format().equals(NPC_RELEASED))
+                                throw new IllegalStateException("NPC already claimed");
+                            return ledger.read(retamingKey(session)).thenCompose(ticket -> {
+                                var attempt = ticket.orElseThrow(() -> new IllegalStateException("Fresh retaming attempt required"));
+                                format(attempt, RETAMING, false);
+                                if (!attempt.payload().equals(retamingScope(npc, released.version())))
+                                    throw new IllegalStateException("Release revision differs");
+                                changes.set(3, new Change(controlKey(npc), Optional.of(released.version()), 0,
+                                        NPC_CONTROL, payload, Optional.empty()));
+                                return controlCommit(key, npc, Optional.of(actor), changes);
+                            });
+                        });
+                    });
+                });
+            });
+        }, codecExecutor).exceptionallyCompose(failure -> ledger.lookup(key).thenCompose(prior ->
+                prior.isPresent() ? CompletableFuture.completedFuture(controlReceipt(prior.orElseThrow(), npc, Optional.of(actor)))
+                        : CompletableFuture.failedFuture(cause(failure))));
+    }
+
+    /** Releases only Genesis's own claim for the exact owner and revision. It retains a tombstone. */
+    public CompletableFuture<ControlReceipt> releaseNpc(UUID operation, UUID actor, NpcIdentity npc, Version expected) {
+        var key = new OperationKey(operation, actor, RELEASED, SnapshotBinary.encode(0x4e524551, out -> {
+            out.npc(npc); out.writeLong(expected.revision()); out.writeLong(expected.activationEpoch());
+        }));
+        return ledger.lookup(key).thenComposeAsync(prior -> {
+            if (prior.isPresent()) return CompletableFuture.completedFuture(controlReceipt(prior.orElseThrow(), npc, Optional.empty()));
+            return ledger.read(controlKey(npc)).thenCompose(raw -> {
+                var row = raw.orElseThrow(() -> new IllegalStateException("NPC control missing"));
+                if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                var current = decodeControl(row, npc);
+                if (!current.claim().owner().equals(Optional.of(actor)) || !current.claim().controller()
+                        .equals(dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy.GENESIS_CONTROLLER))
+                    throw new IllegalStateException("Only the owner can release Genesis control");
+                var payload = SnapshotBinary.encode(0x4e524c53, out -> out.npc(npc));
+                var change = new Change(row.key(), Optional.of(expected), 0, NPC_RELEASED, payload, Optional.empty());
+                return ledger.read(bindingKey(npc)).thenCompose(binding -> roleInstalled(npc, binding).thenCompose(installed -> {
+                    if (binding.isPresent() && !installed) throw new IllegalStateException("Genesis role installation is pending");
+                    return controlCommit(key, npc, Optional.empty(), List.of(change));
+                }));
+            });
+        }, codecExecutor);
+    }
+
+    private CompletableFuture<ControlReceipt> controlCommit(OperationKey operation, NpcIdentity npc, Optional<UUID> owner,
+                                                              List<Change> changes) {
+        var effects = SnapshotBinary.encode(0x4e434556, out -> {
+            out.npc(npc); out.writeBoolean(owner.isPresent());
+            if (owner.isPresent()) out.uuid(owner.orElseThrow());
+        });
+        var event = new Event(operation.id(), operation.action(), CONTROL_EVENT, effects);
+        return commit(new Commit(operation, changes, List.of(event), effects)).thenApply(receipt -> controlReceipt(receipt, npc, owner));
+    }
+
+    private static ControlReceipt controlReceipt(Receipt receipt, NpcIdentity npc, Optional<UUID> owner) {
+        SnapshotBinary.decode(receipt.result(), 0x4e434556, in -> {
+            if (!in.npc().equals(npc) || !(in.flag() ? Optional.of(in.uuid()) : Optional.empty()).equals(owner))
+                throw new IllegalArgumentException("Control receipt scope differs");
+            return true;
+        });
+        var version = Objects.requireNonNull(receipt.versions().get(controlKey(npc)), "Control receipt version missing");
+        return new ControlReceipt(receipt.operationId(), npc, version, owner);
+    }
+
+    public record ControlDelivery(long sequence, UUID event, NpcIdentity npc) {}
+
+    public CompletableFuture<List<Pending>> pendingControl(long cursor, int limit) {
+        return ledger.pendingAfter(cursor, Set.of(ADOPTED, RELEASED), limit);
+    }
+
+    public static ControlDelivery controlDelivery(Pending pending) {
+        var event = pending.event();
+        if (!event.format().equals(CONTROL_EVENT) || !event.id().equals(pending.operationId())
+                || !(ADOPTED.equals(event.topic()) || RELEASED.equals(event.topic()))) {
+            throw new IllegalArgumentException("Unsupported control event");
+        }
+        return SnapshotBinary.decode(event.payload(), 0x4e434556, in -> {
+            var npc = in.npc();
+            boolean owned = in.flag();
+            if (owned) in.uuid();
+            if (owned != ADOPTED.equals(event.topic())) throw new IllegalArgumentException("Control event topic differs");
+            return new ControlDelivery(pending.sequence(), event.id(), npc);
+        });
+    }
+
+    public CompletableFuture<Boolean> acknowledgeControl(ControlDelivery delivery) {
+        return ledger.acknowledge(delivery.event());
+    }
+
     private static Key candidateKey(UUID value) { return new Key(CANDIDATES, value); }
     private static Key sessionKey(UUID value) { return new Key(SESSIONS, value); }
     private static Key slotKey(UUID value) { return new Key(SLOTS, value); }
@@ -99,6 +392,120 @@ public final class TamingRepository {
     private static void known(CandidateSnapshot candidate, TamingSessionSnapshot session) {
         if (!candidate.extensions().isEmpty() || !session.extensions().isEmpty()) throw new IllegalArgumentException("Dependent operation requires unsupported extensions");
     }
+    private static final RulesetVersion RETAMING = new RulesetVersion(id("retaming_attempt"), 1);
+    private static Key retamingKey(UUID session) { return new Key(RETAMING.id(), session); }
+
+    /** Recover only the current attempt tied to this exact release generation. */
+    public CompletableFuture<Boolean> isRetamingAttempt(UUID session, NpcIdentity npc, Version released) {
+        return ledger.read(retamingKey(session)).thenApply(row -> row.map(ticket -> {
+            format(ticket, RETAMING, false);
+            return ticket.payload().equals(retamingScope(npc, released));
+        }).orElse(false));
+    }
+
+    /** The live caller must hold the qualified contact. Restore write access only to its exact current attempt. */
+    public CompletableFuture<StoredSession> attachRetaming(StoredSession session, NpcIdentity npc, Version released, UUID actor) {
+        if (!session.snapshot().actorId().equals(actor))
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Retaming actor differs"));
+        return isRetamingAttempt(session.snapshot().sessionId(), npc, released).thenCompose(bound -> {
+            if (!bound) throw new IllegalStateException("Retaming release differs");
+            return currentSession(session.snapshot().candidateId()).thenCombine(loadNpcControlState(npc), (current, control) -> {
+                if (current.filter(session::equals).isEmpty() || control.filter(value -> value.claim().isEmpty()
+                        && value.roleInstalled() && value.version().equals(released)).isEmpty())
+                    throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                startedHere.add(session.snapshot().sessionId());
+                return session;
+            });
+        });
+    }
+    private static ImmutableBytes retamingScope(NpcIdentity npc, Version released) {
+        return SnapshotBinary.encode(0x5245544d, out -> {
+            out.npc(npc); out.writeLong(released.revision()); out.writeLong(released.activationEpoch());
+        });
+    }
+
+    /** Internal commit after live admission. Reuses the canonical candidate and retained resolver context. */
+    public CompletableFuture<StoredSession> beginRetaming(UUID operationId, UUID actor, NpcIdentity npc, UUID next,
+                                                          Version released, Instant now) {
+        return beginRetaming(operationId, actor, npc, next, released, now, null);
+    }
+
+    public record RetamingRules(long revision, ServerConfig.Taming policy, UUID previous, Version previousVersion) {}
+
+    public CompletableFuture<StoredSession> beginRetaming(UUID operationId, UUID actor, NpcIdentity npc, UUID next,
+                                                          Version released, Instant now, RetamingRules live) {
+        var request = SnapshotBinary.encode(0x52455451, out -> {
+            out.blob(retamingScope(npc, released));
+            out.uuid(next);
+            if (live != null) {
+                out.uuid(live.previous()); out.writeLong(live.previousVersion().revision());
+                out.writeLong(live.previousVersion().activationEpoch()); out.writeLong(live.revision());
+                TamingSnapshots.policy(out, live.policy());
+            }
+        });
+        var operation = new OperationKey(operationId, actor, id("begin_retaming"), request);
+        return findCandidate(npc).thenCompose(found -> requiredCandidate(found.orElseThrow().snapshot().candidate().candidateId()))
+                .thenCompose(candidate -> {
+                    var candidateId = candidate.snapshot().candidate().candidateId();
+                    return ledger.lookup(operation).thenCompose(prior -> {
+                        if (prior.isPresent()) return sessionReceipt(prior.orElseThrow(), candidateId, next, actor);
+                        return loadNpcControlState(npc).thenCompose(state -> {
+                            var current = state.orElseThrow();
+                            if (!current.roleInstalled() || current.claim().isPresent() || !released.equals(current.version()))
+                                throw new IllegalStateException("Installed and released Genesis creature required");
+                            return ledger.read(controlKey(npc)).thenCompose(control -> {
+                                var row = control.orElseThrow();
+                                format(row, NPC_RELEASED, false);
+                                if (!row.version().equals(released)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                                return ledger.read(slotKey(candidateId)).thenCompose(savedSlot -> {
+                                    var slot = savedSlot.orElseThrow();
+                                    format(slot, TamingSnapshots.SLOT, false);
+                                    var previous = TamingSnapshots.slot(slot.payload(), candidateId);
+                                    return loadSession(previous).thenCompose(saved -> {
+                                        var before = saved.orElseThrow().snapshot();
+                                        known(candidate.snapshot(), before);
+                                        if (!before.canStartRetaming(now))
+                                            throw new IllegalStateException("Previous attempt is active or cooling down");
+                                        if (live != null && (!previous.equals(live.previous())
+                                                || !saved.orElseThrow().version().equals(live.previousVersion())))
+                                            throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                                        return ledger.read(sessionKey(previous)).thenCompose(previousRow -> {
+                                            var latest = previousRow.orElseThrow();
+                                            if (!latest.version().equals(saved.orElseThrow().version()))
+                                                throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                                            var initial = nextRetamingSession(before, next, actor, now, live);
+                                            var payload = TamingSnapshots.session(initial, candidate.snapshot());
+                                            var changes = List.of(candidateFence(candidate), ResumeLeases.fence(row), ResumeLeases.fence(latest),
+                                                new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(),
+                                                        TamingSnapshots.slot(candidateId, next), Optional.empty()),
+                                                new Change(sessionKey(next), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()),
+                                                new Change(retamingKey(next), Optional.empty(), 0, RETAMING,
+                                                        retamingScope(npc, new Version(Math.incrementExact(released.revision()), released.activationEpoch())), Optional.empty()));
+                                            return commit(new Commit(operation, changes, List.of(), payload))
+                                                    .thenCompose(receipt -> sessionReceipt(receipt, candidateId, next, actor));
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                }).thenApply(saved -> { startedHere.add(saved.snapshot().sessionId()); return saved; });
+    }
+
+    /** Genesis owns this role's contact fear. The cooldown deadline is the first eligible sample at baseline. */
+    static TamingSessionSnapshot nextRetamingSession(TamingSessionSnapshot before, UUID next, UUID actor,
+                                                    Instant now, RetamingRules live) {
+        var state = before.state();
+        var context = state.context();
+        if (live != null && state.outcome() == TamingResolver.Outcome.SUCCEEDED) {
+            context = new TamingResolver.Context(live.revision(), context.algorithm(), context.rulesReference(),
+                    context.rulesSha256(), live.policy(), context.rules(), context.family(), context.contactSeed(), context.fearGainScale());
+        }
+        if (state.outcome() == TamingResolver.Outcome.INTERRUPTED && actor.equals(before.actorId()))
+            return before.retry(next, now, context.policy().initialFear());
+        return TamingSessionSnapshot.start(next, before.candidateId(), actor, new TamingResolver(context), now);
+    }
+
     public CompletableFuture<StoredSession> begin(UUID operationId, TamingSessionSnapshot initial) {
         var request = SnapshotBinary.encode(0x53544152, out -> { out.uuid(initial.candidateId()); out.uuid(initial.sessionId()); });
         var operation = new OperationKey(operationId, initial.actorId(), id("begin_taming_session"), request);
@@ -153,12 +560,177 @@ public final class TamingRepository {
     }
     /** Store a trusted server snapshot only. Food reservation/debit and live permissions must be coordinated separately. */
     public CompletableFuture<StoredSession> save(UUID operationId, UUID actor, Version expected, TamingSessionSnapshot next) {
-        if (!next.actorId().equals(actor)) return CompletableFuture.failedFuture(new IllegalArgumentException("Session actor differs"));
-        if (managedRuntime() && !startedHere.contains(next.sessionId())) return CompletableFuture.failedFuture(new IllegalStateException("Restored session requires fresh resume admission"));
-        var request = SnapshotBinary.encode(0x53415645, out -> {
-            out.writeLong(expected.revision()); out.writeLong(expected.activationEpoch()); out.blob(TamingSnapshots.sessionIntent(next));
+        return save(operationId, actor, expected, next, null, null);
+    }
+
+    private static final RulesetVersion FOOD_PENDING = new RulesetVersion(id("taming_food_pending"), 1);
+    private static final RulesetVersion FOOD_PREPARED = new RulesetVersion(id("taming_food_prepared"), 1);
+    private static final RulesetVersion FOOD_SETTLED = new RulesetVersion(id("taming_food_settled"), 1);
+
+    /** One outstanding native debit per actor. The journal survives an ambiguous native/SQLite crash boundary. */
+    public record FoodDebit(UUID operation, UUID actor, UUID session, Version sessionVersion, int turn,
+                            short slot, String item, int quantity, Version reservation) {}
+
+    public record PreparedFood(FoodDebit debit, Optional<UUID> previousReceipt, TamingSessionSnapshot next) {
+        public enum Recovery { CANCEL, COMMIT, REVIEW }
+
+        public Recovery recoveryFor(Optional<UUID> observedReceipt) {
+            if (observedReceipt.equals(Optional.of(debit.operation()))) return Recovery.COMMIT;
+            if (observedReceipt.equals(previousReceipt)) return Recovery.CANCEL;
+            return Recovery.REVIEW;
+        }
+    }
+
+    private static Key foodKey(UUID actor) { return new Key(id("taming_food_debit"), actor); }
+
+    private static ImmutableBytes foodIntent(UUID operation, UUID session, Version version, int turn, short slot, String item, int quantity) {
+        return SnapshotBinary.encode(0x464f4f44, out -> {
+            out.uuid(operation);
+            out.uuid(session);
+            out.writeLong(version.revision());
+            out.writeLong(version.activationEpoch());
+            out.writeInt(turn);
+            out.writeShort(slot);
+            out.text(item);
+            out.writeInt(quantity);
         });
-        var operation = new OperationKey(operationId, actor, id("save_taming_session"), request);
+    }
+
+    private static ImmutableBytes foodIntent(FoodDebit debit) {
+        return foodIntent(debit.operation(), debit.session(), debit.sessionVersion(), debit.turn(),
+                debit.slot(), debit.item(), debit.quantity());
+    }
+
+    public CompletableFuture<Optional<FoodDebit>> reserveFood(UUID operation, StoredSession current,
+                                                              short slot, String item, int quantity) {
+        if (slot < 0 || item.isBlank() || quantity <= 0 || current.snapshot().state().outcome() != TamingResolver.Outcome.ACTIVE)
+            throw new IllegalArgumentException("Invalid food reservation");
+        var snapshot = current.snapshot();
+        var key = foodKey(snapshot.actorId());
+        var intent = foodIntent(operation, snapshot.sessionId(), current.version(), snapshot.state().turns(), slot, item, quantity);
+        return ledger.read(key).thenComposeAsync(row -> {
+            if (row.isPresent() && !row.orElseThrow().format().equals(FOOD_SETTLED))
+                return CompletableFuture.completedFuture(Optional.empty());
+            var reserve = new OperationKey(UUID.randomUUID(), snapshot.actorId(), id("reserve_taming_food"), intent);
+            var change = new Change(key, row.map(Row::version), 0, FOOD_PENDING, intent, Optional.empty());
+            return commit(new Commit(reserve, List.of(change), List.of(), intent)).thenApply(receipt ->
+                    Optional.of(new FoodDebit(operation, snapshot.actorId(), snapshot.sessionId(), current.version(),
+                            snapshot.state().turns(), slot, item, quantity, receipt.versions().get(key))));
+        }, codecExecutor);
+    }
+
+    /** Store the exact deterministic transition before starting the native write. */
+    public CompletableFuture<Optional<PreparedFood>> prepareFood(UUID operation, StoredSession current, short slot,
+                                                                String item, int quantity, Optional<UUID> previousReceipt,
+                                                                TamingSessionSnapshot next) {
+        var before = current.snapshot();
+        progress(before, next);
+        if (slot < 0 || item.isBlank() || quantity <= 0 || previousReceipt.equals(Optional.of(operation))
+                || next.state().uses().getOrDefault(ActionId.OFFER_FOOD, 0) != before.state().uses().getOrDefault(ActionId.OFFER_FOOD, 0) + 1)
+            throw new IllegalArgumentException("Invalid prepared feeding");
+        var key = foodKey(before.actorId());
+        var intent = foodIntent(operation, before.sessionId(), current.version(), before.state().turns(), slot, item, quantity);
+        return requiredCandidate(before.candidateId()).thenComposeAsync(candidate -> ledger.read(key).thenCompose(row -> {
+            if (row.filter(existing -> !existing.format().equals(FOOD_SETTLED)).isPresent())
+                return CompletableFuture.completedFuture(Optional.empty());
+            var payload = SnapshotBinary.encode(0x46505250, out -> {
+                out.blob(intent);
+                out.writeBoolean(previousReceipt.isPresent());
+                if (previousReceipt.isPresent()) out.uuid(previousReceipt.orElseThrow());
+                out.blob(TamingSnapshots.session(next, candidate.snapshot()));
+            });
+            var reserve = new OperationKey(UUID.randomUUID(), before.actorId(), id("prepare_taming_food"), payload);
+            var change = new Change(key, row.map(Row::version), 0, FOOD_PREPARED, payload, Optional.empty());
+            return commit(new Commit(reserve, List.of(change), List.of(), intent)).thenApply(receipt ->
+                    Optional.of(new PreparedFood(new FoodDebit(operation, before.actorId(), before.sessionId(), current.version(),
+                            before.state().turns(), slot, item, quantity, receipt.versions().get(key)), previousReceipt, next)));
+        }), codecExecutor);
+    }
+
+    private record FoodPayload(FoodDebit debit, Optional<UUID> previous, ImmutableBytes next) {}
+
+    public CompletableFuture<Optional<PreparedFood>> pendingFood(UUID actor) {
+        return ledger.read(foodKey(actor)).thenComposeAsync(found -> {
+            if (found.isEmpty() || found.orElseThrow().format().equals(FOOD_SETTLED)
+                    || found.orElseThrow().format().equals(FOOD_PENDING))
+                return CompletableFuture.completedFuture(Optional.empty());
+            var row = found.orElseThrow();
+            format(row, FOOD_PREPARED, false);
+            var saved = SnapshotBinary.decode(row.payload(), 0x46505250, in -> {
+                var debit = SnapshotBinary.decode(in.blob(), 0x464f4f44, body -> new FoodDebit(body.uuid(), actor, body.uuid(),
+                        new Version(body.readLong(), body.readLong()), body.readInt(), body.readShort(), body.text(),
+                        body.readInt(), row.version()));
+                return new FoodPayload(debit, in.flag() ? Optional.of(in.uuid()) : Optional.empty(), in.blob());
+            });
+            return requiredCandidate(sessionCandidate(saved.next())).thenApply(candidate -> {
+                var next = TamingSnapshots.session(saved.next(), candidate.snapshot());
+                if (!actor.equals(next.actorId()) || !next.sessionId().equals(saved.debit().session()))
+                    throw new IllegalArgumentException("Pending food scope differs");
+                return Optional.of(new PreparedFood(saved.debit(), saved.previous(), next));
+            });
+        }, codecExecutor);
+    }
+
+    /** Only called after the adapter validates the saved native receipt. */
+    public CompletableFuture<StoredSession> recoverPaidFood(PreparedFood prepared) {
+        var debit = prepared.debit();
+        return pendingFood(debit.actor()).thenCompose(pending -> {
+            if (pending.filter(prepared::equals).isEmpty()) return paidFoodReceipt(debit, prepared.next())
+                    .thenApply(found -> found.orElseThrow(() -> new LedgerConflict(LedgerConflict.Reason.STALE_VERSION)));
+            return save(debit.operation(), debit.actor(), debit.sessionVersion(), prepared.next(), debit, null, true);
+        });
+    }
+
+    private static Change settleFood(FoodDebit debit) {
+        return new Change(foodKey(debit.actor()), Optional.of(debit.reservation()), 0, FOOD_SETTLED, foodIntent(debit), Optional.empty());
+    }
+
+    /** Called after no debit or after the exact removed unit has been returned. */
+    public CompletableFuture<Void> cancelFood(FoodDebit debit) {
+        var cancel = new OperationKey(UUID.randomUUID(), debit.actor(), id("cancel_taming_food"), foodIntent(debit));
+        return commit(new Commit(cancel, List.of(settleFood(debit)), List.of(), foodIntent(debit))).thenApply(ignored -> null);
+    }
+
+    public CompletableFuture<StoredSession> savePaidFood(FoodDebit debit, TamingSessionSnapshot next) {
+        return save(debit.operation(), debit.actor(), debit.sessionVersion(), next, debit, null);
+    }
+
+    public CompletableFuture<Optional<StoredSession>> paidFoodReceipt(FoodDebit debit, TamingSessionSnapshot next) {
+        return ledger.lookup(saveOperation(debit.operation(), debit.actor(), debit.sessionVersion(), next, debit))
+                .thenCompose(found -> found.isEmpty() ? CompletableFuture.completedFuture(Optional.empty())
+                        : sessionReceipt(found.orElseThrow(), next.candidateId(), next.sessionId(), next.actorId()).thenApply(Optional::of));
+    }
+
+    private static OperationKey saveOperation(UUID operationId, UUID actor, Version expected, TamingSessionSnapshot next, FoodDebit debit) {
+        var request = SnapshotBinary.encode(0x53415645, out -> {
+            out.writeLong(expected.revision());
+            out.writeLong(expected.activationEpoch());
+            out.blob(TamingSnapshots.sessionIntent(next));
+            if (debit != null) out.blob(foodIntent(debit));
+        });
+        return new OperationKey(operationId, actor, id(debit == null ? "save_taming_session" : "save_paid_taming_food"), request);
+    }
+
+    public CompletableFuture<StoredSession> saveContactHit(UUID operation, UUID actor, Version expected, TamingSessionSnapshot next, NpcIdentity npc) {
+        return save(operation, actor, expected, next, null, Objects.requireNonNull(npc));
+    }
+
+    private CompletableFuture<StoredSession> save(UUID operationId, UUID actor, Version expected, TamingSessionSnapshot next, FoodDebit debit, NpcIdentity hit) {
+        return save(operationId, actor, expected, next, debit, hit, false);
+    }
+
+    private CompletableFuture<StoredSession> save(UUID operationId, UUID actor, Version expected, TamingSessionSnapshot next,
+                                                   FoodDebit debit, NpcIdentity hit, boolean recoveringFood) {
+        if (!next.actorId().equals(actor)) return CompletableFuture.failedFuture(new IllegalArgumentException("Session actor differs"));
+        if (managedRuntime() && !recoveringFood && !startedHere.contains(next.sessionId()))
+            return CompletableFuture.failedFuture(new IllegalStateException("Restored session requires fresh resume admission"));
+        var operation = hit == null ? saveOperation(operationId, actor, expected, next, debit)
+                : new OperationKey(operationId, actor, id("taming_contact_hit"), SnapshotBinary.encode(0x54484954, out -> {
+                    out.npc(hit);
+                    out.writeLong(expected.revision());
+                    out.writeLong(expected.activationEpoch());
+                    out.blob(TamingSnapshots.sessionIntent(next));
+                }));
         return ledger.lookup(operation).thenComposeAsync(prior -> {
             if (prior.isPresent()) return sessionReceipt(prior.get(), next.candidateId(), next.sessionId(), actor);
             return requiredCandidate(next.candidateId()).thenComposeAsync(candidate -> {
@@ -166,22 +738,46 @@ public final class TamingRepository {
                 return ledger.read(sessionKey(next.sessionId())).thenComposeAsync(raw -> {
                     var row = raw.orElseThrow(() -> new IllegalArgumentException("Session missing")); format(row, TamingSnapshots.SESSION, false);
                     if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
-                    var before = TamingSnapshots.session(row.payload(), candidate.snapshot()); progress(before, next);
+                    var before = TamingSnapshots.session(row.payload(), candidate.snapshot());
+                    if (hit == null) progress(before, next);
+                    else {
+                        if (!hit.equals(candidate.snapshot().candidate().npc())
+                                || !before.after(new TamingResolver(before.state().context()).attacked(before.state()), next.updatedAt()).equals(next))
+                            throw new IllegalArgumentException("Confirmed hit does not match the session");
+                    }
+                    if (debit != null && (!debit.session().equals(next.sessionId()) || debit.turn() != before.state().turns()
+                            || next.state().uses().getOrDefault(ActionId.OFFER_FOOD, 0)
+                            != before.state().uses().getOrDefault(ActionId.OFFER_FOOD, 0) + 1))
+                        throw new IllegalArgumentException("Food reservation does not match accepted turn");
                     return ledger.read(ResumeLeases.key(next.sessionId())).thenComposeAsync(resume -> {
                     if(resume.isPresent())throw new IllegalStateException("Resume-fenced session requires coordinator save");
                     return ledger.read(slotKey(next.candidateId())).thenComposeAsync(found -> {
                         var slot = found.orElseThrow(() -> new IllegalArgumentException("Session slot missing")); format(slot, TamingSnapshots.SLOT, false);
                         if (!TamingSnapshots.slot(slot.payload(), next.candidateId()).equals(next.sessionId())) throw new IllegalArgumentException("Session superseded");
                         var payload = TamingSnapshots.session(next, candidate.snapshot());
-                        var changes = List.of(candidateFence(candidate), new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(), slot.payload(), Optional.empty()),
-                                new Change(row.key(), Optional.of(expected), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
-                        return commit(new Commit(operation, changes, List.of(), payload))
+                        var changes = new ArrayList<>(List.of(candidateFence(candidate),
+                                new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(), slot.payload(), Optional.empty()),
+                                new Change(row.key(), Optional.of(expected), 0, TamingSnapshots.SESSION, payload, Optional.empty())));
+                        if (debit != null) changes.add(settleFood(debit));
+                        var protectedChanges = hit == null ? CompletableFuture.completedFuture(changes)
+                                : ledger.read(controlKey(hit)).thenCompose(control -> {
+                                    var release = control.orElseThrow();
+                                    format(release, NPC_RELEASED, false);
+                                    return isRetamingAttempt(next.sessionId(), hit, release.version()).thenApply(bound -> {
+                                        if (!bound) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                                        changes.add(ResumeLeases.fence(release));
+                                        return changes;
+                                    });
+                                });
+                        return protectedChanges.thenCompose(fenced -> commit(new Commit(operation, fenced, List.of(), payload)))
                                 .thenComposeAsync(receipt -> sessionReceipt(receipt, next.candidateId(), next.sessionId(), actor), codecExecutor);
                     }, codecExecutor);
                     }, codecExecutor);
                 }, codecExecutor);
             }, codecExecutor);
-        }, codecExecutor);
+        }, codecExecutor).exceptionallyCompose(failure -> ledger.lookup(operation).thenCompose(prior ->
+                prior.isPresent() ? sessionReceipt(prior.orElseThrow(), next.candidateId(), next.sessionId(), actor)
+                        : CompletableFuture.failedFuture(cause(failure))));
     }
     private static Change candidateFence(CandidateRow candidate) {
         var row = candidate.row(); return new Change(row.key(), Optional.of(row.version()), 0, row.format(), row.payload(), row.npc());
@@ -323,9 +919,17 @@ public final class TamingRepository {
                                 new Change(sessionKey(next.sessionId()), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()),
                                 new Change(ResumeLeases.key(next.sessionId()), Optional.empty(), 0, ResumeLeases.FORMAT, ResumeLeases.bytes(active), Optional.empty()));
                         var key = new OperationKey(UUID.randomUUID(), next.actorId(), id("activate_taming_retry"), TamingSnapshots.sessionIntent(next));
-                        return ledger.commit(new Commit(key, changes, List.of(), payload)).thenApply(receipt ->
-                                new ResumeClaim(this, active, receipt.versions().get(ResumeLeases.key(next.sessionId())),
-                                        new StoredSession(receipt.versions().get(sessionKey(next.sessionId())), next)));
+                        return ledger.read(retamingKey(before.sessionId())).thenCompose(ticket -> {
+                            var fenced = new ArrayList<>(changes);
+                            ticket.ifPresent(existing -> {
+                                format(existing, RETAMING, false);
+                                fenced.add(new Change(retamingKey(next.sessionId()), Optional.empty(), 0,
+                                        RETAMING, existing.payload(), Optional.empty()));
+                            });
+                            return ledger.commit(new Commit(key, fenced, List.of(), payload)).thenApply(receipt ->
+                                    new ResumeClaim(this, active, receipt.versions().get(ResumeLeases.key(next.sessionId())),
+                                            new StoredSession(receipt.versions().get(sessionKey(next.sessionId())), next)));
+                        });
                     }, codecExecutor);
                 }, codecExecutor);
             }, codecExecutor), codecExecutor), codecExecutor);

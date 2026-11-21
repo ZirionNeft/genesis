@@ -16,7 +16,7 @@ import javax.annotation.Nonnull;
 public final class GenesisPlugin extends JavaPlugin {
     private ConfigurationRuntime runtimeConfiguration;
     private NpcControlRuntime controlRuntime;
-    private dev.ifelse.zirion.genesis.persistence.StorageRuntime storage;
+    private volatile dev.ifelse.zirion.genesis.persistence.StorageRuntime storage;
     public dev.ifelse.zirion.genesis.persistence.StorageRuntime storage() { return storage; }
 
     public GenesisPlugin(@Nonnull JavaPluginInit init) {
@@ -26,6 +26,7 @@ public final class GenesisPlugin extends JavaPlugin {
     @Override
     protected void setup() {
         controlRuntime = NpcControlRuntime.install(() -> runtimeConfiguration == null ? null : runtimeConfiguration.snapshot());
+        controlRuntime.installNativeTracking(this, () -> storage);
         RoleProbeSetup.install(this, controlRuntime.diagnosticObserver());
         if (Boolean.getBoolean("genesis.anatomyProbe")) {
             getCommandRegistry().registerCommand(new AnatomyProbeCommand());
@@ -55,12 +56,14 @@ public final class GenesisPlugin extends JavaPlugin {
                 else getLogger().atSevere().log("Genesis storage FAILED; gameplay unavailable; no fallback (%s)", failure.getClass().getSimpleName());
             });
         }
+        controlRuntime.startProjection();
         getLogger().atInfo().log("Genesis %s started; v0.7 definitions %s", getManifest().getVersion(),
                 runtimeConfiguration == null ? "unavailable" : "loaded");
     }
 
     @Override
     protected void shutdown() {
+        if (controlRuntime != null) controlRuntime.close();
         if (storage != null) {
             var closed = storage.closeAsync();
             if (Thread.currentThread().getName().startsWith("WorldThread")) {
@@ -70,7 +73,6 @@ public final class GenesisPlugin extends JavaPlugin {
                 catch (Exception failure) { getLogger().atSevere().log("Genesis storage close FAILED (%s)", failure.getClass().getSimpleName()); }
             }
         }
-        if (controlRuntime != null) controlRuntime.close();
         controlRuntime = null;
         runtimeConfiguration = null;
         getLogger().atInfo().log("Genesis stopped");

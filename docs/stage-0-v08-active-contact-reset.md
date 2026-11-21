@@ -1,10 +1,9 @@
 # 0A: активный контакт и обычный reset Wolf/Fox
 
-**Серверный технический сценарий DONE; перепроверен 16.11.2026, Hytale 0.7.7.**
-Fox, Wolf_Black и Wolf_White прошли source → контакт → source без Frozen,
-на том же NPC/UUID. **0A IN_PROGRESS, D13 OPEN, Native Ready не выдан.**
-Это ограниченная проверка нормальных переходов на новых изолированных fixtures;
-игровое приручение и клиентский фокус на реальном игроке не принимаются этим результатом.
+**Hytale 0.7.7, 18.11.2026.** Для Fox, Wolf_Black и Wolf_White подтверждены
+проверки owner/controller и сохранность данных на границах штатной смены роли
+на том же NPC/UUID. После возврата обычной роли волки штатно обновляют рабочий
+leash по лидеру стаи. **0A IN_PROGRESS, D13 OPEN, Native Ready не выдан.**
 
 ## Реализованный путь
 
@@ -23,12 +22,19 @@ WorldThread, точный UUID и имя мира `genesis_contact_lab`.
 - `spawn <profile>` — одна попытка создания активного животного для профиля;
   существующая секция загружается с NO_GENERATE/SET_TICKING. Используется проверенная
   открытая колонна технического мира; перед контактом животному дают приземлиться.
+- `coverage_clear|coverage_owner|coverage_controller|coverage_unknown <profile>`
+  выбирает состояние изолированного источника. Новая fixture начинается с UNKNOWN.
+  Этот источник версионируется через ExternalNpcControl и существует только в стенде.
 - `enter <profile>` — штатный `RoleChangeSystem.requestRoleChange` с
   `changeAppearance=false` в техническую `Genesis_ContactProbe_<sourceRole>`.
   Проверяются живое состояние, отсутствие Frozen/reservation/pending role change,
   наличие InteractionManager и отсутствие активных chains. В опасной среде,
   где NPC не может дышать, начало контакта отклоняется. Это guards стенда,
-  не замена доверенным источникам игровых owner/provenance/controller.
+  дополнительно требуются ADMIN_FIXTURE, текущий собственный controller, явные
+  UNOWNED/UNCLAIMED от источника стенда и отсутствие native Deployable.
+  Та же проверка применяется к focus и reset. При подтверждении новой роли ещё раз
+  сверяются версия тестового источника, исходный controller и данные NPC.
+  При расхождении новый controller не публикуется и последовательность блокируется.
 - `focus <profile>` — отдельное явное действие: закрепляет `GenesisContactActor`
   на служебной цели и включает HeadMotion Watch при неподвижном теле. Цель —
   **NPC-якорь, не Player**. Во время контакта меняются тестовые текущие данные,
@@ -104,7 +110,7 @@ nativeDeferredEffects=0. После reset target контакта отсутст
 подтвердил этот режим. Финальный runtime JAR совпал с итоговым build/libs побайтово.
 Логи/миры/UUID и машинный отчёт находятся локально в `run/genesis-contact-reset-lab/`.
 
-Текущий `verifyDevelopment` PASS: **626 JUnit / 39 Python валидатора / 25 reference**,
+На проверке 16.11 `verifyDevelopment` PASS: **626 JUnit / 39 Python валидатора / 25 reference**,
 без ошибок/пропусков. Девять профильных JUnit проверяют точность сравнений, независимость
 checkpoint, защиту HP/items/modifiers/leash/opaque/root/dead state, escape путей,
 clone witness и строгий scope. Runtime-аудит отвергает отсутствие профиля, границы
@@ -127,8 +133,11 @@ clone witness и строгий scope. Runtime-аудит отвергает о�
    --disable-sentry --disable-file-watcher`; консольный вывод сохранить в console.log.
 4. Для каждого fox/wolf_black/wolf_white в консоли выполнить
    `genesiscontactprobe <action> <profile> --world genesis_contact_lab`:
-   spawn → дождаться создания/приземления → status → enter → дождаться
-   REF_REGISTERED → status → focus → около 3 с → status → reset **до 5 с после
+   spawn → дождаться создания/приземления → status. Проверить `control_denied`
+   на enter при UNKNOWN, затем при coverage_owner и coverage_controller.
+   Выставить coverage_clear → enter → дождаться REF_REGISTERED → status.
+   Выставить coverage_unknown и проверить отказ на focus и reset.
+   Вернуть coverage_clear → focus → около 3 с → status → reset **до 5 с после
    focus** → дождаться REF_REGISTERED → status → не менее 6 с → status.
 5. Из корня репозитория проверить лог:
 
@@ -136,9 +145,38 @@ clone witness и строгий scope. Runtime-аудит отвергает о�
 python3 -B tools/audit_contact_reset_probe.py run/genesis-contact-reset-lab/console.log
 ```
 
-Exit 0 означает только technicalScenarioPass; nativeReady и realPlayerFocusVerified
-остаются false. После проверки остановить сервер штатной `stop` и сохранить
-артефакты локально. Fault injection в этом сценарии отсутствует.
+Exit 0 означает только technicalScenarioPass. NativeReady и realPlayerFocusVerified
+остаются false. После проверки остановить сервер штатной `stop`.
+В проверке 18.11 игровые owner и coverage оставались UNKNOWN, а gameplay
+admission отклонялся. На всех трёх профилях команда блокировала переходы при
+неподтверждённом контроле и сохранила того же NPC, HP, инвентарь, модификатор
+и witness при обеих сменах роли. Прежний controller менялся на контактный и
+возвращался после подтверждённой регистрации.
+
+## Почему меняется leash волков
+
+На Hytale 0.7.7 сопоставлены снимки REF_REGISTERED и записи JDI для тех же
+объектов Fox, Wolf_Black и Wolf_White. У обоих волков исходный leash совпадал
+на границе reset и при первом наблюдении после него. Примерно через две секунды
+тот же объект получил новую позицию и направление по цепочке
+`ActionTimeout.execute` → `ActionSetLeashPosition.execute` →
+`setLeashPosition` → `NPCEntity.setLeashHeading`. При записи у обоих волков
+`toTarget=true`, `toCurrent=false`. В поставляемом `Template_Predator` это
+действие берёт Transform видимого `FlockLeader` и пишет его координаты и поворот
+в рабочий leash. Wolf_Black использует этот шаблон, Wolf_White наследует роль Wolf_Black.
+
+Это штатная работа восстановленной роли. Потери leash на границе передачи управления
+не обнаружено. Исправление reset не требуется. Рабочие `LeashPos/LeashHdg/LeashPtch`
+могут сериализоваться, но их значение обновляет обычный AI. Постоянную точку
+Genesis для ReturnHome нужно хранить отдельно. Она пока не реализована, и эта
+проверка не квалифицирует сохранность постоянных ограничений сторонних модов.
+
+Для воспроизведения сопоставить идентичность экземпляра и leash на REF_REGISTERED
+со стеком и значениями `toTarget/toCurrent` при вызове `NPCEntity.setLeashHeading`.
+Автоматический BSON-аудит остаётся строгим: без сведений о вызывающем коде он
+помечает позднее расхождение как INCONCLUSIVE. Снимки HOLDER_ADD/REF_REGISTERED
+по-прежнему требуют точного совпадения leash. Локальные логи и трасса находятся
+в игнорируемом `run/`.
 
 ## Осталось до игрового допуска
 
@@ -150,7 +188,7 @@ Exit 0 означает только technicalScenarioPass; nativeReady и realP
 реализованы: [контракт](stage-0-v08-control-authority.md). Status дополнительно
 проверяет ADMIN_FIXTURE, смену своего controller и ревизии; внешнее покрытие остаётся
 UNKNOWN, admission отклоняется. Реальный Player/клиент и явный игровой контакт,
-backend vanilla wild/внешних прав и полные native subject/permission revisions,
+подключение источника внешнего покрытия в игре и durable Genesis ledger,
 динамические buffs/чужие подписки/
 постоянные native timers, контакт в бою и на границе damage/death, запоздавшие
 атаки/другие каналы эффектов, ошибки Holder/Ref add, unload/reload/crash ещё требуют

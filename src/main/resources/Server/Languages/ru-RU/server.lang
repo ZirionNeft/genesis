@@ -48,3 +48,15 @@ genesis.contactProbe.description = Изолированная проверка �
 genesis.contactProbe.action = Действие стенда
 genesis.contactProbe.profile = Явный профиль тестового NPC
 genesis.contactProbe.result = Проверка контакта: {result}
+
+genesis.contactCheck.description = Проверить допуск игрока к NPC без начала контакта
+genesis.contactCheck.result = Проверка: игрок={actor}, право={permission}, происхождение={origin}, допуск={admission}. Контакт не начат.
+genesis.retameContact.start = Начать краткий проверочный контакт с выпущенным волком Genesis
+genesis.retameContact.cancel = Прекратить проверочный контакт с волком Genesis
+genesis.retameContact.result = Повторный контакт Genesis: {result}.
+
+server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Приручённый волк
+genesis.retaming.description = Повторное приручение выпущенного волка Genesis
+genesis.retaming.action = start, status, cancel, auto или название действия
+genesis.retaming.turn = Номер хода из сообщения о текущем состоянии
+genesis.retaming.result = Приручение Genesis: {result}.
