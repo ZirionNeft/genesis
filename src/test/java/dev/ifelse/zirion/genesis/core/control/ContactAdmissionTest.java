@@ -23,7 +23,7 @@ class ContactAdmissionTest {
         final NpcAuthorityTest.Scene known = new NpcAuthorityTest.Scene();
         final BeforeContactChecks checks;
         final ContactAdmission service;
-        StateVersion authorizationVersion = AUTH, configVersion = CONFIG;
+        StateVersion authorizationVersion = AUTH, configVersion = CONFIG, subjectVersion = SUBJECT;
         Gate permission = Gate.PASS, enabled = Gate.PASS, available = Gate.PASS;
         int reads;
         Scene(Executor callbacks) {
@@ -31,8 +31,8 @@ class ContactAdmissionTest {
         }
         ContactAdmission.Frame frame() {
             reads++;
-            return new ContactAdmission.Frame(known.authority.read(NPC), new ContactAdmission.Conditions(NPC, Optional.of(SUBJECT), available,
-                    Gate.PASS, Gate.PASS, Optional.of(RestorationFixtures.BINDING), Optional.of(RestorationFixtures.ready(REQUEST, SUBJECT)), Gate.PASS, Gate.PASS, false),
+            return new ContactAdmission.Frame(known.authority.read(NPC), new ContactAdmission.Conditions(NPC, Optional.of(subjectVersion), available,
+                    Gate.PASS, Gate.PASS, Optional.of(RestorationFixtures.BINDING), Optional.of(RestorationFixtures.ready(REQUEST, subjectVersion)), Gate.PASS, Gate.PASS, false),
                     new Authorization(REQUEST, Optional.ofNullable(authorizationVersion), permission, Gate.PASS), Optional.ofNullable(configVersion), enabled);
         }
         CompletableFuture<ContactAdmission.Result> prepare() { return service.prepare(REQUEST, this::frame, Runnable::run, BUDGET); }
@@ -103,6 +103,22 @@ class ContactAdmissionTest {
             assertTrue(denied(result).failures().contains(config ? ContactAdmission.Failure.CONFIGURATION_CHANGED : ContactAdmission.Failure.STATE_CHANGED));
         }
     }
+    @Test void aNewLiveSubjectVersionInvalidatesBeforeAndAnAlreadyPassedAdmission() throws Exception {
+        var scene = new Scene(Runnable::run);
+        var pending = new CompletableFuture<Boolean>();
+        scene.checks.register(SOURCE, request -> pending);
+        scene.checks.freeze();
+        var inFlight = scene.prepare();
+        scene.subjectVersion = new StateVersion(SUBJECT.epoch(), SUBJECT.revision() + 1);
+        pending.complete(true);
+        assertTrue(denied(inFlight).failures().contains(ContactAdmission.Failure.STATE_CHANGED));
+
+        var passed = assertInstanceOf(ContactAdmission.Passed.class, scene.prepare().get(5, TimeUnit.SECONDS));
+        scene.subjectVersion = new StateVersion(SUBJECT.epoch(), SUBJECT.revision() + 2);
+        assertTrue(denied(scene.service.revalidate(passed, scene::frame, Runnable::run, BUDGET))
+                .failures().contains(ContactAdmission.Failure.STATE_CHANGED));
+    }
+
     @Test void freshActorSubjectAndAvailabilityCannotBeSmuggledAcrossTheBeforeBoundary() throws Exception {
         var scene = new Scene(Runnable::run); var pending = new CompletableFuture<Boolean>(); scene.checks.register(SOURCE, request -> pending); scene.checks.freeze();
         var result = scene.prepare(); scene.available = Gate.BLOCKED; pending.complete(true);

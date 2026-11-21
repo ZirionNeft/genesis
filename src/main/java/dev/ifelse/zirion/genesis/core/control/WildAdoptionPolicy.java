@@ -49,11 +49,32 @@ public final class WildAdoptionPolicy {
 
     /** NPC-only diagnostics. An empty set does not check player intent/permission or authorize adoption. */
     public Set<Reason> inspect(NpcFacts facts) {
+        var reasons = EnumSet.noneOf(Reason.class);
+        reasons.addAll(inspectContact(facts));
+        require(facts.bindingSupported(), Reason.BINDING_UNVERIFIED, reasons);
+        if (facts.binding().isEmpty()) reasons.add(Reason.BINDING_UNVERIFIED);
+        if (facts.restoration().isEmpty()) reasons.add(Reason.RESTORATION_UNVERIFIED);
+        else {
+            var restoration = facts.restoration().orElseThrow();
+            if ((restoration.inPlace().isPresent() && (facts.origin() != Origin.GENESIS || !facts.releasedGenesis()))
+                    || !restoration.request().npc().equals(facts.npc())
+                    || !facts.version().equals(java.util.Optional.of(restoration.subjectVersion()))
+                    || !facts.binding().equals(java.util.Optional.of(restoration.binding()))) {
+                reasons.add(Reason.RESTORATION_SCOPE_MISMATCH);
+            }
+        }
+        require(facts.initialAgeResolved(), Reason.INITIAL_AGE_UNRESOLVED, reasons);
+        require(facts.durableCommitSupported(), Reason.DURABLE_COMMIT_UNVERIFIED, reasons);
+        return immutable(reasons);
+    }
+
+    private static Set<Reason> inspectContact(NpcFacts facts) {
         Objects.requireNonNull(facts);
         var reasons = EnumSet.noneOf(Reason.class);
         if (facts.version().isEmpty()) reasons.add(Reason.NPC_REVISION_UNVERIFIED);
         switch (facts.origin()) {
             case VANILLA_WILD -> { }
+            case GENESIS -> { if (!facts.releasedGenesis()) reasons.add(Reason.ORIGIN_NOT_WILD); }
             case UNKNOWN -> reasons.add(Reason.ORIGIN_UNKNOWN);
             case CONFLICT -> reasons.add(Reason.EVIDENCE_CONFLICT);
             default -> reasons.add(Reason.ORIGIN_NOT_WILD);
@@ -79,36 +100,35 @@ public final class WildAdoptionPolicy {
         if (facts.diagnosticTarget()) reasons.add(Reason.DIAGNOSTIC_TARGET);
         require(facts.available(), Reason.NPC_UNAVAILABLE, reasons);
         require(facts.unreserved(), Reason.RESERVATION_NOT_CLEAR, reasons);
-        require(facts.bindingSupported(), Reason.BINDING_UNVERIFIED, reasons);
-        if (facts.binding().isEmpty()) reasons.add(Reason.BINDING_UNVERIFIED);
-        if (facts.restoration().isEmpty()) reasons.add(Reason.RESTORATION_UNVERIFIED);
-        else {
-            var restoration = facts.restoration().orElseThrow();
-            if (!restoration.request().npc().equals(facts.npc())
-                    || !facts.version().equals(java.util.Optional.of(restoration.subjectVersion()))
-                    || !facts.binding().equals(java.util.Optional.of(restoration.binding()))) {
-                reasons.add(Reason.RESTORATION_SCOPE_MISMATCH);
-            }
-        }
-        require(facts.initialAgeResolved(), Reason.INITIAL_AGE_UNRESOLVED, reasons);
-        require(facts.durableCommitSupported(), Reason.DURABLE_COMMIT_UNVERIFIED, reasons);
-        return immutable(reasons);
+        return reasons;
     }
 
     public Result begin(Request request, NpcFacts facts, Authorization authorization) {
-        Objects.requireNonNull(request); Objects.requireNonNull(authorization);
         var reasons = EnumSet.noneOf(Reason.class);
         reasons.addAll(inspect(facts));
-        if (request.intent() != Intent.ADOPT) reasons.add(Reason.EXPLICIT_ADOPTION_REQUIRED);
-        if (!request.npc().equals(facts.npc())) reasons.add(Reason.SUBJECT_MISMATCH);
-        if (!request.equals(authorization.request())) reasons.add(Reason.AUTHORIZATION_SCOPE_MISMATCH);
+        inspectAuthorization(request, facts, authorization, reasons);
         if (facts.restoration().isPresent() && !facts.restoration().orElseThrow().request().equals(request)) {
             reasons.add(Reason.RESTORATION_SCOPE_MISMATCH);
         }
+        return reasons.isEmpty() ? new Ready(request, facts, authorization) : new Denied(reasons);
+    }
+
+    /** Guards for transient focus in an existing Genesis role. Produces no adoption authorization. */
+    public Set<Reason> inspectReleasedFocus(Request request, NpcFacts facts, Authorization authorization) {
+        var reasons = EnumSet.noneOf(Reason.class);
+        reasons.addAll(inspectContact(facts));
+        if (facts.origin() != Origin.GENESIS || !facts.releasedGenesis()) reasons.add(Reason.ORIGIN_NOT_WILD);
+        inspectAuthorization(request, facts, authorization, reasons);
+        return immutable(reasons);
+    }
+
+    private static void inspectAuthorization(Request request, NpcFacts facts, Authorization authorization, Set<Reason> reasons) {
+        if (request.intent() != Intent.ADOPT) reasons.add(Reason.EXPLICIT_ADOPTION_REQUIRED);
+        if (!request.npc().equals(facts.npc())) reasons.add(Reason.SUBJECT_MISMATCH);
+        if (!request.equals(authorization.request())) reasons.add(Reason.AUTHORIZATION_SCOPE_MISMATCH);
         if (authorization.version().isEmpty()) reasons.add(Reason.AUTHORIZATION_REVISION_UNVERIFIED);
         require(authorization.permission(), Reason.PERMISSION_NOT_GRANTED, reasons);
         require(authorization.beforeChecks(), Reason.BEFORE_CHECKS_NOT_PASSED, reasons);
-        return reasons.isEmpty() ? new Ready(request, facts, authorization) : new Denied(reasons);
     }
 
     /** Re-read trusted inputs immediately before commit. Even an eligible ABA/restart requires a new preflight. */

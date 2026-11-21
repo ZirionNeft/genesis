@@ -1,5 +1,7 @@
 package dev.ifelse.zirion.genesis.prototype.compatibility;
 
+import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
+import dev.ifelse.zirion.genesis.control.DiagnosticControlGate;
 import com.hypixel.hytale.component.*;
 import com.hypixel.hytale.component.dependency.*;
 import com.hypixel.hytale.component.query.Query;
@@ -75,6 +77,7 @@ public final class ActiveContactProbe {
     }
     private static final class Fixture {
         final RoleProbeProfile profile; final UUID id; final NPCEntity npc;
+        DiagnosticControlGate.Baseline transfer;
         Role lastRole; ContactDataSnapshot requested, detached; Ref<EntityStore> previousRef;
         int removes, adds, callbacks, suppressed, nativeDeferred, nativeTicks, nativeCanary, phase;
         boolean pending, contact, closed, focusArmed; String failure;
@@ -87,6 +90,7 @@ public final class ActiveContactProbe {
         final UUID world; final ComponentType<EntityStore, ContactPreservationWitness> witness; final HytaleLogger log;
         final Map<UUID, Fixture> fixtures = new HashMap<>(); final Set<RoleProbeProfile> attempted = EnumSet.noneOf(RoleProbeProfile.class);
         Ref<EntityStore> actor;
+        final DiagnosticControlGate control = new DiagnosticControlGate();
         final dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority;
         State(UUID world, ComponentType<EntityStore, ContactPreservationWitness> witness, HytaleLogger log,
               dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority) {
@@ -98,6 +102,10 @@ public final class ActiveContactProbe {
         }
         Fixture fixture(Ref<EntityStore> ref, Store<EntityStore> store) {
             var id = store.getComponent(ref, UUIDComponent.getComponentType()); return id == null ? null : fixtures.get(id.getUuid());
+        }
+        Optional<DiagnosticControlGate.Baseline> control(Ref<EntityStore> ref, Store<EntityStore> store, boolean contact) {
+            var type = DeployableComponent.getComponentType();
+            return control.read(identity(store, ref), contact, type == null || store.getComponent(ref, type) != null);
         }
         void check(Fixture f, Ref<EntityStore> ref, Store<EntityStore> store, String boundary) {
             var npc = store.getComponent(ref, NPCEntity.getComponentType());
@@ -136,7 +144,16 @@ public final class ActiveContactProbe {
             f.adds++; state.check(f, ref, store, "REF_REGISTERED");
             if (f.previousRef == null || f.previousRef.isValid() || f.npc.getRole() == f.lastRole) f.failure = "role_or_ref_not_reset";
             f.pending = false;
-            state.authority.contactRoleApplied(identity(store, ref), f.contactRole().equals(f.npc.getRoleName()));
+            var transfer = f.transfer;
+            f.transfer = null;
+            boolean inContact = f.contactRole().equals(f.npc.getRoleName());
+            boolean expectedRole = transfer != null && inContact != transfer.contact()
+                    && (inContact || f.profile.sourceRole().equals(f.npc.getRoleName()));
+            if (f.failure != null || !expectedRole || !state.control(ref, store, transfer.contact()).equals(Optional.of(transfer))) {
+                if (f.failure == null) f.failure = "controller_transition_unconfirmed";
+                return;
+            }
+            state.authority.contactRoleApplied(identity(store, ref), inContact);
         }
     }
     private static final class HolderBoundary extends HolderSystem<EntityStore> {
@@ -169,12 +186,26 @@ public final class ActiveContactProbe {
                 var ref = world.getEntityStore().getRefFromUUID(f.id);
                 if (ref == null || !ref.isValid() || f.npc != store.getComponent(ref, NPCEntity.getComponentType()) || f.pending) { reply(context, "missing_or_pending"); return; }
                 if (command.equals("status")) { status(context, store, ref, f); return; }
+                if (command.startsWith("coverage_")) {
+                    var coverage = switch (command) {
+                        case "coverage_clear" -> DiagnosticControlGate.Coverage.CLEAR;
+                        case "coverage_owner" -> DiagnosticControlGate.Coverage.EXTERNAL_OWNER;
+                        case "coverage_controller" -> DiagnosticControlGate.Coverage.EXTERNAL_CONTROLLER;
+                        case "coverage_unknown" -> DiagnosticControlGate.Coverage.UNKNOWN;
+                        default -> null;
+                    };
+                    if (coverage == null) { reply(context, "unknown_action"); return; }
+                    state.control.setCoverage(identity(store, ref), coverage);
+                    reply(context, "coverage_set_" + coverage.name()); return;
+                }
                 if (command.equals("enter")) {
                     if (!p.sourceRole().equals(f.npc.getRoleName()) || f.contact || f.closed) { reply(context, "invalid_contact_phase"); return; }
-                    f.contact = true; queue(store, ref, f, f.contactRole()); reply(context, "contact_queued"); return;
+                    if (!queue(store, ref, f, f.contactRole(), false)) { reply(context, "control_denied"); return; }
+                    f.contact = true; reply(context, "contact_queued"); return;
                 }
                 if (command.equals("focus")) {
-                    if (!f.contact || f.closed || f.focusArmed || !f.contactRole().equals(f.npc.getRoleName()) || state.actor == null || !state.actor.isValid()) { reply(context, "focus_denied"); return; }
+                    if (f.failure != null || !f.contact || f.closed || f.focusArmed || !f.contactRole().equals(f.npc.getRoleName()) || state.actor == null || !state.actor.isValid()) { reply(context, "focus_denied"); return; }
+                    if (state.control(ref, store, true).isEmpty()) { reply(context, "control_denied"); return; }
                     f.npc.getRole().setMarkedTarget(ref, store, "GenesisContactActor", state.actor);
                     f.focusArmed = true;
                     seed(store, ref, f, 2);
@@ -194,24 +225,38 @@ public final class ActiveContactProbe {
                 }
                 if (command.equals("reset")) {
                     if (!f.contact || f.closed || !f.contactRole().equals(f.npc.getRoleName())) { reply(context, "reset_denied"); return; }
+                    if (!queue(store, ref, f, p.sourceRole(), true)) { reply(context, "control_denied"); return; }
                     f.resetPosition = new Vector3d(store.getComponent(ref, TransformComponent.getComponentType()).getPosition());
-                    f.closed = true; f.contact = false; queue(store, ref, f, p.sourceRole()); reply(context, "reset_queued"); return;
+                    f.closed = true; f.contact = false; reply(context, "reset_queued"); return;
                 }
                 reply(context, "unknown_action");
             } catch (RuntimeException failure) {
                 state.log.atWarning().log("Genesis contact probe error: type=%s", failure.getClass().getSimpleName()); reply(context, "error_no_retry_inspect_fixture");
             }
         }
-        void queue(Store<EntityStore> store, Ref<EntityStore> ref, Fixture f, String role) {
+        boolean queue(Store<EntityStore> store, Ref<EntityStore> ref, Fixture f, String role, boolean inContact) {
+            var transfer = state.control(ref, store, inContact);
+            if (transfer.isEmpty() || f.failure != null) return false;
             var stats = store.getComponent(ref, EntityStatMap.getComponentType());
             var interactions = store.getComponent(ref, com.hypixel.hytale.server.core.modules.interaction.InteractionModule.get().getInteractionManagerComponent());
             if (stats == null || stats.get(DefaultEntityStatTypes.getHealth()) == null || stats.get(DefaultEntityStatTypes.getHealth()).get() <= 0
                     || interactions == null || !interactions.getChains().isEmpty()) throw new IllegalStateException("Life or interaction evidence unavailable");
-            if (!f.closed && !f.npc.getRole().couldBreatheCached(ref, store)) throw new IllegalStateException("Unsafe contact environment");
+            if (!inContact && !f.npc.getRole().couldBreatheCached(ref, store)) throw new IllegalStateException("Unsafe contact environment");
             if (store.getComponent(ref, Frozen.getComponentType()) != null || store.getComponent(ref, DeathComponent.getComponentType()) != null
                     || f.npc.isReserved() || f.npc.getRole() == null || f.npc.getRole().isRoleChangeRequested()) throw new IllegalStateException("Unsafe lab transition");
-            f.lastRole = f.npc.getRole(); f.requested = new ContactDataSnapshot(snapshot(store, ref)); f.pending = true;
-            RoleChangeSystem.requestRoleChange(ref, f.lastRole, roleIndex(role), false, store);
+            int nextRole = roleIndex(role);
+            f.lastRole = f.npc.getRole(); f.requested = new ContactDataSnapshot(snapshot(store, ref));
+            f.transfer = transfer.orElseThrow();
+            f.pending = true;
+            try {
+                RoleChangeSystem.requestRoleChange(ref, f.lastRole, nextRole, false, store);
+            } catch (RuntimeException failure) {
+                f.pending = false;
+                f.transfer = null;
+                f.failure = "role_change_request_failed";
+                throw failure;
+            }
+            return true;
         }
         void spawn(CommandContext context, World world, Store<EntityStore> store, RoleProbeProfile p) {
             if (!state.attempted.add(p)) { reply(context, "spawn_already_attempted"); return; }

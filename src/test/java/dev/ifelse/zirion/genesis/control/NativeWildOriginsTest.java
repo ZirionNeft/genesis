@@ -1,0 +1,29 @@
+package dev.ifelse.zirion.genesis.control;
+
+import org.junit.jupiter.api.Test;
+import java.util.UUID;
+import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
+import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import static org.junit.jupiter.api.Assertions.*;
+
+class NativeWildOriginsTest {
+    @Test void targetArtifactMatchesAndAnOrdinaryJavaCallCannotAssertNativeWorldCreation() {
+        assertTrue(NativeWildOrigins.verifyArtifact());assertFalse(NativeWildOrigins.nativeBirthCall());
+    }
+    @Test void trustedBirthPublishesOnlyProvenanceAndUnloadInvalidatesTheSnapshot() {
+        var npc=new NpcIdentity(NpcControlRuntime.PROVIDER,UUID.randomUUID(),UUID.randomUUID());
+        try(var runtime=NpcControlRuntime.install(()->null)) {
+            runtime.nativeWild(npc);var first=NpcControlRuntime.inspect(npc).orElseThrow();
+            assertEquals(Origin.VANILLA_WILD,first.provenance());assertEquals(OwnerState.UNKNOWN,first.ownership().state());assertEquals(Gate.UNKNOWN,first.controllerCoverage());
+            runtime.withdrawNativeWild(npc);var unavailable=NpcControlRuntime.inspect(npc).orElseThrow();assertEquals(Origin.UNKNOWN,unavailable.provenance());
+            runtime.nativeWild(npc);var loaded=NpcControlRuntime.inspect(npc).orElseThrow();assertEquals(Origin.VANILLA_WILD,loaded.provenance());
+            assertNotEquals(first.version(),loaded.version());assertTrue(loaded.version().revision()>first.version().revision());
+        }
+    }
+    @Test void diagnosticBirthCannotBePromotedAndClosedBackendCannotPublish() {
+        var npc=new NpcIdentity(NpcControlRuntime.PROVIDER,UUID.randomUUID(),UUID.randomUUID());var runtime=NpcControlRuntime.install(()->null);
+        runtime.diagnosticObserver().created(npc);assertThrows(IllegalStateException.class,()->runtime.nativeWild(npc));
+        assertEquals(Origin.ADMIN_FIXTURE,NpcControlRuntime.inspect(npc).orElseThrow().provenance());runtime.close();
+        assertThrows(IllegalStateException.class,()->runtime.nativeWild(npc));
+    }
+}

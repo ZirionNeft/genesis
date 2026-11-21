@@ -137,7 +137,7 @@ public final class TamingSnapshots {
                 || !context.rulesReference().equals(rules.reference()) || !context.rulesSha256().equals(rules.sha256()) || !context.rules().equals(rules.taming())
                 || scale == null || context.fearGainScale().compareTo(scale) != 0) throw new IllegalArgumentException("Session definition/candidate mismatch");
     }
-    private static void policy(Writer out, ServerConfig.Taming policy) throws IOException {
+    static void policy(Writer out, ServerConfig.Taming policy) throws IOException {
         out.writeBoolean(policy.enabled()); out.writeBoolean(policy.minigameEnabled()); out.writeInt(policy.initialTrust()); out.writeInt(policy.initialFear());
         out.writeInt(policy.trustThreshold()); out.writeInt(policy.criticalFearThreshold()); out.writeInt(policy.failureFearThreshold()); out.writeInt(policy.maxContactRounds());
         out.decimal(policy.retainedTrustOnInterrupt()); out.writeBoolean(policy.quickTamingEnabled()); out.writeInt(policy.quickTamingUnlocksAfterSpeciesTamings()); out.writeBoolean(policy.reactionTimerEnabled());

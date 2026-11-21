@@ -22,6 +22,20 @@ class RestorationPolicyTest {
     private final RestorationPolicy policy = new RestorationPolicy();
 
     @Test
+    void inPlaceProofRequiresTheCurrentScopeADurableReleaseAndASafeReset() {
+        var scope = new Scope(REQUEST, VERSION, RestorationFixtures.BINDING);
+        var release = new StateVersion(UUID.randomUUID(), 3);
+        var proof = new InPlaceEvidence(scope, release, Gate.PASS, Gate.PASS);
+        var ready = assertInstanceOf(Ready.class, policy.qualifyInPlace(scope, proof));
+        assertEquals(proof, ready.inPlace().orElseThrow());
+        assertEquals(scope.request(), ready.request());
+        var moved = new Scope(REQUEST, new StateVersion(VERSION.epoch(), 5), RestorationFixtures.BINDING);
+        denied(policy.qualifyInPlace(moved, proof), Reason.CHECKPOINT_SCOPE_MISMATCH);
+        denied(policy.qualifyInPlace(scope, new InPlaceEvidence(scope, release, Gate.UNKNOWN, Gate.PASS)), Reason.STATE_NOT_PRESERVED);
+        denied(policy.qualifyInPlace(scope, new InPlaceEvidence(scope, release, Gate.PASS, Gate.UNKNOWN)), Reason.DURABILITY_UNVERIFIED);
+    }
+
+    @Test
     void completeEvidenceCreatesAnImmutableValueBaselineButDoesNotExecuteRestoration() {
         var evidence = RestorationFixtures.evidence(REQUEST, VERSION);
         var ready = assertInstanceOf(Ready.class, qualify(evidence));

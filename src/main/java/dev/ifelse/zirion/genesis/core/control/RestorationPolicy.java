@@ -36,6 +36,14 @@ public final class RestorationPolicy {
         public Scope { Objects.requireNonNull(request); Objects.requireNonNull(subjectVersion); Objects.requireNonNull(binding); }
     }
 
+    /** No Holder is detached. The only contact effect is a scoped, non-persistent target slot. */
+    public record InPlaceEvidence(Scope scope, StateVersion releasedControl, Gate isolatedReset, Gate durableRelease) {
+        public InPlaceEvidence {
+            Objects.requireNonNull(scope); Objects.requireNonNull(releasedControl);
+            Objects.requireNonNull(isolatedReset); Objects.requireNonNull(durableRelease);
+        }
+    }
+
     /** A reference to a future provider's checkpoint, not snapshot bytes or proof that they exist. */
     public record Checkpoint(ContentId provider, UUID id, StateVersion version, Scope scope, Gate captured, Gate durable) {
         public Checkpoint {
@@ -77,13 +85,26 @@ public final class RestorationPolicy {
     /** Retained evidence, not authorization, a lease, a transaction, or a completed restoration. */
     public static final class Ready implements Result {
         private final Evidence evidence;
-        private Ready(Evidence evidence) { this.evidence = evidence; }
-        public Evidence evidence() { return evidence; }
-        public Request request() { return evidence.request(); }
-        public StateVersion subjectVersion() { return evidence.subjectVersion(); }
-        public RegistryFingerprint binding() { return evidence.binding(); }
-        @Override public boolean equals(Object other) { return other instanceof Ready ready && evidence.equals(ready.evidence); }
-        @Override public int hashCode() { return evidence.hashCode(); }
+        private final InPlaceEvidence inPlace;
+        private Ready(Evidence evidence) { this.evidence = evidence; this.inPlace = null; }
+        private Ready(InPlaceEvidence inPlace) { this.evidence = null; this.inPlace = inPlace; }
+        public Evidence evidence() { return Objects.requireNonNull(evidence, "Detached restoration evidence required"); }
+        public Optional<InPlaceEvidence> inPlace() { return Optional.ofNullable(inPlace); }
+        public Request request() { return inPlace == null ? evidence.request() : inPlace.scope().request(); }
+        public StateVersion subjectVersion() { return inPlace == null ? evidence.subjectVersion() : inPlace.scope().subjectVersion(); }
+        public RegistryFingerprint binding() { return inPlace == null ? evidence.binding() : inPlace.scope().binding(); }
+        @Override public boolean equals(Object other) { return other instanceof Ready ready
+                && Objects.equals(evidence, ready.evidence) && Objects.equals(inPlace, ready.inPlace); }
+        @Override public int hashCode() { return Objects.hash(evidence, inPlace); }
+    }
+
+    public Result qualifyInPlace(Scope expected, InPlaceEvidence proof) {
+        var reasons = EnumSet.noneOf(Reason.class);
+        if (expected.request().intent() != Intent.ADOPT) reasons.add(Reason.EXPLICIT_ADOPTION_REQUIRED);
+        if (!expected.equals(proof.scope())) reasons.add(Reason.CHECKPOINT_SCOPE_MISMATCH);
+        if (proof.isolatedReset() != Gate.PASS) reasons.add(Reason.STATE_NOT_PRESERVED);
+        if (proof.durableRelease() != Gate.PASS) reasons.add(Reason.DURABILITY_UNVERIFIED);
+        return reasons.isEmpty() ? new Ready(proof) : new Denied(reasons);
     }
 
     public Result qualify(Request expectedRequest, StateVersion expectedVersion, RegistryFingerprint expectedBinding, Evidence evidence) {
