@@ -254,6 +254,82 @@ public final class TamingRepository {
         },codecExecutor),codecExecutor);
     }
     private static OperationKey resumeOperation(UUID id,UUID actor,String action,ResumeLeases.Data data){return new OperationKey(id,actor,ContentId.parse("genesis:"+action),ResumeLeases.bytes(data));}
+    static final class RetryClaim {
+        private final ResumeClaim reservation;
+        private final UUID nextSession;
+        private RetryClaim(ResumeClaim reservation, UUID nextSession) { this.reservation = reservation; this.nextSession = nextSession; }
+        ResumeClaim reservation() { return reservation; }
+    }
+    /** Reserve the terminal slot without consuming retained trust or creating the next attempt. */
+    CompletableFuture<RetryClaim> claimRetry(UUID operation, UUID actor, StoredSession baseline, UUID nextSession, Instant now) {
+        var before = baseline.snapshot();
+        if (!actor.equals(before.actorId())) return CompletableFuture.failedFuture(new IllegalArgumentException("Session actor differs"));
+        before.checkRetry(nextSession, now);
+        return runtimeFence().thenComposeAsync(runtime -> requiredCandidate(before.candidateId()).thenComposeAsync(candidate -> {
+            known(candidate.snapshot(), before);
+            return ledger.read(sessionKey(before.sessionId())).thenComposeAsync(found -> {
+                var row = found.orElseThrow(); format(row, TamingSnapshots.SESSION, false);
+                if (!row.version().equals(baseline.version()) || !TamingSnapshots.session(row.payload(), candidate.snapshot()).equals(before))
+                    throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return ledger.read(slotKey(before.candidateId())).thenComposeAsync(foundSlot -> {
+                    var slot = foundSlot.orElseThrow(); format(slot, TamingSnapshots.SLOT, false);
+                    if (!TamingSnapshots.slot(slot.payload(), before.candidateId()).equals(before.sessionId()))
+                        throw new IllegalStateException("Attempt superseded");
+                    return ledger.read(ResumeLeases.key(before.sessionId())).thenComposeAsync(prior -> {
+                        if (prior.isPresent()) {
+                            var old = ResumeLeases.data(prior.get());
+                            if (!old.candidate().equals(before.candidateId()) || !old.actor().equals(actor)) throw new IllegalStateException("Lease scope differs");
+                            if (old.epoch().equals(runtimeEpoch) && old.phase() == ResumeLeases.Phase.PENDING)
+                                throw new IllegalStateException("Retry already reserved");
+                        }
+                        var data = new ResumeLeases.Data(runtimeEpoch, operation, before.sessionId(), before.candidateId(), actor, ResumeLeases.Phase.PENDING);
+                        var intent = SnapshotBinary.encode(0x52545259, out -> { out.blob(ResumeLeases.bytes(data)); out.uuid(nextSession); });
+                        var key = new OperationKey(operation, actor, id("claim_taming_retry"), intent);
+                        return ledger.lookup(key).thenComposeAsync(used -> {
+                            if (used.isPresent()) throw new IllegalStateException("Retry request already used; read current session");
+                            var change = new Change(ResumeLeases.key(before.sessionId()), prior.map(Row::version), 0, ResumeLeases.FORMAT, ResumeLeases.bytes(data), Optional.empty());
+                            return ledger.commit(new Commit(key, List.of(ResumeLeases.fence(runtime), candidateFence(candidate),
+                                    ResumeLeases.fence(slot), ResumeLeases.fence(row), change), List.of(), change.payload()))
+                                .thenApply(receipt -> new RetryClaim(new ResumeClaim(this, data, receipt.versions().get(change.key()),
+                                        new StoredSession(receipt.versions().get(row.key()), before)), nextSession));
+                        }, codecExecutor);
+                    }, codecExecutor);
+                }, codecExecutor);
+            }, codecExecutor);
+        }, codecExecutor), codecExecutor);
+    }
+    /** The slot switch, previous lease invalidation, new snapshot and new ACTIVE claim are one SQL commit. */
+    CompletableFuture<ResumeClaim> activateRetry(RetryClaim retry, int currentFear, Instant now) {
+        var reservation = retry.reservation;
+        var before = reservation.session.snapshot();
+        var next = before.retry(retry.nextSession, now, currentFear);
+        return runtimeFence().thenComposeAsync(runtime -> lease(reservation, ResumeLeases.Phase.PENDING).thenComposeAsync(oldLease ->
+            requiredCandidate(before.candidateId()).thenComposeAsync(candidate -> {
+                known(candidate.snapshot(), next);
+                return ledger.read(sessionKey(before.sessionId())).thenComposeAsync(found -> {
+                    var row = found.orElseThrow(); format(row, TamingSnapshots.SESSION, false);
+                    if (!row.version().equals(reservation.session.version()) || !TamingSnapshots.session(row.payload(), candidate.snapshot()).equals(before))
+                        throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                    return ledger.read(slotKey(before.candidateId())).thenComposeAsync(foundSlot -> {
+                        var slot = foundSlot.orElseThrow(); format(slot, TamingSnapshots.SLOT, false);
+                        if (!TamingSnapshots.slot(slot.payload(), before.candidateId()).equals(before.sessionId())) throw new IllegalStateException("Attempt superseded");
+                        var d = reservation.data;
+                        var released = new ResumeLeases.Data(d.epoch(), d.claim(), d.session(), d.candidate(), d.actor(), ResumeLeases.Phase.RELEASED);
+                        var active = new ResumeLeases.Data(d.epoch(), d.claim(), next.sessionId(), d.candidate(), d.actor(), ResumeLeases.Phase.ACTIVE);
+                        var payload = TamingSnapshots.session(next, candidate.snapshot());
+                        var changes = List.of(ResumeLeases.fence(runtime), candidateFence(candidate), ResumeLeases.fence(row),
+                                new Change(oldLease.key(), Optional.of(oldLease.version()), 0, oldLease.format(), ResumeLeases.bytes(released), Optional.empty()),
+                                new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(), TamingSnapshots.slot(before.candidateId(), next.sessionId()), Optional.empty()),
+                                new Change(sessionKey(next.sessionId()), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()),
+                                new Change(ResumeLeases.key(next.sessionId()), Optional.empty(), 0, ResumeLeases.FORMAT, ResumeLeases.bytes(active), Optional.empty()));
+                        var key = new OperationKey(UUID.randomUUID(), next.actorId(), id("activate_taming_retry"), TamingSnapshots.sessionIntent(next));
+                        return ledger.commit(new Commit(key, changes, List.of(), payload)).thenApply(receipt ->
+                                new ResumeClaim(this, active, receipt.versions().get(ResumeLeases.key(next.sessionId())),
+                                        new StoredSession(receipt.versions().get(sessionKey(next.sessionId())), next)));
+                    }, codecExecutor);
+                }, codecExecutor);
+            }, codecExecutor), codecExecutor), codecExecutor);
+    }
     private CompletableFuture<Row> lease(ResumeClaim claim,ResumeLeases.Phase phase){
         if(claim.issuer!=this)return CompletableFuture.failedFuture(new IllegalStateException("Foreign resume capability"));
         return ledger.read(ResumeLeases.key(claim.data.session())).thenApplyAsync(found->{

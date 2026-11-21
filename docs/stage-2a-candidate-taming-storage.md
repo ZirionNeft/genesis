@@ -71,12 +71,13 @@ updatedAt/retryAt не входят в retry identity: повтор записи
 и deadline по сохранённым Rules. Кривая охлаждения не придумана. `loadSession` и
 `currentSession` возвращают `requiresFreshAdmission=true` даже для ACTIVE/SUCCEEDED:
 чтение записи не возобновляет AI и не создаёт питомца. После terminal state слот
-пока не освобождается; новая попытка/продление требуют отдельного перехода
-с проверкой deadline, живого fear, прав и ресурсов. Нельзя обходить это новым ID.
+переключается только [явным retry INTERRUPTED](stage-2a-taming-retry.md) после
+проверки deadline, текущей тревоги и прав. Повторы после FAILED ещё не реализованы.
+Нельзя обходить это новым ID.
 
 ## Проверка
 
-`verifyDevelopment` PASS: **670 JUnit / 39 Python валидатора / 25 reference**,
+`verifyDevelopment` PASS: **693 JUnit / 39 Python валидатора / 25 reference**,
 без ошибок/пропусков. [20 профильных тестов](../src/test/java/dev/ifelse/zirion/genesis/persistence/taming/TamingRepositoryTest.java)
 проверяют replay/raw documents, полный round-trip, конкурентные observe/begin,
 actor/NPC/species scope, stale CAS, коллизии sessionId и rollback слотов, сохранность
@@ -102,7 +103,8 @@ SQL commit остаются в базовом ledger suite. Базы/логи п
 ## Следующая работа
 
 Bootstrap и [resume ACTIVE с новым admission/lease](stage-2a-taming-resume.md) готовы.
-Далее: durable knowledge по игрокам; новая попытка после terminal и live fear; предметные резервы/debit; world-thread coordinator,
+Retry INTERRUPTED с cooldown/retainedTrust и прежними seed/геномом готов.
+Далее: durable knowledge по игрокам; повторы после FAILED и native fear/cooling; предметные резервы/debit; world-thread coordinator,
 outbox consumer и reconciliation. Для игрового контакта по-прежнему нужны доверенные
 native/external источники, полные версии subject/прав и настоящий Player.
 При восстановлении сохранённый seed/снимок не считается доказательством этих прав.

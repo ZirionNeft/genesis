@@ -62,7 +62,7 @@ Busy deadline 3 секунды и shutdown deadline — технические �
 
 ## Проверка
 
-`verifyDevelopment` PASS: **670 JUnit / 39 Python валидатора / 25 reference**,
+`verifyDevelopment` PASS: **693 JUnit / 39 Python валидатора / 25 reference**,
 без ошибок/пропусков. Восемь новых lifecycle-тестов проверяют create/reopen,
 единственного владельца, missing/corrupt/orphan/INITIALIZING selection, смену пути,
 явный unavailable provider, stop во время открытия и drain отменённого caller view.
@@ -89,6 +89,7 @@ Test-only StorageServerHarness и фиксированная wild policy сущ�
 Восстановленная ACTIVE/SUCCEEDED запись по-прежнему требует свежих игровых проверок;
 плагин не возобновляет контакт автоматически. [Явный resume ACTIVE](stage-2a-taming-resume.md)
 со свежим admission и CAS claim готов; продолжения проходят тот же READY gate/drain.
-Следующий шаг: новая попытка после terminal, резервы предметов, trusted native/external
+[Retry INTERRUPTED](stage-2a-taming-retry.md) готов; далее повторы после FAILED,
+источник тревоги, резервы предметов, trusted native/external
 источники и игровой coordinator с ECS.
 [План](implementation-plan.md), [typed snapshots](stage-2a-candidate-taming-storage.md).

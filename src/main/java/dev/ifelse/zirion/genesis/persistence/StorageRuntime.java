@@ -13,6 +13,7 @@ import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
+import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Function;
@@ -66,6 +67,12 @@ public final class StorageRuntime {
                                                    Function<Request,ContactAdmission.Frame> collector,Executor world,Duration budget) {
         return use(repo->new SessionResumeCoordinator(repo,admission).resume(operation,session,actor,collector,world,budget))
                 .thenApply(ResumedSession::new);
+    }
+    /** Clock and collectors are supplied by trusted server code, never by a client command payload. */
+    public CompletableFuture<ResumedSession> retry(ContactAdmission admission, UUID operation, UUID previousSession, UUID nextSession, UUID actor,
+                                                  Function<Request,SessionResumeCoordinator.RetryFrame> collector, Executor world, Duration budget, Clock clock) {
+        return use(repo -> new SessionResumeCoordinator(repo, admission, clock)
+                .retry(operation, previousSession, nextSession, actor, collector, world, budget)).thenApply(ResumedSession::new);
     }
     /** A tracked submission; callers cannot retain a raw ledger or start work after shutdown admission closes. */
     public synchronized <T> CompletableFuture<T> use(Function<TamingRepository,CompletableFuture<T>> work) {

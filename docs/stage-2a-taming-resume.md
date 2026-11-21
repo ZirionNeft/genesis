@@ -3,7 +3,8 @@
 **DONE 16.11.2026: механизм допуска и исключительного продолжения в SQLite.**
 Этап 2A остаётся IN_PROGRESS: настоящий Player, native права/контакт, расход корма
 и согласование ECS со store ещё не приняты. Это возобновление прежней ACTIVE
-попытки, не новая попытка после INTERRUPTED/FAILED и не автоматическое управление NPC.
+попытки. [Новая попытка после INTERRUPTED](stage-2a-taming-retry.md) — отдельный
+переход; FAILED и автоматическое управление NPC здесь не поддерживаются.
 
 ## Поведение и границы
 
@@ -69,12 +70,13 @@ request не восстанавливает capability из journal; для но
 После явного release можно заново запросить допуск в том же запуске. После аварии
 между SQL и выдачей handle остаточный claim закрывает попытку до перезапуска;
 автоматического timeout-steal/продления/disconnect grace пока нет. Повторный запуск
-восстанавливает доступность через новый epoch. Терминальные попытки сохраняют слот:
-новая попытка, live fear/cooldown и освобождение слота требуют отдельного перехода.
+восстанавливает доступность через новый epoch. INTERRUPTED сохраняет слот до
+[явного retry](stage-2a-taming-retry.md) с cooldown/trust и свежими фактами.
+FAILED/SUCCEEDED этим переходом не открываются.
 
 ## Проверка
 
-`verifyDevelopment` PASS: **670 JUnit / 39 Python валидатора / 25 reference**, без
+`verifyDevelopment` PASS: **693 JUnit / 39 Python валидатора / 25 reference**, без
 ошибок/пропусков. [16 профильных проверок](../src/test/java/dev/ifelse/zirion/genesis/persistence/taming/SessionResumeTest.java)
 покрывают конкурирующие resume/duplicate request и ходы, устаревшие handles/epoch,
 PENDING после аварийного обрыва цепочки, отказ до/после активации, неизвестные/отозванные
@@ -97,6 +99,6 @@ Shutdown: CLOSED/drained=true, exit 0. Права и executor коллектор
 Логи/БД — в игнорируемом run/genesis-lifecycle-077-lab; пользовательские базы не затрагивались.
 
 Следующее: доверенные native/external источники и полный Player/subject/permission
-контракт, предметные резервы/debit, live fear и новая попытка после terminal,
+контракт, предметные резервы/debit, native fear/cooling и повторы после обычного поражения,
 передача управления тем же NPC, ECS outbox/reconciliation и crash на игровых границах.
 [План](implementation-plan.md).

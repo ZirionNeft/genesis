@@ -3,6 +3,7 @@ package dev.ifelse.zirion.genesis.persistence.taming;
 import dev.ifelse.zirion.genesis.control.ContactAdmission;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
@@ -12,6 +13,16 @@ import java.util.function.Supplier;
 
 /** Resumes durable progress, never NPC control or item effects. Collectors are trusted server code. */
 public final class SessionResumeCoordinator {
+    /** Collected on the world executor by trusted server code; not inferred from elapsed cooldown. */
+    public record Fear(StateVersion subjectVersion, int value) {
+        public Fear {
+            Objects.requireNonNull(subjectVersion);
+            if (value < 0 || value > 100) throw new IllegalArgumentException("Invalid current fear");
+        }
+    }
+    public record RetryFrame(ContactAdmission.Frame admission, Optional<Fear> fear) {
+        public RetryFrame { Objects.requireNonNull(admission); Objects.requireNonNull(fear); }
+    }
     public static final class AdmissionDenied extends IllegalStateException {
         private final ContactAdmission.Denied denial;
         private AdmissionDenied(ContactAdmission.Denied denial) { super("Fresh contact admission denied: " + denial); this.denial = denial; }
@@ -36,8 +47,13 @@ public final class SessionResumeCoordinator {
     }
     private final TamingRepository repository;
     private final ContactAdmission admission;
+    private final Clock clock;
     public SessionResumeCoordinator(TamingRepository repository, ContactAdmission admission) {
+        this(repository, admission, Clock.systemUTC());
+    }
+    public SessionResumeCoordinator(TamingRepository repository, ContactAdmission admission, Clock clock) {
         this.repository = Objects.requireNonNull(repository); this.admission = Objects.requireNonNull(admission);
+        this.clock = Objects.requireNonNull(clock);
     }
     public CompletableFuture<Resumed> resume(UUID operation, UUID sessionId, UUID actor,
                                              Function<Request, ContactAdmission.Frame> collector, Executor world, Duration budget) {
@@ -58,6 +74,44 @@ public final class SessionResumeCoordinator {
                             .thenCompose(active -> {
                                 held.set(active);
                                 return recheck(passed, read, world, budget).thenApply(fresh -> new Resumed(this, active, fresh, read, world, budget));
+                            });
+                    }));
+            });
+        });
+        return cleanupOnFailure(work, held);
+    }
+    /** Explicit new attempt after INTERRUPTED, never a reset of an existing ACTIVE attempt. */
+    public CompletableFuture<Resumed> retry(UUID operation, UUID previousSession, UUID nextSession, UUID actor,
+                                           Function<Request, RetryFrame> collector, Executor world, Duration budget) {
+        if (!repository.managedRuntime()) return CompletableFuture.failedFuture(new IllegalStateException("Managed storage required"));
+        var held = new AtomicReference<TamingRepository.ResumeClaim>();
+        var work = repository.loadSession(previousSession).thenCompose(saved -> {
+            var baseline = saved.orElseThrow(() -> new IllegalArgumentException("Session missing"));
+            var snapshot = baseline.snapshot();
+            if (!snapshot.actorId().equals(actor)) throw new IllegalArgumentException("Session actor differs");
+            snapshot.checkRetry(nextSession, clock.instant());
+            return repository.loadCandidate(snapshot.candidateId()).thenCompose(candidate -> {
+                var request = new Request(operation, actor, candidate.orElseThrow().snapshot().candidate().npc(), Intent.ADOPT);
+                var observed = new AtomicReference<Fear>();
+                Supplier<ContactAdmission.Frame> read = () -> {
+                    var frame = collector.apply(request);
+                    var fear = frame.fear().orElseThrow(() -> new IllegalStateException("Current fear unknown"));
+                    if (!frame.admission().conditions().subjectVersion().equals(Optional.of(fear.subjectVersion()))
+                            || fear.value() >= snapshot.state().context().policy().failureFearThreshold())
+                        throw new IllegalStateException("Current fear is unavailable or not bound to subject");
+                    observed.compareAndSet(null, fear);
+                    if (!observed.get().equals(fear)) throw new IllegalStateException("Current fear changed during admission");
+                    return frame.admission();
+                };
+                return onWorld(() -> admission.prepare(request, read, world, budget), world).thenCompose(passed ->
+                    repository.claimRetry(operation, actor, baseline, nextSession, clock.instant()).thenCompose(pending -> {
+                        held.set(pending.reservation());
+                        return recheck(passed, read, world, budget)
+                            .thenCompose(fresh -> repository.activateRetry(pending, observed.get().value(), clock.instant()))
+                            .thenCompose(active -> {
+                                held.set(active);
+                                return recheck(passed, read, world, budget).thenApply(fresh ->
+                                    new Resumed(this, active, fresh, () -> collector.apply(request).admission(), world, budget));
                             });
                     }));
             });

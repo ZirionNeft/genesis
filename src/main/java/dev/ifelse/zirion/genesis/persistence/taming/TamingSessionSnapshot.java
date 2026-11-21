@@ -30,6 +30,19 @@ public record TamingSessionSnapshot(UUID sessionId, UUID candidateId, UUID actor
         var state = resolver.start();
         return new TamingSessionSnapshot(session, candidate, actor, state, now, Optional.empty(), state.trust(), Map.of());
     }
+    void checkRetry(UUID nextSession, Instant now) {
+        Objects.requireNonNull(nextSession); Objects.requireNonNull(now);
+        if (nextSession.equals(sessionId) || state.outcome() != TamingResolver.Outcome.INTERRUPTED)
+            throw new IllegalArgumentException("A new session requires an interrupted attempt");
+        if (now.isBefore(retryAt.orElseThrow())) throw new IllegalStateException("Taming retry cooldown has not expired");
+    }
+    /** New attempt identity; candidate, actor, seed and retained definitions remain unchanged. */
+    public TamingSessionSnapshot retry(UUID nextSession, Instant now, int currentFear) {
+        checkRetry(nextSession, now);
+        var next = new TamingResolver(state.context()).retry(state, currentFear);
+        if (next.trust() != retainedTrust) throw new IllegalArgumentException("Retained trust differs");
+        return new TamingSessionSnapshot(nextSession, candidateId, actorId, next, now, Optional.empty(), retainedTrust, extensions);
+    }
     /** Persist a server-produced resolver transition; this does not debit proposed food or qualify world facts. */
     public TamingSessionSnapshot after(TamingResolver.Result transition, Instant now) {
         if (now.isBefore(updatedAt)) throw new IllegalArgumentException("Session time moved backwards");

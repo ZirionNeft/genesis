@@ -93,6 +93,19 @@ public final class TamingResolver {
         return new State(context, context.policy().initialTrust(), context.policy().initialFear(), 0, Map.of(), Outcome.ACTIVE);
     }
 
+    /** A new attempt after interruption. The adapter owns cooldown, fresh rights and authoritative current fear. */
+    public State retry(State interrupted, int currentFear) {
+        own(interrupted);
+        if (!context.policy().enabled() || interrupted.outcome() != Outcome.INTERRUPTED)
+            throw new IllegalArgumentException("Only an interrupted enabled contact can retry");
+        if (currentFear < 0 || currentFear >= context.policy().failureFearThreshold())
+            throw new IllegalArgumentException("Current fear does not permit a new attempt");
+        var active = new State(context, interrupted.trust(), interrupted.fear(), interrupted.turns(), interrupted.uses(), Outcome.ACTIVE);
+        int retained = ((Interrupted) interrupt(active)).retainedTrust();
+        // Preserve the entire context, including contactSeed; interruption never grants another draw.
+        return new State(context, retained, currentFear, 0, Map.of(), Outcome.ACTIVE);
+    }
+
     /** Calculated from retained server state, never from an action's client-supplied cue. */
     public Cue cue(State state) {
         own(state);
