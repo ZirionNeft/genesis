@@ -147,6 +147,10 @@ public final class SqliteLedger implements StateLedger {
             Receipt receipt = transaction(() -> {
                 var prior = lookupReceipt(proposal.operation(), identityHash, proposalHash);
                 if (prior.isPresent()) return prior.get(); // Check retry BEFORE current-record CAS: later operations may have advanced it.
+                for (var condition : proposal.preconditions().entrySet()) {
+                    if (!readRow(condition.getKey()).map(Row::version).equals(Optional.of(condition.getValue())))
+                        throw new LedgerConflict(PRECONDITION_CHANGED);
+                }
                 try (var statement = connection.prepareStatement("INSERT INTO operations VALUES (?,?,?,?)")) {
                     statement.setString(1, proposal.operation().id().toString()); statement.setBytes(2, identityHash); statement.setBytes(3, proposalHash);
                     statement.setBytes(4, proposal.result().copy()); statement.executeUpdate();
@@ -199,11 +203,20 @@ public final class SqliteLedger implements StateLedger {
         }
     }
     @Override public CompletableFuture<List<Pending>> pending(int limit) {
-        if (limit <= 0) throw new IllegalArgumentException("Positive page size required");
+        return pendingAfter(0, Set.of(), limit);
+    }
+
+    @Override public CompletableFuture<List<Pending>> pendingAfter(long sequence, Set<ContentId> topics, int limit) {
+        if (sequence < 0 || limit <= 0) throw new IllegalArgumentException("Invalid outbox page");
+        var filter = List.copyOf(topics);
         return submit(() -> {
             var events = new ArrayList<Pending>();
-            try (var statement = connection.prepareStatement("SELECT sequence,operation_id,event_id,topic,format_id,format_version,payload FROM outbox WHERE delivered=0 ORDER BY sequence LIMIT ?")) {
-                statement.setInt(1, limit);
+            String sql = "SELECT sequence,operation_id,event_id,topic,format_id,format_version,payload FROM outbox WHERE delivered=0 AND sequence>?";
+            if (!filter.isEmpty()) sql += " AND topic IN (" + String.join(",", Collections.nCopies(filter.size(), "?")) + ")";
+            try (var statement = connection.prepareStatement(sql + " ORDER BY sequence LIMIT ?")) {
+                statement.setLong(1, sequence);
+                for (int i = 0; i < filter.size(); i++) statement.setString(i + 2, filter.get(i).toString());
+                statement.setInt(filter.size() + 2, limit);
                 try (var result = statement.executeQuery()) { while (result.next()) events.add(new Pending(result.getLong(1), UUID.fromString(result.getString(2)),
                         new Event(UUID.fromString(result.getString(3)), ContentId.parse(result.getString(4)), new RulesetVersion(ContentId.parse(result.getString(5)), result.getInt(6)), new ImmutableBytes(result.getBytes(7))))); }
             }
@@ -268,6 +281,13 @@ public final class SqliteLedger implements StateLedger {
             out.writeInt(proposal.events().size());
             for (var event : proposal.events()) { text(out, event.id()); text(out, event.topic()); format(out, event.format()); bytes(out, event.payload()); }
             bytes(out, proposal.result());
+            if (!proposal.preconditions().isEmpty()) {
+                out.writeInt(proposal.preconditions().size());
+                for (var condition : new TreeMap<>(proposal.preconditions()).entrySet()) {
+                    text(out, condition.getKey().kind()); text(out, condition.getKey().id());
+                    out.writeLong(condition.getValue().revision()); out.writeLong(condition.getValue().activationEpoch());
+                }
+            }
         });
     }
     @FunctionalInterface private interface Encoding { void write(DataOutputStream out) throws IOException; }
