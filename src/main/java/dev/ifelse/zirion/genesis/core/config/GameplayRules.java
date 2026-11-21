@@ -7,11 +7,21 @@ import dev.ifelse.zirion.genesis.core.taming.TamingRules;
 
 import java.util.List;
 import java.util.Objects;
+import java.time.Duration;
 
-/** Pinned normative source. Mutation order and taming definitions are executable; other gameplay resolvers remain separate work. */
-public record GameplayRules(RulesetVersion reference, String sha256, List<Category> mutationOrder, TamingRules taming, ImmutableBytes source) {
+/** Pinned normative source and the rules currently used by the implementation. */
+public record GameplayRules(RulesetVersion reference, String sha256, List<Category> mutationOrder, TamingRules taming,
+                            GeneticScan geneticScan, ImmutableBytes source) {
+    public record GeneticScan(Duration duration, Duration cooldown, int pairsPerScan, int maxScans) {
+        public GeneticScan {
+            if (duration.isNegative() || duration.isZero() || cooldown.isNegative() || cooldown.isZero()
+                    || pairsPerScan <= 0 || maxScans <= 0) throw new IllegalArgumentException("Invalid genetic scan rules");
+        }
+    }
+
     public GameplayRules {
         Objects.requireNonNull(reference); Objects.requireNonNull(sha256); Objects.requireNonNull(source); Objects.requireNonNull(taming);
+        Objects.requireNonNull(geneticScan);
         mutationOrder = List.copyOf(mutationOrder);
         if (!mutationOrder.equals(List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC))) {
             throw new IllegalArgumentException("Unsupported gameplay mutation order");

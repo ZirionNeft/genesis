@@ -60,3 +60,14 @@ genesis.retaming.description = Tame a released Genesis wolf
 genesis.retaming.action = start, status, cancel, auto, or an action name
 genesis.retaming.turn = Turn number from the last status message
 genesis.retaming.result = Genesis taming: {result}.
+
+genesis.scan.description = Scan the genes of your Genesis companion
+genesis.scan.action = Start or cancel a genetic scan
+genesis.scan.usage = Use /genesisscan start or /genesisscan cancel.
+genesis.scan.denied = This creature cannot be scanned right now.
+genesis.scan.busy = A genetic scan is already in progress.
+genesis.scan.idle = There is no active genetic scan.
+genesis.scan.started = Genetic scan started. Stay close and keep the companion in view.
+genesis.scan.cancelled = Genetic scan cancelled.
+genesis.scan.cooldown = Wait for the genetic scan cooldown to finish.
+genesis.scan.complete = Genetic scan complete. Your research was saved.
