@@ -1,0 +1,83 @@
+Group {
+  Anchor: (Width: 640, Height: 346);
+  Background: #1d2733;
+  Padding: (Full: 24);
+  LayoutMode: Top;
+
+  Label #Title {
+    Anchor: (Height: 40);
+    Style: (FontSize: 25, TextColor: #e2cda5);
+  }
+
+  Group {
+    Anchor: (Height: 66);
+    LayoutMode: Left;
+
+    Group {
+      FlexWeight: 1;
+      LayoutMode: Top;
+
+      Label #SpeciesLabel {
+        Anchor: (Height: 24);
+        Style: (FontSize: 14, TextColor: #9ab1c7);
+      }
+
+      Label #Species {
+        Anchor: (Height: 31);
+        Style: (FontSize: 20, TextColor: #dce8f4);
+      }
+    }
+
+    Group {
+      FlexWeight: 1;
+      LayoutMode: Top;
+
+      Label #FamilyLabel {
+        Anchor: (Height: 24);
+        Style: (FontSize: 14, TextColor: #9ab1c7);
+      }
+
+      Label #Family {
+        Anchor: (Height: 31);
+        Style: (FontSize: 20, TextColor: #dce8f4);
+      }
+    }
+  }
+
+  Label #TraitsLabel {
+    Anchor: (Height: 24);
+    Style: (FontSize: 14, TextColor: #9ab1c7);
+  }
+
+  Label #Traits {
+    Anchor: (Height: 52);
+    Style: (FontSize: 17, TextColor: #dce8f4, Wrap: true);
+  }
+
+  Group {
+    Anchor: (Height: 74);
+    Background: #283646;
+    Padding: (Full: 12);
+    LayoutMode: Left;
+
+    Label #CueIcon {
+      Anchor: (Width: 45);
+      Style: (FontSize: 24, TextColor: #e2cda5, VerticalAlignment: Center);
+    }
+
+    Group {
+      FlexWeight: 1;
+      LayoutMode: Top;
+
+      Label #CueLabel {
+        Anchor: (Height: 22);
+        Style: (FontSize: 14, TextColor: #9ab1c7);
+      }
+
+      Label #Cue {
+        Anchor: (Height: 26);
+        Style: (FontSize: 18, TextColor: #dce8f4);
+      }
+    }
+  }
+}

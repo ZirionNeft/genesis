@@ -345,6 +345,43 @@ public final class TamingRepository {
     public CompletableFuture<Optional<StoredCandidate>> loadCandidate(UUID candidateId) {
         return ledger.read(candidateKey(candidateId)).thenApplyAsync(row -> row.map(value -> candidate(value).stored()), codecExecutor);
     }
+    private static final RulesetVersion WILD_OBSERVATION = new RulesetVersion(id("wild_observation"), 1);
+
+    private static ImmutableBytes observationScope(UUID actor, UUID candidate) {
+        return SnapshotBinary.encode(0x574f4253, out -> { out.uuid(actor); out.uuid(candidate); });
+    }
+
+    private static Key observationKey(ImmutableBytes scope) {
+        return new Key(WILD_OBSERVATION.id(), UUID.nameUUIDFromBytes(scope.copy()));
+    }
+
+    public CompletableFuture<Boolean> hasObserved(UUID actor, UUID candidate) {
+        var scope = observationScope(actor, candidate);
+        return ledger.read(observationKey(scope)).thenApply(found -> found.filter(row ->
+                row.format().equals(WILD_OBSERVATION) && row.payload().equals(scope)).isPresent());
+    }
+
+    /** A wild scan shares the candidate CAS fence used by adoption. */
+    public static Map<Key, Version> wildScanPrecondition(StoredCandidate candidate) {
+        return Map.of(candidateKey(candidate.snapshot().candidate().candidateId()), candidate.version());
+    }
+
+    private CompletableFuture<Receipt> commitObservation(OperationKey operation, UUID candidate,
+                                                         List<Change> changes, ImmutableBytes result) {
+        var scope = observationScope(operation.actor(), candidate);
+        var key = observationKey(scope);
+        return ledger.read(key).thenCompose(found -> {
+            if (found.isPresent()) {
+                format(found.orElseThrow(), WILD_OBSERVATION, false);
+                if (!found.orElseThrow().payload().equals(scope)) throw new IllegalStateException("Observation scope differs");
+                return commit(new Commit(operation, changes, List.of(), result));
+            }
+            var writes = new ArrayList<>(changes);
+            writes.add(new Change(key, Optional.empty(), 0, WILD_OBSERVATION, scope, Optional.empty()));
+            return commit(new Commit(operation, writes, List.of(), result));
+        });
+    }
+
     /** Supplier runs only for a missing candidate, off tick. Existing persisted identity wins over new seeds/IDs/policies. */
     public CompletableFuture<StoredCandidate> observe(UUID operationId, UUID actor, NpcIdentity npc, ContentId founder,
                                                         Supplier<CandidateSnapshot> proposal) {
@@ -358,7 +395,7 @@ public final class TamingRepository {
                 if (!value.npc().equals(npc) || !value.founder().equals(founder)) throw new IllegalArgumentException("Observation proposal identity differs");
                 var bytes = TamingSnapshots.candidate(snapshot);
                 var change = new Change(candidateKey(value.candidateId()), Optional.empty(), 0, TamingSnapshots.CANDIDATE, bytes, Optional.of(npc));
-                return commit(new Commit(operation, List.of(change), List.of(), bytes))
+                return commitObservation(operation, value.candidateId(), List.of(change), bytes)
                         .thenComposeAsync(receipt -> observedReceipt(receipt, npc, founder), codecExecutor)
                         .exceptionallyComposeAsync(failure -> {
                             if (!(cause(failure) instanceof LedgerConflict conflict) || conflict.reason() != LedgerConflict.Reason.NPC_ALREADY_BOUND
@@ -377,8 +414,16 @@ public final class TamingRepository {
     }
     private CompletableFuture<StoredCandidate> rememberObservation(OperationKey operation, CandidateRow row, NpcIdentity npc, ContentId founder) {
         sameNpc(row.snapshot(), npc, founder);
-        return commit(new Commit(operation, List.of(), List.of(), row.row().payload()))
-                .thenComposeAsync(receipt -> observedReceipt(receipt, npc, founder), codecExecutor);
+        return commitObservation(operation, row.snapshot().candidate().candidateId(), List.of(), row.row().payload())
+                .thenComposeAsync(receipt -> observedReceipt(receipt, npc, founder), codecExecutor)
+                .exceptionallyComposeAsync(failure -> {
+                    if (cause(failure) instanceof LedgerConflict conflict && conflict.reason() == LedgerConflict.Reason.STALE_VERSION)
+                        return ledger.lookup(operation).thenCompose(prior -> prior.isPresent()
+                                ? observedReceipt(prior.orElseThrow(), npc, founder)
+                                : commitObservation(operation, row.snapshot().candidate().candidateId(), List.of(), row.row().payload())
+                                        .thenCompose(receipt -> observedReceipt(receipt, npc, founder)));
+                    return CompletableFuture.failedFuture(cause(failure));
+                }, codecExecutor);
     }
     private CompletableFuture<StoredCandidate> observedReceipt(Receipt receipt, NpcIdentity npc, ContentId founder) {
         var snapshot = TamingSnapshots.candidate(receipt.result()); sameNpc(snapshot, npc, founder);

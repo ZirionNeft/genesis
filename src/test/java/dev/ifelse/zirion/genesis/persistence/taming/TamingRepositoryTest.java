@@ -3,11 +3,17 @@ package dev.ifelse.zirion.genesis.persistence.taming;
 import com.google.gson.JsonParser;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
+import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
+import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
+import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
+import dev.ifelse.zirion.genesis.persistence.knowledge.KnowledgeRepository;
 import dev.ifelse.zirion.genesis.core.genetics.*;
 import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.*;
 import dev.ifelse.zirion.genesis.core.taming.*;
+import dev.ifelse.zirion.genesis.core.wild.BlackWolfWildPolicy;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,6 +37,86 @@ class TamingRepositoryTest {
     static Throwable failed(CompletableFuture<?> future) { return assertThrows(ExecutionException.class, () -> future.get(20, TimeUnit.SECONDS)).getCause(); }
     static void close(SqliteLedger ledger) throws Exception { await(ledger.closeAsync()); }
 
+    @Test void blackWolfPolicyAndAffinitySurviveRepeatedObservationAndReopen() throws Exception {
+        var policy = BlackWolfWildPolicy.create(BUNDLE);
+        policy.validate(BUNDLE);
+        assertEquals(22, policy.founders().get(WOLF).genes().size());
+        var rules = BUNDLE.gameplayRules().observation();
+        assertEquals(java.time.Duration.ofSeconds(8), rules.duration());
+        assertEquals(16, rules.rangeBlocks());
+        var ordinary = new NpcIdentity(NPC.provider(), new UUID(0, 1), new UUID(0, 1));
+        var tagged = new NpcIdentity(NPC.provider(), new UUID(0, 1), new UUID(0, 6));
+        assertEquals(WildGenomeGenerator.Affinity.ORDINARY, BlackWolfWildPolicy.affinity(ordinary));
+        assertEquals(WildGenomeGenerator.Affinity.AFFINITY_TAGGED, BlackWolfWildPolicy.affinity(tagged));
+
+        var config = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot();
+        var generator = new WildGenomeGenerator(config.wildContext(policy));
+        var request = new WildGenomeGenerator.Request(tagged, CANDIDATE, WOLF, BlackWolfWildPolicy.affinity(tagged), 954);
+        var ledger = create();
+        var first = await(repo(ledger).observe(operation(), ACTOR, tagged, WOLF,
+                () -> new CandidateSnapshot(generator.observe(request, Optional.empty()), Map.of())));
+        close(ledger);
+        ledger = reopen();
+        try {
+            var repository = repo(ledger);
+            var other = UUID.randomUUID();
+            assertTrue(await(repository.hasObserved(ACTOR, CANDIDATE)));
+            assertFalse(await(repository.hasObserved(other, CANDIDATE)));
+            assertFalse(await(repository.hasObserved(ACTOR, UUID.randomUUID())));
+            var repeated = await(repository.observe(operation(), other, tagged, WOLF,
+                    () -> { throw new AssertionError("Existing wolf was rolled again"); }));
+            assertTrue(await(repository.hasObserved(other, CANDIDATE)));
+            assertEquals(request, repeated.snapshot().candidate().replay().request());
+            assertEquals(policy.reference(), repeated.snapshot().candidate().replay().context().policy().reference());
+            assertEquals(first.version(), repeated.version());
+            assertEquals(TamingSnapshots.candidate(first.snapshot()), TamingSnapshots.candidate(repeated.snapshot()));
+            assertTrue(await(ledger.pending(10)).isEmpty());
+        } finally {
+            close(ledger);
+        }
+    }
+    @Test void wildScanOnlyRevealsStudiedPairsForThisViewerAndSubject() throws Exception {
+        var ledger = create();
+        try {
+            var saved = observe(repo(ledger));
+            var candidate = saved.snapshot().candidate();
+            var config = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot();
+            var policy = config.knowledgeService();
+            var knowledge = new KnowledgeRepository(ledger, policy, Runnable::run);
+            var blueprint = new GenesisBlueprint(BUNDLE.expressionRules().references(), candidate.form().historicalForm(),
+                    candidate.genome(), candidate.replay().request().seed(), List.of());
+            var wild = new KnowledgeSubject(KnowledgeSubject.Kind.WILD_CANDIDATE, candidate.candidateId());
+            var permissions = Set.of(DisclosureAccess.Permission.RECORD_ANALYSIS, DisclosureAccess.Permission.READ_ANALYSIS);
+            var access = new DisclosureAccess(ACTOR, wild, 0, permissions);
+            await(knowledge.completeScan(operation(), blueprint, access, CLOCK, CLOCK.plus(policy.geneticScan().duration()),
+                    TamingRepository.wildScanPrecondition(saved)));
+            var partial = await(knowledge.analysis(blueprint, access));
+            assertEquals(policy.geneticScan().pairsPerScan(), partial.knownGenes().size());
+            assertFalse(partial.complete());
+            partial.knownGenes().forEach((gene, pair) -> assertEquals(candidate.genome().genes().get(gene), pair));
+            assertTrue(await(knowledge.analysis(blueprint, new DisclosureAccess(UUID.randomUUID(), wild, 0, permissions)))
+                    .knownGenes().isEmpty());
+            var creature = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, wild.id());
+            assertTrue(await(knowledge.analysis(blueprint, new DisclosureAccess(ACTOR, creature, 0, permissions)))
+                    .knownGenes().isEmpty());
+
+            var fence = TamingRepository.wildScanPrecondition(saved);
+            var row = await(ledger.read(fence.keySet().iterator().next())).orElseThrow();
+            var update = new Change(row.key(), Optional.of(row.version()), row.version().activationEpoch(),
+                    row.format(), row.payload(), row.npc());
+            var operation = new OperationKey(operation(), ACTOR, ContentId.parse("genesis:test_candidate_update"), row.payload());
+            await(ledger.commit(new Commit(operation, List.of(update), List.of(), row.payload())));
+
+            var nextStart = await(knowledge.nextScanStart(ACTOR));
+            var rejection = assertInstanceOf(LedgerConflict.class, failed(knowledge.completeScan(operation(),
+                    blueprint, access, nextStart, nextStart.plus(policy.geneticScan().duration()), fence)));
+            assertEquals(LedgerConflict.Reason.PRECONDITION_CHANGED, rejection.reason());
+            assertEquals(nextStart, await(knowledge.nextScanStart(ACTOR)));
+            assertEquals(partial.knownGenes(), await(knowledge.analysis(blueprint, access)).knownGenes());
+        } finally {
+            close(ledger);
+        }
+    }
     @Test void candidateGenomeReplayDefinitionsAndOpaqueExtensionsRoundTripWithoutCurrentConfig() {
         var candidate = candidate(); var bytes = TamingSnapshots.candidate(candidate); var decoded = TamingSnapshots.candidate(bytes);
         assertEquals(candidate.candidate().genome(), decoded.candidate().genome()); assertEquals(candidate.candidate().form(), decoded.candidate().form());

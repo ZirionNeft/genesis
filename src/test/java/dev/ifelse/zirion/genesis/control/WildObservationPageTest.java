@@ -1,0 +1,69 @@
+package dev.ifelse.zirion.genesis.control;
+
+import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
+import dev.ifelse.zirion.genesis.control.WildObservationPage.Cue;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WildObservationPageTest {
+    @Test
+    void registersPositionalResearchSubcommandsAlongsideBareObservation() {
+        var command = new WildObservationCommand(null, () -> null, () -> null);
+
+        assertEquals("genesis.research.observe", command.getPermission());
+        assertTrue(command.getRequiredArguments().isEmpty());
+        assertEquals("genesis.research.scan", command.getSubCommand("scan").getPermission());
+        assertEquals("genesis.research.scan", command.getSubCommand("card").getPermission());
+    }
+
+    @Test
+    void translatesSupportedNativeStatesAndKeepsUnknownStatesNeutral() {
+        assertEquals(Cue.CALM, Cue.fromNativeState("Idle.Default"));
+        assertEquals(Cue.RESTING, Cue.fromNativeState("Sleep.Nap"));
+        assertEquals(Cue.SEARCHING, Cue.fromNativeState("Search.Investigate"));
+        assertEquals(Cue.ALERT, Cue.fromNativeState("Alerted.Default"));
+        assertFalse(WildObservationCommand.eligible(Cue.fromNativeState("Combat.Maybe")));
+        assertTrue(WildObservationCommand.eligible(Cue.fromNativeState("Sleep.Nap")));
+        assertEquals(Cue.COMBAT, Cue.fromNativeState("Combat.Chase"));
+        assertEquals(Cue.FLEEING, Cue.fromNativeState("Panic"));
+        assertEquals(Cue.RETURNING, Cue.fromNativeState("ReturnHome.Default"));
+        assertEquals(Cue.UNKNOWN, Cue.fromNativeState("Foreign.CustomState"));
+        assertEquals(Cue.UNKNOWN, Cue.fromNativeState(null));
+    }
+
+    @Test
+    void sleepingObservationTakesHalfAgainAsLongAndEmitsMonotonicMilestones() {
+        var awake = new WildObservationCommand.Progress(0, 8_000, false);
+        assertEquals(25, awake.update(2_000, false));
+        assertEquals(0, awake.update(3_000, false));
+        assertEquals(50, awake.update(4_000, false));
+        assertEquals(100, awake.update(8_000, false));
+
+        var asleep = new WildObservationCommand.Progress(0, 8_000, true);
+        assertEquals(25, asleep.update(3_000, true));
+        assertEquals(50, asleep.update(8_000, true));
+        assertEquals(75, asleep.update(9_000, true));
+        assertEquals(100, asleep.update(12_000, true));
+
+        var mixed = new WildObservationCommand.Progress(0, 8_000, false);
+        assertEquals(50, mixed.update(4_000, true));
+        assertEquals(75, mixed.update(7_000, true));
+        assertEquals(100, mixed.update(10_000, false));
+    }
+
+    @Test
+    void onlySendsThePublicCardFieldsToTheClient() {
+        var builder = new UICommandBuilder();
+        new WildObservationPage(null, true, Cue.ALERT).build(builder);
+
+        var fields = Arrays.stream(builder.getCommands()).skip(1).map(command -> command.selector).toList();
+        assertEquals(List.of("#Title.Text", "#SpeciesLabel.Text", "#Species.Text", "#FamilyLabel.Text", "#Family.Text",
+                "#TraitsLabel.Text", "#Traits.Text", "#CueLabel.Text", "#CueIcon.Text", "#Cue.Text"), fields);
+    }
+}
