@@ -4,6 +4,8 @@ import dev.ifelse.zirion.genesis.core.knowledge.*;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.*;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
+import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
+import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
@@ -22,6 +24,58 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class KnowledgeRepositoryTest {
     @TempDir Path directory;
+
+    @Test void familyCountsCompleteDistinctWildGenotypesAcrossSubjectsAndRestarts() {
+        var family = WOLF.genome().familyId();
+        var pairs = new TreeMap<>(WOLF.genome().genes());
+        var alternative = new AllelePair(ContentId.parse("genesis:plain"), ContentId.parse("genesis:spotted"));
+        if (alternative.equals(pairs.get(PATTERN)))
+            alternative = new AllelePair(ContentId.parse("genesis:plain"), ContentId.parse("genesis:plain"));
+        pairs.put(PATTERN, alternative);
+        var variant = new GenesisBlueprint(WOLF.references(), WOLF.historicalForm(),
+                BUNDLE.families().get(family).createGenome(pairs), WOLF.visualSeed(), List.of());
+        var sameGenotype = new GenesisBlueprint(WOLF.references(), WOLF.historicalForm(), WOLF.genome(),
+                WOLF.visualSeed() + 1, List.of());
+        var otherWild = access(VIEWER, new KnowledgeSubject(KnowledgeSubject.Kind.WILD_CANDIDATE, UUID.randomUUID()));
+        var variantWild = access(VIEWER, new KnowledgeSubject(KnowledgeSubject.Kind.WILD_CANDIDATE, UUID.randomUUID()));
+        var owned = access(VIEWER, new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, UUID.randomUUID()));
+        var runtime = open(directory);
+        try {
+            var start = Instant.parse("2026-11-20T12:00:00Z");
+            var end = start.plus(POLICY.geneticScan().duration());
+            runtime.useKnowledge(POLICY, repo -> repo.completeScan(UUID.randomUUID(), WOLF, ACCESS, start, end)).join();
+            assertEquals(0L, runtime.useKnowledge(POLICY, repo -> repo.wildProfiles(VIEWER, family)).join());
+
+            var operation = UUID.randomUUID();
+            var almostAll = new TreeSet<>(WOLF.genome().genes().keySet());
+            almostAll.pollLast();
+            runtime.useKnowledge(POLICY, repo -> repo.analyze(UUID.randomUUID(), WOLF, ACCESS, almostAll)).join();
+            var next = end.plus(POLICY.geneticScan().cooldown());
+            var finish = next.plus(POLICY.geneticScan().duration());
+            var missingCandidate = new Key(ContentId.parse("test:candidate"), UUID.randomUUID());
+            assertThrows(CompletionException.class, () -> runtime.useKnowledge(POLICY, repo ->
+                    repo.completeScan(operation, WOLF, ACCESS, next, finish, Map.of(missingCandidate, new Version(0, 0)))).join());
+            assertEquals(0L, runtime.useKnowledge(POLICY, repo -> repo.wildProfiles(VIEWER, family)).join());
+            assertEquals(next, runtime.useKnowledge(POLICY, repo -> repo.nextScanStart(VIEWER)).join());
+            var first = runtime.useKnowledge(POLICY, repo -> repo.completeScan(operation, WOLF, ACCESS, next, finish));
+            var replay = runtime.useKnowledge(POLICY, repo -> repo.completeScan(operation, WOLF, ACCESS, next, finish));
+            var duplicate = runtime.useKnowledge(POLICY, repo -> repo.analyze(UUID.randomUUID(), sameGenotype, otherWild,
+                    sameGenotype.genome().genes().keySet()));
+            var distinct = runtime.useKnowledge(POLICY, repo -> repo.analyze(UUID.randomUUID(), variant, variantWild,
+                    variant.genome().genes().keySet()));
+            CompletableFuture.allOf(first, replay, duplicate, distinct).orTimeout(20, TimeUnit.SECONDS).join();
+            assertEquals(first.join(), replay.join());
+            runtime.useKnowledge(POLICY, repo -> repo.analyze(UUID.randomUUID(), variant, owned, variant.genome().genes().keySet())).join();
+            assertEquals(2L, runtime.useKnowledge(POLICY, repo -> repo.wildProfiles(VIEWER, family)).join());
+        } finally { runtime.closeAsync().join(); }
+
+        var restarted = open(directory);
+        try {
+            assertEquals(2L, restarted.useKnowledge(POLICY, repo -> repo.wildProfiles(VIEWER, family)).join());
+            assertEquals(0L, restarted.useKnowledge(POLICY, repo -> repo.wildProfiles(UUID.randomUUID(), family)).join());
+            assertEquals(0L, restarted.useKnowledge(POLICY, repo -> repo.wildProfiles(VIEWER, ContentId.parse("test:other"))).join());
+        } finally { restarted.closeAsync().join(); }
+    }
 
     @Test void staleOwnershipPreconditionCannotPublishScanOrStartCooldown() {
         var options = BUNDLE.defaults().storage().sqlite();

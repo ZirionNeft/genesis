@@ -6,13 +6,19 @@ import com.google.gson.JsonParser;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
+import dev.ifelse.zirion.genesis.core.genetics.v2.Genome;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSnapshot;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.*;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -21,6 +27,8 @@ import java.util.UUID;
 final class KnowledgeRecords {
     static final RulesetVersion FORMAT = new RulesetVersion(ContentId.parse("genesis:knowledge_record"), 1);
     static final RulesetVersion SCAN_COOLDOWN = new RulesetVersion(ContentId.parse("genesis:scan_cooldown"), 1);
+    static final RulesetVersion FAMILY_PROGRESS = new RulesetVersion(ContentId.parse("genesis:family_research"), 1);
+    static final RulesetVersion WILD_PROFILE = new RulesetVersion(ContentId.parse("genesis:family_wild_profile"), 1);
     private static final int MAX_PAYLOAD = 1_048_576;
 
     private KnowledgeRecords() {}
@@ -41,6 +49,51 @@ final class KnowledgeRecords {
     }
 
     static Key scanKey(UUID viewer) { return new Key(SCAN_COOLDOWN.id(), viewer); }
+
+    static Key familyKey(UUID viewer, ContentId family) {
+        return new Key(FAMILY_PROGRESS.id(), UUID.nameUUIDFromBytes(bytes(familyScope(viewer, family)).copy()));
+    }
+
+    static ImmutableBytes profile(UUID viewer, Genome genome) {
+        var scope = familyScope(viewer, genome.familyId());
+        var genotype = new JsonArray();
+        genotype.add(genome.geneSchema().sha256());
+        genome.genes().forEach((gene, pair) -> {
+            genotype.add(gene.toString());
+            genotype.add(pair.first().toString());
+            genotype.add(pair.second().toString());
+        });
+        try {
+            scope.add(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes(genotype).copy())));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return bytes(scope);
+    }
+
+    private static JsonArray familyScope(UUID viewer, ContentId family) {
+        var scope = new JsonArray();
+        scope.add(viewer.toString());
+        scope.add(family.toString());
+        return scope;
+    }
+
+    static long readFamily(Row row, UUID viewer, ContentId family) {
+        var scope = bytes(familyScope(viewer, family)).copy();
+        var payload = row.payload().copy();
+        if (!row.format().equals(FAMILY_PROGRESS) || row.npc().isPresent() || row.version().activationEpoch() != 0
+                || payload.length != scope.length + Long.BYTES || !Arrays.equals(payload, 0, scope.length, scope, 0, scope.length))
+            throw new IllegalArgumentException("Invalid family research record");
+        long count = ByteBuffer.wrap(payload, scope.length, Long.BYTES).getLong();
+        if (count <= 0 || count - 1 != row.version().revision())
+            throw new IllegalArgumentException("Invalid family research count");
+        return count;
+    }
+
+    static ImmutableBytes familyCount(UUID viewer, ContentId family, long count) {
+        var scope = bytes(familyScope(viewer, family)).copy();
+        return new ImmutableBytes(ByteBuffer.allocate(scope.length + Long.BYTES).put(scope).putLong(count).array());
+    }
 
     static ImmutableBytes encodeDeadline(Instant deadline) {
         return new ImmutableBytes(deadline.toString().getBytes(StandardCharsets.UTF_8));

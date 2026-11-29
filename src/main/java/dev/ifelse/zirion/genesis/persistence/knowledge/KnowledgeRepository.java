@@ -3,6 +3,7 @@ package dev.ifelse.zirion.genesis.persistence.knowledge;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.genetics.v2.Genome;
 import dev.ifelse.zirion.genesis.core.knowledge.*;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
@@ -60,7 +61,7 @@ public final class KnowledgeRepository {
         Function<KnowledgeSnapshot, KnowledgeService.Update> apply = current -> service.scan(blueprint, current, access);
         apply.apply(scope); // Authorize before journal replay.
         var operation = KnowledgeRecords.scanOperation(id, SCAN, scope, startedAt);
-        return merge(operation, scope, apply,
+        return merge(operation, scope, blueprint.genome(), apply,
                 Optional.of(new ScanTiming(startedAt, completedAt.plus(rules.cooldown()), Map.copyOf(preconditions))));
     }
 
@@ -75,10 +76,41 @@ public final class KnowledgeRepository {
         // Check access even for a journal replay. The identity describes this action independent of the previous facts.
         var delta = apply.apply(scope).next();
         var operation = KnowledgeRecords.operation(id, action, delta);
-        return merge(operation, scope, apply, Optional.empty());
+        return merge(operation, scope, blueprint.genome(), apply, Optional.empty());
     }
 
-    private CompletableFuture<Long> merge(OperationKey operation, KnowledgeSnapshot scope,
+    public CompletableFuture<Long> wildProfiles(UUID viewer, ContentId family) {
+        return ledger.read(KnowledgeRecords.familyKey(viewer, family)).thenApplyAsync(row ->
+                row.map(value -> KnowledgeRecords.readFamily(value, viewer, family)).orElse(0L), codecs);
+    }
+
+    private CompletableFuture<List<Change>> creditWildProfile(KnowledgeSnapshot knowledge, Genome genome) {
+        if (knowledge.subject().kind() != KnowledgeSubject.Kind.WILD_CANDIDATE
+                || !knowledge.analyzedGenes().equals(genome.genes().keySet()))
+            return CompletableFuture.completedFuture(List.of());
+        var viewer = knowledge.viewerId();
+        var family = genome.familyId();
+        var profile = KnowledgeRecords.profile(viewer, genome);
+        var profileKey = new Key(KnowledgeRecords.WILD_PROFILE.id(), UUID.nameUUIDFromBytes(profile.copy()));
+        var familyKey = KnowledgeRecords.familyKey(viewer, family);
+        return ledger.read(profileKey).thenCompose(found -> {
+            if (found.isPresent()) {
+                var marker = found.orElseThrow();
+                if (!marker.format().equals(KnowledgeRecords.WILD_PROFILE) || !marker.payload().equals(profile)
+                        || marker.version().revision() != 0 || marker.version().activationEpoch() != 0 || marker.npc().isPresent())
+                    throw new IllegalArgumentException("Invalid wild profile marker");
+                return CompletableFuture.completedFuture(List.of());
+            }
+            return ledger.read(familyKey).thenApply(current -> {
+                long total = current.map(row -> KnowledgeRecords.readFamily(row, viewer, family)).orElse(0L);
+                return List.of(new Change(profileKey, Optional.empty(), 0, KnowledgeRecords.WILD_PROFILE, profile, Optional.empty()),
+                        new Change(familyKey, current.map(Row::version), 0, KnowledgeRecords.FAMILY_PROGRESS,
+                                KnowledgeRecords.familyCount(viewer, family, Math.incrementExact(total)), Optional.empty()));
+            });
+        });
+    }
+
+    private CompletableFuture<Long> merge(OperationKey operation, KnowledgeSnapshot scope, Genome genome,
                                            Function<KnowledgeSnapshot, KnowledgeService.Update> apply, Optional<ScanTiming> timing) {
         return ledger.lookup(operation).thenComposeAsync(prior -> {
             if (prior.isPresent()) return CompletableFuture.completedFuture(revision(prior.orElseThrow()));
@@ -98,12 +130,17 @@ public final class KnowledgeRepository {
                             KnowledgeRecords.SCAN_COOLDOWN, KnowledgeRecords.encodeDeadline(value.nextStart()), Optional.empty())));
                 }
                 var result = new ImmutableBytes(ByteBuffer.allocate(Long.BYTES).putLong(update.next().revision()).array());
-                return new Commit(operation, changes, List.of(), result, timing.map(ScanTiming::preconditions).orElse(Map.of()));
-            }, codecs).thenCompose(ledger::commit).thenApply(KnowledgeRepository::revision)
+                var discovery = operation.action().equals(OBSERVE) ? CompletableFuture.<List<Change>>completedFuture(List.of())
+                        : creditWildProfile(update.next(), genome);
+                return discovery.thenApply(credit -> {
+                    changes.addAll(credit);
+                    return new Commit(operation, changes, List.of(), result, timing.map(ScanTiming::preconditions).orElse(Map.of()));
+                });
+            }, codecs).thenCompose(commit -> commit).thenCompose(ledger::commit).thenApply(KnowledgeRepository::revision)
                     .exceptionallyComposeAsync(error -> {
                         var cause = error instanceof CompletionException ? error.getCause() : error;
                         if (cause instanceof LedgerConflict conflict && (conflict.reason() == LedgerConflict.Reason.STALE_VERSION
-                                || conflict.reason() == LedgerConflict.Reason.PROPOSAL_CHANGED)) return merge(operation, scope, apply, timing);
+                                || conflict.reason() == LedgerConflict.Reason.PROPOSAL_CHANGED)) return merge(operation, scope, genome, apply, timing);
                         if (cause instanceof ScanCoolingDown) return ledger.lookup(operation).thenCompose(receipt -> receipt.isPresent()
                                 ? CompletableFuture.completedFuture(revision(receipt.orElseThrow())) : CompletableFuture.failedFuture(cause));
                         return CompletableFuture.failedFuture(cause);
