@@ -1,6 +1,7 @@
 package dev.ifelse.zirion.genesis.persistence;
 
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
+import dev.ifelse.zirion.genesis.persistence.breeding.BreedingRepository;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
@@ -36,6 +37,7 @@ public final class StorageRuntime {
     private FileLock lock;
     private SqliteLedger ledger;
     private TamingRepository repository;
+    private BreedingRepository breedingRepository;
     private static Thread daemon(Runnable r,String name) { var thread=new Thread(r,name); thread.setDaemon(true); return thread; }
     private StorageRuntime() {}
     public static StorageRuntime start(Path directory, ServerConfig.Storage config, Duration busyTimeout) {
@@ -87,6 +89,11 @@ public final class StorageRuntime {
         Objects.requireNonNull(policy);
         Objects.requireNonNull(work);
         return submit(() -> work.apply(new KnowledgeRepository(ledger, policy, codecs)));
+    }
+
+    public <T> CompletableFuture<T> useBreeding(Function<BreedingRepository, CompletableFuture<T>> work) {
+        Objects.requireNonNull(work);
+        return submit(() -> work.apply(breedingRepository));
     }
 
     private synchronized <T> CompletableFuture<T> submit(Supplier<CompletableFuture<T>> work) {
@@ -141,6 +148,7 @@ public final class StorageRuntime {
             Files.move(next,pin,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);syncDirectory(directory);
         }
         repository=TamingRepository.openRuntime(ledger,codecs).get();
+        breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
     }
     private record Selection(UUID id,String file,String phase) {}
     private static Selection read(Path pin) throws IOException {
