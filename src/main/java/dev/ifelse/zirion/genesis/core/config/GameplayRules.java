@@ -11,7 +11,17 @@ import java.time.Duration;
 
 /** Pinned normative source and the rules currently used by the implementation. */
 public record GameplayRules(RulesetVersion reference, String sha256, List<Category> mutationOrder, TamingRules taming,
-                            Observation observation, GeneticScan geneticScan, ImmutableBytes source) {
+                            Observation observation, GeneticScan geneticScan, Breeding breeding, ImmutableBytes source) {
+    public record Breeding(int minimumWelfare, int parentDistance, int shelter, int foodAndWater, int restingPlace,
+                           int safeSpace, int correct, int safe, int wrong) {
+        public Breeding {
+            if (minimumWelfare < 0 || minimumWelfare > 100 || parentDistance <= 0
+                    || shelter <= 0 || foodAndWater <= 0 || restingPlace <= 0 || safeSpace <= 0
+                    || (long) shelter + foodAndWater + restingPlace + safeSpace != 100
+                    || wrong < 0 || safe <= wrong || correct <= safe || correct > 100)
+                throw new IllegalArgumentException("Invalid breeding gameplay rules");
+        }
+    }
     public record Observation(Duration duration, int rangeBlocks) {
         public Observation {
             if (duration.isNegative() || duration.isZero() || rangeBlocks <= 0)
@@ -28,7 +38,7 @@ public record GameplayRules(RulesetVersion reference, String sha256, List<Catego
 
     public GameplayRules {
         Objects.requireNonNull(reference); Objects.requireNonNull(sha256); Objects.requireNonNull(source); Objects.requireNonNull(taming);
-        Objects.requireNonNull(observation); Objects.requireNonNull(geneticScan);
+        Objects.requireNonNull(observation); Objects.requireNonNull(geneticScan); Objects.requireNonNull(breeding);
         mutationOrder = List.copyOf(mutationOrder);
         if (!mutationOrder.equals(List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC))) {
             throw new IllegalArgumentException("Unsupported gameplay mutation order");

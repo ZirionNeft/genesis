@@ -97,9 +97,17 @@ final class GameplayRulesLoader {
         var scanRules = new GameplayRules.GeneticScan(Duration.ofSeconds(scan.field("timeSeconds").integer()),
                 Duration.ofSeconds(scan.field("repeatCooldownSeconds").integer()),
                 scan.field("completeGenePairsRevealedPerUse").integer(), scan.field("maxScansForFullGenotype").integer());
+        var breeding = rules.field("breeding");
+        var weights = breeding.field("environmentScore");
+        var scores = breeding.field("harmony").field("scores");
+        var breedingRules = new GameplayRules.Breeding(breeding.field("minimumWelfare").integer(),
+                breeding.field("parentDistanceMaxBlocks").integer(), weights.field("shelter").integer(),
+                weights.field("foodAndWater").integer(), weights.field("restingPlace").integer(),
+                weights.field("safeSpace").integer(), scores.field("correct").integer(), scores.field("safe").integer(),
+                scores.field("wrong").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
                 names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
-                observationRules, scanRules, source);
+                observationRules, scanRules, breedingRules, source);
     }
 
     private static JsonNode at(JsonNode node, String path) {
