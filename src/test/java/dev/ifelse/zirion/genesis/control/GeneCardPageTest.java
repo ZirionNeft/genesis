@@ -1,0 +1,52 @@
+package dev.ifelse.zirion.genesis.control;
+
+import com.google.gson.JsonParser;
+import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
+import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService.AnalysisView;
+import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class GeneCardPageTest {
+    private static final KnowledgeSubject SUBJECT = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, UUID.randomUUID());
+
+    @Test
+    void emitsOnlyRowsFromAnalysisAndIncludesBothCopiesOfTheAllele() {
+        var gene = ContentId.parse("genesis:temper");
+        var allele = ContentId.parse("genesis:cautious");
+        var builder = new UICommandBuilder();
+
+        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(gene, new AllelePair(allele, allele)), false)).build(builder);
+
+        assertEquals(1, rows(builder));
+        assertEquals("genesis:temper", value(builder, "#Pairs[0] #Gene.Text"));
+        assertEquals("genesis:cautious / genesis:cautious", value(builder, "#Pairs[0] #Pair.Text"));
+    }
+
+    @Test
+    void emptyAnalysisEmitsNoGeneRows() {
+        var builder = new UICommandBuilder();
+
+        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(), false)).build(builder);
+
+        assertEquals(0, rows(builder));
+        assertEquals("false", value(builder, "#Columns.Visible"));
+    }
+
+    private static long rows(UICommandBuilder builder) {
+        return Arrays.stream(builder.getCommands()).filter(command -> "#Pairs".equals(command.selector)).count();
+    }
+
+    private static String value(UICommandBuilder builder, String selector) {
+        var data = Arrays.stream(builder.getCommands()).filter(command -> selector.equals(command.selector))
+                .findFirst().orElseThrow().data;
+        return JsonParser.parseString(data).getAsJsonObject().get("0").getAsString();
+    }
+}

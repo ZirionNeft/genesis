@@ -1,0 +1,16 @@
+Group {
+  Anchor: (Height: 34, Bottom: 2);
+  LayoutMode: Left;
+  Background: #283646;
+  Padding: (Horizontal: 10);
+
+  Label #Gene {
+    Anchor: (Width: 220);
+    Style: (FontSize: 15, TextColor: #dce8f4, VerticalAlignment: Center);
+  }
+
+  Label #Pair {
+    FlexWeight: 1;
+    Style: (FontSize: 15, TextColor: #dce8f4, VerticalAlignment: Center);
+  }
+}
