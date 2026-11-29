@@ -62,8 +62,8 @@ genesis.retaming.turn = Turn number from the last status message
 genesis.retaming.result = Genesis taming: {result}.
 
 genesis.scan.description = Scan the genes of your Genesis companion
-genesis.scan.action = Start or cancel a scan, or open the gene card
-genesis.scan.usage = Use /genesisscan start, /genesisscan cancel, or /genesisscan card.
+genesis.scan.action = Scan, cancel, view, filter or export
+genesis.scan.usage = Use /genesisscan start, cancel, card, export, or filter --gene <gene>.
 genesis.scan.denied = This creature cannot be scanned right now.
 genesis.scan.busy = A genetic scan is already in progress.
 genesis.scan.idle = There is no active genetic scan.
@@ -108,3 +108,12 @@ genesis.observe.observeFirst = Observe this wild wolf before studying its genes.
 genesis.observe.scanStarted = Genetic scan started. Keep the wolf in sight.
 genesis.observe.scanCooldown = Wait for the genetic scan cooldown to finish.
 genesis.observe.scanEmpty = No gene pairs studied yet. Use /genesisobserve scan.
+genesis.scan.filterArgument = Gene ID, optionally followed by = and an allele ID
+genesis.scan.card.noMatch = No studied pairs match the filter.
+genesis.observe.filterDescription = Filter the studied pairs of an observed wolf
+genesis.observe.codeDescription = Read the full code if the server allows it
+genesis.observe.familyDescription = Show your wild genotype discoveries in this family
+genesis.observe.invalidFilter = Enter a namespaced gene ID, optionally followed by = and an allele ID.
+genesis.observe.familyProgress = Distinct wild genotypes fully analyzed in this family: {count}.
+genesis.code.title = GEN1 inheritance code
+genesis.code.copy = Select the code in the field to copy it.

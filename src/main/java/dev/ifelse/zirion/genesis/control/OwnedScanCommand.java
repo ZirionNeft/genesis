@@ -7,6 +7,7 @@ import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
+import com.hypixel.hytale.server.core.command.system.arguments.system.OptionalArg;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.entity.entities.Player;
@@ -22,9 +23,11 @@ import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
 import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
+import dev.ifelse.zirion.genesis.core.knowledge.GeneFilter;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.knowledge.KnowledgeRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredCandidate;
@@ -40,6 +43,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Timed scan of an already adopted NPC. No client-supplied subject, genes or timestamps. */
 final class OwnedScanCommand extends AbstractPlayerCommand {
@@ -51,6 +56,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     private final Map<UUID, Scan> active = new ConcurrentHashMap<>();
     private final RequiredArg<String> action =
             withRequiredArg("action", "server.genesis.scan.action", ArgTypes.STRING);
+    private final OptionalArg<String> gene = withOptionalArg("gene", "server.genesis.scan.filterArgument", ArgTypes.STRING);
 
     private record Pet(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                         Request request, ConfigurationRuntime.Snapshot configuration, StorageRuntime storage,
@@ -63,9 +69,9 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                     record.form().historicalForm(), record.genome(), record.replay().request().seed(), List.of());
         }
 
-        DisclosureAccess access(PlayerRef actor, DisclosureAccess.Permission permission) {
+        DisclosureAccess access(PlayerRef actor, DisclosureAccess.Permission... permissions) {
             var subject = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, candidate.snapshot().candidate().candidateId());
-            return new DisclosureAccess(actor.getUuid(), subject, ownership.version().revision(), Set.of(permission));
+            return new DisclosureAccess(actor.getUuid(), subject, ownership.version().revision(), Set.of(permissions));
         }
     }
 
@@ -83,7 +89,19 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                                      PlayerRef actor, World world) {
         switch (action.get(context).toLowerCase(java.util.Locale.ROOT)) {
             case "start" -> start(context, select(actor, world, store));
-            case "card" -> openCard(context, select(actor, world, store));
+            case "card" -> readTarget(context, select(actor, world, store), Optional.empty(), false);
+            case "export" -> readTarget(context, select(actor, world, store), Optional.empty(), true);
+            case "filter" -> {
+                GeneFilter filter;
+                try {
+                    if (!gene.provided(context)) { report(context, "usage"); return; }
+                    filter = GeneFilter.parse(gene.get(context));
+                } catch (IllegalArgumentException invalid) {
+                    report(context, "usage");
+                    return;
+                }
+                readTarget(context, select(actor, world, store), Optional.of(filter), false);
+            }
             case "cancel" -> {
                 var scan = active.get(actor.getUuid());
                 if (scan != null && scan.committing().get()) {
@@ -173,11 +191,11 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 .whenCompleteAsync((revision, failure) -> {
                     if (!active.remove(pet.actor().getUuid(), scan) || !valid(pet, found.ownership())) return;
                     report(context, failure == null ? "complete" : "denied");
-                    if (failure == null) showCard(context, pet, found);
+                    if (failure == null) showCard(context, pet, found, Optional.empty());
                 }, pet.world());
     }
 
-    private void openCard(CommandContext context, Pet pet) {
+    private void readTarget(CommandContext context, Pet pet, Optional<GeneFilter> filter, boolean export) {
         if (pet == null) {
             report(context, "denied");
             return;
@@ -187,13 +205,33 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 report(context, "denied");
                 return;
             }
-            showCard(context, pet, found);
+            if (export) {
+                var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_FULL_CODE,
+                        DisclosureAccess.Permission.EXPORT_OWN_CODE);
+                deliver(context, pet, found, repo -> repo.exportOwnCode(found.blueprint(), access), code -> {
+                    var ref = pet.actor().getReference();
+                    var player = pet.store().getComponent(ref, Player.getComponentType());
+                    if (player != null) player.getPageManager().openCustomPage(ref, pet.store(), new GenesisCodePage(pet.actor(), code));
+                });
+            } else showCard(context, pet, found, filter);
         }, pet.world());
     }
 
-    private void showCard(CommandContext context, Pet pet, Target found) {
+    private void showCard(CommandContext context, Pet pet, Target found, Optional<GeneFilter> filter) {
         var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_ANALYSIS);
-        pet.storage().useKnowledge(pet.configuration().knowledgeService(), repo -> repo.analysis(found.blueprint(), access))
+        deliver(context, pet, found, repo -> repo.analysis(found.blueprint(), access)
+                .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
+            var ref = pet.actor().getReference();
+            var player = pet.store().getComponent(ref, Player.getComponentType());
+            if (player != null) player.getPageManager().openCustomPage(ref, pet.store(), filter.isPresent()
+                    ? new GeneCardPage(pet.actor(), view, "server.genesis.scan.card.noMatch")
+                    : new GeneCardPage(pet.actor(), view));
+        });
+    }
+
+    private <T> void deliver(CommandContext context, Pet pet, Target found,
+                             Function<KnowledgeRepository, CompletableFuture<T>> read, Consumer<T> send) {
+        pet.storage().useKnowledge(pet.configuration().knowledgeService(), read)
                 .thenCompose(view -> pet.storage().use(repo -> repo.loadNpcControlState(pet.request().npc()))
                         .thenApply(current -> current.filter(found.ownership()::equals).map(ignored -> view)))
                 .whenCompleteAsync((view, failure) -> {
@@ -201,11 +239,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                         report(context, "denied");
                         return;
                     }
-                    var ref = pet.actor().getReference();
-                    var player = pet.store().getComponent(ref, Player.getComponentType());
-                    if (player != null) {
-                        player.getPageManager().openCustomPage(ref, pet.store(), new GeneCardPage(pet.actor(), view.orElseThrow()));
-                    }
+                    send.accept(view.orElseThrow());
                 }, pet.world());
     }
 

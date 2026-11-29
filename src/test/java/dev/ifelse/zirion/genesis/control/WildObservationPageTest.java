@@ -20,6 +20,10 @@ class WildObservationPageTest {
         assertTrue(command.getRequiredArguments().isEmpty());
         assertEquals("genesis.research.scan", command.getSubCommand("scan").getPermission());
         assertEquals("genesis.research.scan", command.getSubCommand("card").getPermission());
+        assertEquals("genesis.research.scan", command.getSubCommand("filter").getPermission());
+        assertEquals(1, command.getSubCommand("filter").getRequiredArguments().size());
+        assertEquals("genesis.research.scan", command.getSubCommand("code").getPermission());
+        assertEquals("genesis.research.scan", command.getSubCommand("family").getPermission());
     }
 
     @Test

@@ -5,6 +5,8 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.CommandContext;
+import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
+import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
@@ -19,8 +21,8 @@ import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
+import dev.ifelse.zirion.genesis.core.knowledge.GeneFilter;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
-import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService.AnalysisView;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Gate;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Intent;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Origin;
@@ -28,6 +30,7 @@ import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
 import dev.ifelse.zirion.genesis.core.wild.BlackWolfWildPolicy;
 import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.knowledge.KnowledgeRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.CandidateSnapshot;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredCandidate;
@@ -44,6 +47,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.function.Consumer;
 
 /** Opt-in observation creates a durable candidate and leaves all native components alone. */
 final class WildObservationCommand extends AbstractPlayerCommand {
@@ -55,6 +60,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
     private final SecureRandom seeds = new SecureRandom();
     private final Map<UUID, Target> active = new ConcurrentHashMap<>();
+    private enum Action { OBSERVE, SCAN, CARD, FILTER, CODE, FAMILY }
 
     private record Target(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                           Request request, WildOriginRecord birth, ConfigurationRuntime.Snapshot config,
@@ -92,32 +98,46 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         this.storage = storage;
         this.configuration = configuration;
         requirePermission(PERMISSION);
-        addSubCommand(new ResearchCommand("scan", "server.genesis.observe.scanDescription", false));
-        addSubCommand(new ResearchCommand("card", "server.genesis.observe.cardDescription", true));
+        addSubCommand(new ResearchCommand("scan", Action.SCAN));
+        addSubCommand(new ResearchCommand("card", Action.CARD));
+        addSubCommand(new ResearchCommand("filter", Action.FILTER));
+        addSubCommand(new ResearchCommand("code", Action.CODE));
+        addSubCommand(new ResearchCommand("family", Action.FAMILY));
     }
 
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
                                      PlayerRef actor, World world) {
-        start(context, store, player, actor, world, false, false);
+        start(context, store, player, actor, world, Action.OBSERVE, Optional.empty());
     }
 
     private final class ResearchCommand extends AbstractPlayerCommand {
-        private final boolean cardOnly;
+        private final Action action;
+        private final RequiredArg<String> gene;
 
-        ResearchCommand(String name, String description, boolean cardOnly) {
-            super(name, description);
-            this.cardOnly = cardOnly;
+        ResearchCommand(String name, Action action) {
+            super(name, "server.genesis.observe." + name + "Description");
+            this.action = action;
+            this.gene = action == Action.FILTER
+                    ? withRequiredArg("gene", "server.genesis.scan.filterArgument", ArgTypes.STRING) : null;
             requirePermission(SCAN_PERMISSION);
         }
 
         @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
                                          PlayerRef actor, World world) {
-            start(context, store, player, actor, world, true, cardOnly);
+            Optional<GeneFilter> filter;
+            try {
+                filter = gene == null ? Optional.empty() : Optional.of(GeneFilter.parse(gene.get(context)));
+            } catch (IllegalArgumentException invalid) {
+                report(context, "invalidFilter");
+                return;
+            }
+            start(context, store, player, actor, world, action, filter);
         }
     }
 
     private void start(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
-                       PlayerRef actor, World world, boolean research, boolean cardOnly) {
+                       PlayerRef actor, World world, Action action, Optional<GeneFilter> filter) {
+        boolean research = action != Action.OBSERVE;
         var config = configuration.get();
         var backend = storage.get();
         if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) {
@@ -148,7 +168,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             tick(context, selection, new Progress(System.nanoTime(), rules.duration().toNanos(), sleeping));
             return;
         }
-        prepareResearch(context, selection, cardOnly);
+        prepareResearch(context, selection, action, filter);
     }
 
     private static float range(ConfigurationRuntime.Snapshot config, boolean research) {
@@ -205,7 +225,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 }));
     }
 
-    private void prepareResearch(CommandContext context, Target target, boolean cardOnly) {
+    private void prepareResearch(CommandContext context, Target target, Action action, Optional<GeneFilter> filter) {
         researchCandidate(target).whenCompleteAsync((found, failure) -> {
             if (!current(target)) return;
             if (failure != null || found.isEmpty() || !valid(target)) {
@@ -213,8 +233,23 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 return;
             }
             var candidate = found.orElseThrow();
-            if (cardOnly) {
-                showAnalysis(context, target, candidate);
+            if (action != Action.SCAN) {
+                switch (action) {
+                    case CARD, FILTER -> showAnalysis(context, target, candidate, filter);
+                    case CODE -> {
+                        var access = access(target, candidate, DisclosureAccess.Permission.READ_FULL_CODE);
+                        deliver(context, target, candidate, repo -> repo.fullCode(blueprint(candidate), access), code -> {
+                            var ref = target.actor().getReference();
+                            var player = target.store().getComponent(ref, Player.getComponentType());
+                            if (player != null) player.getPageManager().openCustomPage(ref, target.store(),
+                                    new GenesisCodePage(target.actor(), code));
+                        });
+                    }
+                    case FAMILY -> deliver(context, target, candidate, repo -> repo.wildProfiles(target.actor().getUuid(),
+                            candidate.snapshot().candidate().genome().familyId()), count -> target.actor().sendMessage(
+                                    Message.translation("server.genesis.observe.familyProgress").param("count", count)));
+                    default -> throw new IllegalStateException("Unexpected research action");
+                }
                 return;
             }
             target.backend().useKnowledge(target.config().knowledgeService(),
@@ -261,27 +296,35 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     TamingRepository.wildScanPrecondition(candidate))).whenCompleteAsync((revision, failure) -> {
                 if (!current(target)) return;
                 if (failure != null || !valid(target)) finish(context, target, "interrupted");
-                else showAnalysis(context, target, candidate);
+                else showAnalysis(context, target, candidate, Optional.empty());
             }, target.world());
         }, target.world());
     }
 
-    private void showAnalysis(CommandContext context, Target target, StoredCandidate candidate) {
+    private void showAnalysis(CommandContext context, Target target, StoredCandidate candidate, Optional<GeneFilter> filter) {
         var access = access(target, candidate, DisclosureAccess.Permission.READ_ANALYSIS);
-        target.backend().useKnowledge(target.config().knowledgeService(), repo -> repo.analysis(blueprint(candidate), access))
+        deliver(context, target, candidate, repo -> repo.analysis(blueprint(candidate), access)
+                .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
+            var actor = target.actor();
+            var playerRef = actor.getReference();
+            var player = target.store().getComponent(playerRef, Player.getComponentType());
+            if (player != null) player.getPageManager().openCustomPage(playerRef, target.store(),
+                    new GeneCardPage(actor, view, filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.observe.scanEmpty"));
+        });
+    }
+
+    private <T> void deliver(CommandContext context, Target target, StoredCandidate candidate,
+                             Function<KnowledgeRepository, CompletableFuture<T>> read, Consumer<T> send) {
+        target.backend().useKnowledge(target.config().knowledgeService(), read)
                 .thenCompose(view -> researchCandidate(target).thenApply(found ->
-                        sameVersion(found, candidate) ? Optional.of(view) : Optional.<AnalysisView>empty()))
+                        sameVersion(found, candidate) ? Optional.of(view) : Optional.<T>empty()))
                 .whenCompleteAsync((view, failure) -> {
                     if (!active.remove(target.actor().getUuid(), target)) return;
                     if (failure != null || view.isEmpty() || !valid(target)) {
                         report(context, "denied");
                         return;
                     }
-                    var actor = target.actor();
-                    var playerRef = actor.getReference();
-                    var player = target.store().getComponent(playerRef, Player.getComponentType());
-                    if (player != null) player.getPageManager().openCustomPage(playerRef, target.store(),
-                            new GeneCardPage(actor, view.orElseThrow(), "server.genesis.observe.scanEmpty"));
+                    send.accept(view.orElseThrow());
                 }, target.world());
     }
 

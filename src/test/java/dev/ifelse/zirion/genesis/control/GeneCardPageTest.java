@@ -31,6 +31,17 @@ class GeneCardPageTest {
     }
 
     @Test
+    void codePageSendsTheCompleteCodeToOneCopyableField() {
+        var code = "GEN1." + "A".repeat(3500) + ".deadbeef";
+        var builder = new UICommandBuilder();
+
+        new GenesisCodePage(null, code).build(builder);
+
+        assertEquals(code, value(builder, "#Code.Value"));
+        assertEquals(4, builder.getCommands().length);
+    }
+
+    @Test
     void emptyAnalysisEmitsNoGeneRows() {
         var builder = new UICommandBuilder();
 
