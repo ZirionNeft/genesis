@@ -1,0 +1,40 @@
+$C = "../Common.ui";
+
+Group {
+  Anchor: (Width: 730, Height: 480);
+  Background: #1d2733;
+  Padding: (Full: 24);
+  LayoutMode: Top;
+
+  Label #Title {
+    Anchor: (Height: 36);
+    Style: (FontSize: 26, TextColor: #e2cda5);
+  }
+
+  Label #Summary {
+    Anchor: (Height: 36);
+    Style: (FontSize: 16, TextColor: #b7c8d8, Wrap: true);
+  }
+
+  Group #Columns {
+    Anchor: (Height: 30);
+    LayoutMode: Left;
+    Padding: (Horizontal: 10);
+
+    Label #GeneHeading {
+      Anchor: (Width: 220);
+      Style: (FontSize: 15, TextColor: #e2cda5, VerticalAlignment: Center);
+    }
+
+    Label #PairHeading {
+      FlexWeight: 1;
+      Style: (FontSize: 15, TextColor: #e2cda5, VerticalAlignment: Center);
+    }
+  }
+
+  Group #Pairs {
+    FlexWeight: 1;
+    LayoutMode: TopScrolling;
+    ScrollbarStyle: $C.@DefaultScrollbarStyle;
+  }
+}

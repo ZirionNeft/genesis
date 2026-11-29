@@ -9,6 +9,7 @@ import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.permissions.PermissionsModule;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,10 +52,22 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     private final RequiredArg<String> action =
             withRequiredArg("action", "server.genesis.scan.action", ArgTypes.STRING);
 
-    private record Scan(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
+    private record Pet(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                         Request request, ConfigurationRuntime.Snapshot configuration, StorageRuntime storage,
-                        StateVersion external, double range, AtomicBoolean committing) {}
-    private record Target(StoredCandidate candidate, NpcControlState ownership, Instant nextStart) {}
+                        StateVersion external, double range) {}
+    private record Scan(Pet pet, AtomicBoolean committing) {}
+    private record Target(StoredCandidate candidate, NpcControlState ownership) {
+        GenesisBlueprint blueprint() {
+            var record = candidate.snapshot().candidate();
+            return new GenesisBlueprint(record.replay().context().catalogs().expressionRules().references(),
+                    record.form().historicalForm(), record.genome(), record.replay().request().seed(), List.of());
+        }
+
+        DisclosureAccess access(PlayerRef actor, DisclosureAccess.Permission permission) {
+            var subject = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, candidate.snapshot().candidate().candidateId());
+            return new DisclosureAccess(actor.getUuid(), subject, ownership.version().revision(), Set.of(permission));
+        }
+    }
 
     OwnedScanCommand(NpcControlRuntime control, NpcControlProjection projection, Supplier<StorageRuntime> storage,
                      Supplier<ConfigurationRuntime.Snapshot> configuration) {
@@ -68,14 +82,15 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
                                      PlayerRef actor, World world) {
         switch (action.get(context).toLowerCase(java.util.Locale.ROOT)) {
-            case "start" -> start(context, actor, world, store);
+            case "start" -> start(context, select(actor, world, store));
+            case "card" -> openCard(context, select(actor, world, store));
             case "cancel" -> {
                 var scan = active.get(actor.getUuid());
                 if (scan != null && scan.committing().get()) {
                     report(context, "busy");
                     return;
                 }
-                boolean cancelled = scan != null && scan.actor() == actor && scan.world() == world
+                boolean cancelled = scan != null && scan.pet().actor() == actor && scan.pet().world() == world
                         && active.remove(actor.getUuid(), scan);
                 report(context, cancelled ? "cancelled" : "idle");
             }
@@ -83,91 +98,130 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         }
     }
 
-    private void start(CommandContext context, PlayerRef actor, World world, Store<EntityStore> store) {
+    private Pet select(PlayerRef actor, World world, Store<EntityStore> store) {
         var config = configuration.get();
         var backend = storage.get();
-        if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) {
-            report(context, "denied");
-            return;
-        }
+        if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) return null;
+
         double range = config.catalogs().gameplayRules().taming().contactRange().doubleValue();
         var target = TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
-        if (target == null || !target.isValid() || store.getComponent(target, NPCEntity.getComponentType()) == null) {
-            report(context, "denied");
-            return;
-        }
+        if (target == null || !target.isValid() || store.getComponent(target, NPCEntity.getComponentType()) == null) return null;
+
         var uuid = store.getComponent(target, UUIDComponent.getComponentType());
-        var npc = uuid == null ? null : new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
-        var external = npc == null ? null : control.roleCoverage(npc).orElse(null);
-        if (external == null) {
+        if (uuid == null) return null;
+        var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
+        var external = control.roleCoverage(npc).orElse(null);
+        if (external == null) return null;
+
+        var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.ADOPT);
+        return new Pet(actor, world, store, target, request, config, backend, external, range);
+    }
+
+    private CompletableFuture<Target> loadTarget(Pet pet) {
+        var npc = pet.request().npc();
+        return pet.storage().use(repo -> repo.findCandidate(npc).thenCombine(repo.loadNpcControlState(npc),
+                (candidate, ownership) -> new Target(candidate.orElseThrow(), ownership.orElseThrow())));
+    }
+
+    private void start(CommandContext context, Pet pet) {
+        if (pet == null) {
             report(context, "denied");
             return;
         }
-        var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.ADOPT);
-        var scan = new Scan(actor, world, store, target, request, config, backend, external, range, new AtomicBoolean());
-        if (active.putIfAbsent(actor.getUuid(), scan) != null) {
+        var scan = new Scan(pet, new AtomicBoolean());
+        if (active.putIfAbsent(pet.actor().getUuid(), scan) != null) {
             report(context, "busy");
             return;
         }
-        var policy = config.knowledgeService();
-        backend.use(repo -> repo.findCandidate(npc).thenCombine(repo.loadNpcControlState(npc),
-                (candidate, ownership) -> new Target(candidate.orElseThrow(), ownership.orElseThrow(), Instant.MIN)))
-                .thenCombine(backend.useKnowledge(policy, repo -> repo.nextScanStart(actor.getUuid())),
-                        (found, next) -> new Target(found.candidate(), found.ownership(), next))
-                .whenCompleteAsync((found, failure) -> {
-                    if (!isActive(scan)) return;
-                    if (failure != null || !valid(scan, found.ownership()) || !found.candidate().snapshot().extensions().isEmpty()) {
-                        finish(context, scan, "denied");
-                        return;
-                    }
-                    var started = Instant.now();
-                    if (started.isBefore(found.nextStart())) {
-                        finish(context, scan, "cooldown");
-                        return;
-                    }
-                    report(context, "started");
-                    tick(context, scan, found, started, System.nanoTime());
-                }, world);
+        var policy = pet.configuration().knowledgeService();
+        var deadline = pet.storage().useKnowledge(policy, repo -> repo.nextScanStart(pet.actor().getUuid()));
+        loadTarget(pet).thenCombine(deadline, Map::entry).whenCompleteAsync((found, failure) -> {
+            if (!isActive(scan)) return;
+            if (failure != null || !canRead(pet, found.getKey())) {
+                finish(context, scan, "denied");
+                return;
+            }
+            var started = Instant.now();
+            if (started.isBefore(found.getValue())) {
+                finish(context, scan, "cooldown");
+                return;
+            }
+            report(context, "started");
+            tick(context, scan, found.getKey(), started, System.nanoTime());
+        }, pet.world());
     }
 
     private void tick(CommandContext context, Scan scan, Target found, Instant started, long startedNanos) {
         if (!isActive(scan)) return;
-        if (!valid(scan, found.ownership())) {
+        var pet = scan.pet();
+        if (!valid(pet, found.ownership())) {
             finish(context, scan, "cancelled");
             return;
         }
-        var rules = scan.configuration().catalogs().gameplayRules().geneticScan();
+        var rules = pet.configuration().catalogs().gameplayRules().geneticScan();
         if (System.nanoTime() - startedNanos < rules.duration().toNanos()) {
-            scan.world().scheduleAfter(() -> tick(context, scan, found, started, startedNanos), 250, TimeUnit.MILLISECONDS);
+            pet.world().scheduleAfter(() -> tick(context, scan, found, started, startedNanos), 250, TimeUnit.MILLISECONDS);
             return;
         }
-        var candidate = found.candidate().snapshot().candidate();
-        var blueprint = new GenesisBlueprint(candidate.replay().context().catalogs().expressionRules().references(),
-                candidate.form().historicalForm(), candidate.genome(), candidate.replay().request().seed(), List.of());
-        var subject = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, candidate.candidateId());
-        var access = new DisclosureAccess(scan.actor().getUuid(), subject, found.ownership().version().revision(),
-                Set.of(DisclosureAccess.Permission.RECORD_ANALYSIS));
-        var fence = TamingRepository.ownerPrecondition(found.ownership(), scan.actor().getUuid());
+        var access = found.access(pet.actor(), DisclosureAccess.Permission.RECORD_ANALYSIS);
+        var fence = TamingRepository.ownerPrecondition(found.ownership(), pet.actor().getUuid());
         if (!isActive(scan)) return;
         scan.committing().set(true);
         var completed = Instant.now();
-        scan.storage().useKnowledge(scan.configuration().knowledgeService(), repo -> repo.completeScan(
-                scan.request().operationId(), blueprint, access, started, completed, fence))
+        pet.storage().useKnowledge(pet.configuration().knowledgeService(), repo -> repo.completeScan(
+                pet.request().operationId(), found.blueprint(), access, started, completed, fence))
                 .whenCompleteAsync((revision, failure) -> {
-                    if (active.remove(scan.actor().getUuid(), scan) && valid(scan, found.ownership()))
-                        report(context, failure == null ? "complete" : "denied");
-                }, scan.world());
+                    if (!active.remove(pet.actor().getUuid(), scan) || !valid(pet, found.ownership())) return;
+                    report(context, failure == null ? "complete" : "denied");
+                    if (failure == null) showCard(context, pet, found);
+                }, pet.world());
     }
 
-    private boolean valid(Scan scan, NpcControlState state) {
-        var target = scan.target();
-        var store = scan.store();
-        var actor = scan.actor();
-        var npc = scan.request().npc();
-        if (storage.get() != scan.storage() || configuration.get() != scan.configuration()
-                || HytaleContactAuthorization.inspectIdentity(scan.request(), actor, scan.world(), store).actor() != Gate.PASS
+    private void openCard(CommandContext context, Pet pet) {
+        if (pet == null) {
+            report(context, "denied");
+            return;
+        }
+        loadTarget(pet).whenCompleteAsync((found, failure) -> {
+            if (failure != null || !canRead(pet, found)) {
+                report(context, "denied");
+                return;
+            }
+            showCard(context, pet, found);
+        }, pet.world());
+    }
+
+    private void showCard(CommandContext context, Pet pet, Target found) {
+        var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_ANALYSIS);
+        pet.storage().useKnowledge(pet.configuration().knowledgeService(), repo -> repo.analysis(found.blueprint(), access))
+                .thenCompose(view -> pet.storage().use(repo -> repo.loadNpcControlState(pet.request().npc()))
+                        .thenApply(current -> current.filter(found.ownership()::equals).map(ignored -> view)))
+                .whenCompleteAsync((view, failure) -> {
+                    if (failure != null || view.isEmpty() || !valid(pet, found.ownership())) {
+                        report(context, "denied");
+                        return;
+                    }
+                    var ref = pet.actor().getReference();
+                    var player = pet.store().getComponent(ref, Player.getComponentType());
+                    if (player != null) {
+                        player.getPageManager().openCustomPage(ref, pet.store(), new GeneCardPage(pet.actor(), view.orElseThrow()));
+                    }
+                }, pet.world());
+    }
+
+    private boolean canRead(Pet pet, Target found) {
+        return valid(pet, found.ownership()) && found.candidate().snapshot().extensions().isEmpty();
+    }
+
+    private boolean valid(Pet pet, NpcControlState state) {
+        var target = pet.target();
+        var store = pet.store();
+        var actor = pet.actor();
+        var npc = pet.request().npc();
+        if (storage.get() != pet.storage() || configuration.get() != pet.configuration()
+                || HytaleContactAuthorization.inspectIdentity(pet.request(), actor, pet.world(), store).actor() != Gate.PASS
                 || !PermissionsModule.get().hasPermission(actor.getUuid(), PERMISSION, false)
-                || !target.isValid() || target.getStore() != store || !target.equals(scan.world().getEntityStore().getRefFromUUID(npc.entityId()))
+                || !target.isValid() || target.getStore() != store || !target.equals(pet.world().getEntityStore().getRefFromUUID(npc.entityId()))
                 || !state.npc().equals(npc) || !state.roleInstalled()
                 || state.claim().filter(claim -> claim.owner().equals(Optional.of(actor.getUuid()))
                         && claim.controller().equals(WildAdoptionPolicy.GENESIS_CONTROLLER)).isEmpty()
@@ -175,17 +229,17 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 || store.getComponent(actor.getReference(), DeathComponent.getComponentType()) != null
                 || store.getComponent(target, DeployableComponent.getComponentType()) != null
                 || !projection.hasAppliedOwner(target, state, actor.getUuid(), store)
-                || control.roleCoverage(npc).filter(scan.external()::equals).isEmpty()) return false;
+                || control.roleCoverage(npc).filter(pet.external()::equals).isEmpty()) return false;
         var entity = store.getComponent(target, NPCEntity.getComponentType());
         return entity != null && state.roleBinding().filter(binding -> binding.controlled().equals(entity.getRoleName())).isPresent()
-                && ReleasedWolfContact.distance(store, target, actor.getReference()) <= scan.range()
-                && TargetUtil.getTargetEntity(actor.getReference(), (float)scan.range(), store) == target;
+                && ReleasedWolfContact.distance(store, target, actor.getReference()) <= pet.range()
+                && TargetUtil.getTargetEntity(actor.getReference(), (float)pet.range(), store) == target;
     }
 
-    private boolean isActive(Scan scan) { return active.get(scan.actor().getUuid()) == scan; }
+    private boolean isActive(Scan scan) { return active.get(scan.pet().actor().getUuid()) == scan; }
 
     private void finish(CommandContext context, Scan scan, String state) {
-        if (active.remove(scan.actor().getUuid(), scan)) report(context, state);
+        if (active.remove(scan.pet().actor().getUuid(), scan)) report(context, state);
     }
 
     private static void report(CommandContext context, String state) {
