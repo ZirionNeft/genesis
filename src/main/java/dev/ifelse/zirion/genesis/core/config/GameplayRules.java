@@ -11,7 +11,14 @@ import java.time.Duration;
 
 /** Pinned normative source and the rules currently used by the implementation. */
 public record GameplayRules(RulesetVersion reference, String sha256, List<Category> mutationOrder, TamingRules taming,
-                            GeneticScan geneticScan, ImmutableBytes source) {
+                            Observation observation, GeneticScan geneticScan, ImmutableBytes source) {
+    public record Observation(Duration duration, int rangeBlocks) {
+        public Observation {
+            if (duration.isNegative() || duration.isZero() || rangeBlocks <= 0)
+                throw new IllegalArgumentException("Invalid observation rules");
+        }
+    }
+
     public record GeneticScan(Duration duration, Duration cooldown, int pairsPerScan, int maxScans) {
         public GeneticScan {
             if (duration.isNegative() || duration.isZero() || cooldown.isNegative() || cooldown.isZero()
@@ -21,7 +28,7 @@ public record GameplayRules(RulesetVersion reference, String sha256, List<Catego
 
     public GameplayRules {
         Objects.requireNonNull(reference); Objects.requireNonNull(sha256); Objects.requireNonNull(source); Objects.requireNonNull(taming);
-        Objects.requireNonNull(geneticScan);
+        Objects.requireNonNull(observation); Objects.requireNonNull(geneticScan);
         mutationOrder = List.copyOf(mutationOrder);
         if (!mutationOrder.equals(List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC))) {
             throw new IllegalArgumentException("Unsupported gameplay mutation order");

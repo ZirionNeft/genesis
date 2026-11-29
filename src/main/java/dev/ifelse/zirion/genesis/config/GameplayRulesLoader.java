@@ -89,13 +89,17 @@ final class GameplayRulesLoader {
             JsonNode rule = at(rules, pair[0]), setting = at(configSource, pair[1]);
             rule.require(rule.value().equals(setting.value()), "CONFIG_MIRROR", "Gameplay default differs from config");
         }
-        var scan = rules.field("research").field("geneticScan");
+        var research = rules.field("research");
+        var observation = research.field("observation");
+        var observationRules = new GameplayRules.Observation(Duration.ofSeconds(observation.field("timeSeconds").integer()),
+                observation.field("rangeBlocks").integer());
+        var scan = research.field("geneticScan");
         var scanRules = new GameplayRules.GeneticScan(Duration.ofSeconds(scan.field("timeSeconds").integer()),
                 Duration.ofSeconds(scan.field("repeatCooldownSeconds").integer()),
                 scan.field("completeGenePairsRevealedPerUse").integer(), scan.field("maxScansForFullGenotype").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
                 names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
-                scanRules, source);
+                observationRules, scanRules, source);
     }
 
     private static JsonNode at(JsonNode node, String path) {
