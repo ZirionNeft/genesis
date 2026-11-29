@@ -1,0 +1,22 @@
+$C = "../Common.ui";
+
+Group {
+  Anchor: (Width: 730, Height: 160);
+  Background: #1d2733;
+  Padding: (Full: 24);
+  LayoutMode: Top;
+
+  Label #Title {
+    Anchor: (Height: 36);
+    Style: (FontSize: 26, TextColor: #e2cda5);
+  }
+
+  Label #Help {
+    Anchor: (Height: 35);
+    Style: (FontSize: 16, TextColor: #b7c8d8);
+  }
+
+  $C.@TextField #Code {
+    @Anchor = (Width: 682);
+  }
+}

@@ -46,6 +46,21 @@ class KnowledgeServiceTest {
     private static final DisclosureAccess ACCESS = new DisclosureAccess(VIEWER, SUBJECT, 0, EnumSet.allOf(DisclosureAccess.Permission.class));
 
     @Test
+    void filterDoesNotDistinguishHiddenAllelesOrUnknownGenes() {
+        var carrier = pair(WOLF, "pattern", "plain", "spotted");
+        var ordinary = pair(WOLF, "pattern", "plain", "plain");
+        var filter = GeneFilter.parse("genesis:pattern=genesis:spotted");
+        var first = SERVICE.analysis(carrier, SERVICE.unknown(VIEWER, SUBJECT, carrier), ACCESS);
+        var second = SERVICE.analysis(ordinary, SERVICE.unknown(VIEWER, SUBJECT, ordinary), ACCESS);
+        assertEquals(GeneFilter.Match.UNKNOWN, filter.match(first));
+        assertEquals(filter.apply(first), filter.apply(second));
+        assertEquals(filter.apply(first), GeneFilter.parse("test:forged").apply(first));
+        var known = SERVICE.analysis(carrier, complete(carrier), ACCESS);
+        assertEquals(Map.of(id("pattern"), carrier.genome().genes().get(id("pattern"))), filter.apply(known).knownGenes());
+        assertEquals(GeneFilter.Match.MISMATCH, filter.match(SERVICE.analysis(ordinary, complete(ordinary), ACCESS)));
+    }
+
+    @Test
     void unknownIndividualStartsWithNoFactsAndNoFullCodeUnderDefaultPolicy() {
         var unknown = SERVICE.unknown(VIEWER, SUBJECT, WOLF);
         assertTrue(unknown.observedVisualSlots().isEmpty()); assertTrue(unknown.analyzedGenes().isEmpty()); assertEquals(0, unknown.revision());

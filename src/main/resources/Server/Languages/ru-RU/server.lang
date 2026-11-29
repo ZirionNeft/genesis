@@ -62,8 +62,8 @@ genesis.retaming.turn = Номер хода из сообщения о теку�
 genesis.retaming.result = Приручение Genesis: {result}.
 
 genesis.scan.description = Исследовать гены своего существа Genesis
-genesis.scan.action = Начать или отменить сканирование либо открыть карточку генов
-genesis.scan.usage = Используйте /genesisscan start, /genesisscan cancel или /genesisscan card.
+genesis.scan.action = Начать или отменить анализ, открыть карточку, отфильтровать или экспортировать
+genesis.scan.usage = Используйте /genesisscan start, cancel, card, export или filter --gene <ген>.
 genesis.scan.denied = Сейчас это существо недоступно для сканирования.
 genesis.scan.busy = Генетическое сканирование уже идёт.
 genesis.scan.idle = Активного сканирования нет.
@@ -108,3 +108,12 @@ genesis.observe.observeFirst = Сначала осмотрите этого ди
 genesis.observe.scanStarted = Сканирование началось. Держите волка в прицеле.
 genesis.observe.scanCooldown = Дождитесь окончания перезарядки сканирования.
 genesis.observe.scanEmpty = Изученных пар пока нет. Введите /genesisobserve scan.
+genesis.scan.filterArgument = ID гена, при необходимости добавьте = и ID аллеля
+genesis.scan.card.noMatch = Среди изученных пар совпадений нет.
+genesis.observe.filterDescription = Отфильтровать изученные пары осмотренного волка
+genesis.observe.codeDescription = Посмотреть полный код, если это разрешено настройками сервера
+genesis.observe.familyDescription = Показать ваши открытия диких генотипов этого семейства
+genesis.observe.invalidFilter = Введите ID гена с пространством имён. Для фильтра по аллелю добавьте = и ID аллеля.
+genesis.observe.familyProgress = Полностью изучено разных диких генотипов этого семейства: {count}.
+genesis.code.title = Наследственный код GEN1
+genesis.code.copy = Выделите код в поле, чтобы скопировать его.
