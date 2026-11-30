@@ -22,7 +22,7 @@
 | 0A. Проверка интеграции / D13 | IN_PROGRESS | 0.7.7: Fox/оба Wolf active контакт/reset и Frozen restart/unload/load PASS; native world-spawn ledger/reload и реальный Player preflight PASS; доверенный внешний review и версии встроенных прав проверены; версия живого NPC на Fox/обоих Wolf PASS; SQLite owner/controller и native Deployable veto PASS; сторонние адаптеры, binding/Ready и игровой допуск TODO |
 | 1. Core и правила v0.8 | IN_PROGRESS | Bundle v0.8, mutation v3/replay v2 и чистый taming resolver готовы; прочие resolver-ы, права/store, wild, эффекты и API TODO |
 | 1V. Дизайн и игровые ассеты | TODO | После согласования дизайна и контракта 1; первый набор нужен до воплощения в 2B, все его возрасты — до 2C |
-| 2A. Состояние и сохранения | IN_PROGRESS | SQLite lifecycle/auto и typed candidate/session с server restart PASS; resume/retry INTERRUPTED с cooldown/trust/seed PASS; SQLite-знания по игрокам готовы; native fear, резервы и ECS reconciliation TODO |
+| 2A. Состояние и сохранения | IN_PROGRESS | native по умолчанию и SQLite работают; аварийное восстановление резерва на 0.7.7 PASS; resume/retry и знания готовы; native fear, предметные резервы и ECS reconciliation TODO |
 | 2B. Первый игровой срез | TODO | После 0A/1/1V первого набора/2A: наблюдение и анализ → приручение → Искра → детёныш |
 | 2C. Жизненный цикл | TODO | После 2B: уход/рост до следующего поколения, XP, команды, summon/death |
 | 2D. Роли, AI и способности | TODO | После базового 2C и соответствующих проверок 0A/ассетов 1V; игровые механики до финальной приёмки |
@@ -60,7 +60,8 @@ SQLite сохраняет наблюдения и анализ по каждом
 профилях перепроверен 18.11.2026 на 0.7.7. Проверки owner/controller и сохранность
 на границах перехода подтверждены. Поздняя запись leash у обоих Wolf
 атрибутирована штатному следованию за лидером стаи.
-Игрового допуска/RestorationPolicy.Ready нет, bare native store NOT_QUALIFIED. [Доверенный реестр и допуск](stage-0-v08-control-authority.md) проверены:
+Игрового допуска/RestorationPolicy.Ready нет. Хранилище документов Hytale проверено
+для Genesis ledger отдельно от native ECS. [Доверенный реестр и допуск](stage-0-v08-control-authority.md) проверены:
 capabilities, CAS/epoch, сохранение provenance, native actor/permission collector и async Before.
 [Native world-population ledger и Player preflight](stage-0-v08-native-wild-player.md)
 проверены 17.11: обычные рождения и reload из SQLite, настоящий подключённый Player,
@@ -74,7 +75,7 @@ capabilities, CAS/epoch, сохранение provenance, native actor/permissio
 Игровой контакт остаётся закрытым без полного покрытия owner/controller,
 квалифицированного binding/reset и остальных обязательных условий.
 
-Проверка **30.11.2026, Hytale 0.7.7**: `verifyDevelopment` PASS — **759 JUnit / 39 Python
+Проверка **30.11.2026, Hytale 0.7.7**: `verifyDevelopment` PASS — **769 JUnit / 39 Python
 валидатора / 25 reference**, без ошибок/пропусков. JAR содержит семь текущих JSON
 с исходными байтами. Reference-suite запускается на staged копии с воспроизводимым
 ZIP в `build/`; исходные specs не изменены. Это не полная игровая/клиентская приёмка; ограниченный живой серверный сценарий
@@ -107,8 +108,8 @@ D01 принят 16.10 на 0.7.2 и не подтверждает новые а
    сессий проверить на расширенном игровом срезе.
    Retry после INTERRUPTED с cooldown/сохранённым доверием и теми же seed/геномом готов;
    конкурентные запросы и process-crash до/после активации проверены.
-   Игровой coordinator с ECS ещё открыт. Native не квалифицирован,
-   SQLite допустим после нужных ECS/store-проверок без ожидания всех 12 видов.
+   Игровой coordinator с ECS ещё открыт. Ledger на документах Hytale прошёл
+   аварийный прогон резерва. Общая приёмка ECS/store остаётся отдельной.
 3. **1 / независимые resolver-ы:** Гармония/среда, уход/рост,
    XP/роль/способность по §§16–22. UI, реальные права и durable commit подключаются
    отдельно от чистых расчётов.
@@ -513,9 +514,17 @@ RNG-потоки и отказ при отсутствующем обязате�
   timeout, отмена и авария освобождают резерв без нового seed/двойного cooldown.
   Гарантия первого открытия и novelty research credit фиксируются вместе
   с результатом операции, чтобы сбой не терял и не повторял награду.
-- [ ] Расширить готовый auto/sqlite lifecycle на квалифицированные native/postgresql
-  и явную миграцию с backup. Сейчас auto выбирает SQLite, explicit unavailable
-  provider даёт FAILED. Сбой/потеря выбранного store не создаёт пустой запасной.
+- [x] **30.11.2026.** [Провайдер native](stage-2a-storage-bootstrap.md#документы-hytale-077)
+  выбирается `auto` для нового хранилища. Для существующих хранилищ сохраняется закреплённый провайдер.
+  На Hytale 0.7.7 после SIGKILL сохранены резерв, два родительских lock,
+  квитанция и seed. Повтор не вызывает генератор, независимая пара получила
+  следующий слот. Промежуточный снимок игнорируется, ошибка загрузки не создаёт fallback.
+- [x] **30.11.2026.** [Офлайн-миграция SQLite ↔ native](stage-2a-storage-bootstrap.md#перенос-между-sqlite-и-native)
+  переносит записи, квитанции и outbox с повторной проверкой цели и сохранением
+  источника как резервной копии. Тест восстановил квитанцию из SQLite WAL
+  после аварийного завершения процесса. Обе перенесённые базы открылись
+  на Hytale 0.7.7.
+- [ ] Замерить частые записи по мере роста снимка native, добавить PostgreSQL и миграции схем между версиями.
 - [ ] Проверить конкурентные попытки, расход Искры, смену владельца, груз,
   воплощение/активацию/восстановление и сбой на каждой границе commit/мира/outbox.
   Не допускать двух валидных NPC или двух результатов по одному operationId.

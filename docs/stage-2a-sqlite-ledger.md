@@ -83,8 +83,9 @@ Busy timeout передаётся серверным вызывающим код
 не является дополнительным балансным default. Path явно задаёт будущий bootstrap
 из data directory/config filename; сам provider не выбирает каталог или запасную базу.
 Выбор/запоминание auto/sqlite и управление через GenesisPlugin реализованы
-в [StorageRuntime](stage-2a-storage-bootstrap.md). Native/postgresql и миграция
-с backup остаются TODO; ошибка выбранной базы не создаёт пустую замену.
+в [StorageRuntime](stage-2a-storage-bootstrap.md). Там же описан отдельный
+native-адаптер. PostgreSQL и миграция с backup остаются TODO. Ошибка выбранного
+хранилища не создаёт пустую замену.
 
 Закреплён `org.xerial:sqlite-jdbc:3.54.1.0`. Driver, native libraries и service metadata
 входят в **один Genesis JAR**; внешняя JDBC-установка не нужна. Два исходных LICENSE
@@ -121,7 +122,8 @@ SQL/JNI исполнены на текущем macOS; присутствие Win
 в игнорируемом build/tmp и run; пользовательские миры и базы не изменены.
 
 Это проверка provider primitives и восстановления после **аварии процесса**, не тест
-отключения питания/поломки диска. Квалификация native store остаётся NOT_QUALIFIED.
+отключения питания/поломки диска. Результаты native-адаптера зафиксированы
+отдельно в контракте запуска хранилища.
 Полный игровой store, права/Before перед commit, собственные записи provenance/control,
 knowledge, предметные резервы и ECS fencing остаются TODO.
 Wild replay/taming snapshots сохраняются отдельным типизированным репозиторием.
