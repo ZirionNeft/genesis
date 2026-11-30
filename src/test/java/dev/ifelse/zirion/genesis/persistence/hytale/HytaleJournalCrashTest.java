@@ -20,7 +20,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,6 +35,28 @@ class HytaleJournalCrashTest {
 
     @TempDir Path directory;
 
+    @ParameterizedTest
+    @EnumSource(value = HytaleLedger.Boundary.class, names = {"JOURNAL_PUBLISHED", "HEAD_PUBLISHED"})
+    void batchedChangesAndReceiptsCrossCrashBoundaryTogether(HytaleLedger.Boundary boundary) throws Exception {
+        var path = directory.resolve(HytaleLedger.FILE);
+        HytaleLedger.create(path, STORE).closeAsync().join();
+        crashWorker(path, boundary, "batch");
+        var reopened = HytaleLedger.open(path, STORE);
+        try {
+            var reservation = reservation();
+            var marker = marker(2);
+            boolean published = boundary == HytaleLedger.Boundary.HEAD_PUBLISHED;
+            assertTrue(reopened.lookup(marker(1).operation()).join().isPresent());
+            assertEquals(published, reopened.lookup(marker.operation()).join().isPresent());
+            assertEquals(published, reopened.lookup(reservation.operation()).join().isPresent());
+            for (var change : reservation.changes())
+                assertEquals(published, reopened.read(change.key()).join().isPresent());
+            var receipt = reopened.commit(reservation).join();
+            assertEquals(receipt, reopened.commit(reservation).join());
+            assertEquals(1, reopened.pending(10).join().size());
+        } finally { reopened.closeAsync().join(); }
+    }
+
     @ParameterizedTest @EnumSource(HytaleLedger.Boundary.class)
     void processCrashKeepsWholeCommitsAndIdempotentReceipts(HytaleLedger.Boundary boundary) throws Exception {
         var path = directory.resolve(HytaleLedger.FILE);
@@ -43,14 +67,7 @@ class HytaleJournalCrashTest {
             }
         } finally { ledger.closeAsync().join(); }
 
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Djava.util.logging.manager=com.hypixel.hytale.logger.backend.HytaleLogManager",
-                "-cp", System.getProperty("genesis.testRuntimeClasspath"), Worker.class.getName(), path.toString(), boundary.name())
-                .redirectErrorStream(true).start();
-        try {
-            assertTrue(process.waitFor(20, TimeUnit.SECONDS));
-            assertEquals(73, process.exitValue(), () -> readOutput(process));
-        } finally { if (process.isAlive()) process.destroyForcibly(); }
+        crashWorker(path, boundary, "single");
 
         var attempt = reservation();
         var reopened = HytaleLedger.open(path, STORE);
@@ -185,10 +202,51 @@ class HytaleJournalCrashTest {
     public static final class Worker {
         public static void main(String[] args) throws Exception {
             var boundary = HytaleLedger.Boundary.valueOf(args[1]);
+            if (args[2].equals("batch")) {
+                var firstStaged = new CountDownLatch(1);
+                var release = new CountDownLatch(1);
+                var stages = new AtomicInteger();
+                var ledger = HytaleLedger.open(Path.of(args[0]), STORE, point -> {
+                    if (point == HytaleLedger.Boundary.JOURNAL_STAGED && stages.incrementAndGet() == 1) {
+                        firstStaged.countDown();
+                        await(release);
+                    }
+                    if (point == boundary && stages.get() == 2) Runtime.getRuntime().halt(73);
+                });
+                var first = ledger.commit(marker(1));
+                await(firstStaged);
+                var second = ledger.commit(reservation());
+                var third = ledger.commit(marker(2));
+                release.countDown();
+                first.join();
+                second.join();
+                third.join();
+                throw new AssertionError("Batch did not reach crash boundary");
+            }
             var ledger = HytaleLedger.open(Path.of(args[0]), STORE, point -> {
                 if (point == boundary) Runtime.getRuntime().halt(73);
             });
             ledger.commit(reservation()).join();
+        }
+    }
+
+    private static void crashWorker(Path path, HytaleLedger.Boundary boundary, String mode) throws Exception {
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djava.util.logging.manager=com.hypixel.hytale.logger.backend.HytaleLogManager",
+                "-cp", System.getProperty("genesis.testRuntimeClasspath"), Worker.class.getName(),
+                path.toString(), boundary.name(), mode).redirectErrorStream(true).start();
+        try {
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS));
+            assertEquals(73, process.exitValue(), () -> readOutput(process));
+        } finally { if (process.isAlive()) process.destroyForcibly(); }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Batch fixture timed out");
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(error);
         }
     }
 

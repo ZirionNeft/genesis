@@ -5,7 +5,7 @@ import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
-import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
+import dev.ifelse.zirion.genesis.persistence.PortableLedger;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.LedgerSnapshot;
 import dev.ifelse.zirion.genesis.persistence.LedgerSnapshot.*;
@@ -24,7 +24,7 @@ import static dev.ifelse.zirion.genesis.core.persistence.LedgerConflict.Reason.*
 import static dev.ifelse.zirion.genesis.persistence.LedgerHashes.*;
 
 /** Explicit SQLite backend only. No provider auto-selection, domain decoding, permissions, RNG or ECS calls. */
-public final class SqliteLedger implements StateLedger {
+public final class SqliteLedger implements PortableLedger {
     private static final int SCHEMA = 1, APPLICATION = 0x47454e53;
     enum Boundary { AFTER_STATE, AFTER_OUTBOX, AFTER_COMMIT }
     private final UUID identity;
