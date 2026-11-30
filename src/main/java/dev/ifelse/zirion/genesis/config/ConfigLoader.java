@@ -17,6 +17,8 @@ import static dev.ifelse.zirion.genesis.config.StrictJson.error;
 
 /** Strict mapping to the closed v0.8 record schema; no missing-field defaults or mutable Gson in Core. */
 public final class ConfigLoader {
+    private static final String RETIRED_STORAGE_FLAG = "allowExperimental";
+
     /** Consumes and closes the supplied source; absent fields never receive implicit defaults. */
     public ServerConfig load(InputStream source, String name) {
         return decode(new JsonNode(StrictJson.read(source, name), name + "#"));
@@ -60,6 +62,10 @@ public final class ConfigLoader {
             JsonNode field = node.field(name);
             boolean nullable = type == ServerConfig.CompanionLifecycle.class && name.equals("maxRevives");
             arguments[i] = nullable && field.value().isJsonNull() ? null : decodeValue(component.getGenericType(), field);
+        }
+        if (type == ServerConfig.Storage.class && node.object().has(RETIRED_STORAGE_FLAG)) {
+            node.field(RETIRED_STORAGE_FLAG).bool();
+            expected.add(RETIRED_STORAGE_FLAG);
         }
         node.keys(expected, "UNKNOWN_FIELD");
         try {

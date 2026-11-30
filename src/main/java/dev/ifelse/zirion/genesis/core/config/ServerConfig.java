@@ -60,7 +60,7 @@ public record ServerConfig(Code genesisCode, Storage storage, Taming taming, Bre
     }
 
     public record Storage(Provider provider, Consistency requiredConsistency, boolean failIfUnavailable,
-                          boolean allowExperimental, NativeStorage nativeStorage, Sqlite sqlite,
+                          NativeStorage nativeStorage, Sqlite sqlite,
                           Postgresql postgresql, Backup backup, Migration migration) {
         public Storage { Objects.requireNonNull(provider); Objects.requireNonNull(requiredConsistency);
             Objects.requireNonNull(nativeStorage); Objects.requireNonNull(sqlite); Objects.requireNonNull(postgresql);

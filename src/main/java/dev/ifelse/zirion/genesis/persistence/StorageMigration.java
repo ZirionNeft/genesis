@@ -238,7 +238,7 @@ public final class StorageMigration {
         var document = JsonParser.parseString(original).getAsJsonObject();
         var storage = document.getAsJsonObject("storage");
         storage.addProperty("provider", provider.name().toLowerCase(Locale.ROOT));
-        if (provider == ServerConfig.Provider.ROCKSDB) storage.addProperty("allowExperimental", true);
+        storage.remove("allowExperimental");
         var bytes = new GsonBuilder().serializeNulls().setPrettyPrinting().create().toJson(document).getBytes(StandardCharsets.UTF_8);
         new ConfigLoader().load(new ByteArrayInputStream(bytes), CONFIG);
         return bytes;

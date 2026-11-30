@@ -22,7 +22,7 @@ import static dev.ifelse.zirion.genesis.core.persistence.LedgerConflict.Reason.*
 import static dev.ifelse.zirion.genesis.persistence.LedgerHashes.*;
 import static dev.ifelse.zirion.genesis.persistence.LedgerJson.CODEC;
 
-/** Opt-in Genesis keyspace in the RocksDB engine bundled with Hytale. */
+/** Genesis keyspace in the RocksDB engine bundled with Hytale. */
 public final class RocksLedger implements PortableLedger {
     public static final String DIRECTORY = "genesis-rocksdb";
     private static final String META = "meta";
