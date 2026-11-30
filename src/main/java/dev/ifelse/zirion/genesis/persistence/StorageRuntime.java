@@ -5,6 +5,7 @@ import dev.ifelse.zirion.genesis.persistence.breeding.BreedingRepository;
 import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
+import dev.ifelse.zirion.genesis.persistence.rocksdb.RocksLedger;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
@@ -127,13 +128,13 @@ public final class StorageRuntime {
     }
     private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
         if(config.provider()==ServerConfig.Provider.POSTGRESQL)throw new IOException("Configured provider unavailable; no fallback");
+        requireExperimentalOptIn(config, config.provider());
         String file=config.sqlite().file();
         if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.JOURNAL,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp",
-                HytaleLedger.HEAD,HytaleLedger.HEAD+".pending",HytaleLedger.HEAD+".pending.tmp").contains(file))
+                HytaleLedger.HEAD,HytaleLedger.HEAD+".pending",HytaleLedger.HEAD+".pending.tmp",RocksLedger.DIRECTORY).contains(file))
             throw new IOException("Reserved storage filename");
         Files.createDirectories(directory); directory=directory.toRealPath();
         Path pin=directory.resolve(SELECTION), lockFile=directory.resolve(LOCK), database=directory.resolve(file);
-        Path nativeFile=directory.resolve(HytaleLedger.FILE);
         boolean previousLock=Files.exists(lockFile,LinkOption.NOFOLLOW_LINKS);
         if(Files.isSymbolicLink(lockFile))throw new IOException("Storage lock symlink denied");
         lockChannel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
@@ -142,16 +143,17 @@ public final class StorageRuntime {
         if(Files.exists(pin,LinkOption.NOFOLLOW_LINKS)) {
             var selection=read(pin);
             provider=selection.provider;
+            requireExperimentalOptIn(config, provider);
             if((config.provider()!=ServerConfig.Provider.AUTO && config.provider()!=provider)
                     || !selection.file.equals(locator(config,provider)) || !selection.phase.equals("READY"))
                 throw new IOException("Storage selection incomplete/changed; explicit recovery required");
             identity=selection.id;
-            ledger=provider==ServerConfig.Provider.NATIVE ? HytaleLedger.open(nativeFile,identity)
-                    : SqliteLedger.open(database,identity,config.sqlite(),busyTimeout).get();
+            ledger=openLedger(directory, config, provider, identity, busyTimeout, false);
         } else {
             if(previousLock || Files.exists(database,LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(file+"-wal"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(file+"-shm"),LinkOption.NOFOLLOW_LINKS)
-                    || Files.exists(nativeFile,LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.FILE),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(RocksLedger.DIRECTORY),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(HytaleLedger.JOURNAL),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(HytaleLedger.HEAD),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(HytaleLedger.HEAD+".pending"),LinkOption.NOFOLLOW_LINKS)
@@ -163,16 +165,45 @@ public final class StorageRuntime {
             provider=config.provider()==ServerConfig.Provider.AUTO ? ServerConfig.Provider.NATIVE : config.provider();
             String locator=locator(config,provider);
             identity=UUID.randomUUID(); write(pin,new Selection(identity,provider,locator,"INITIALIZING")); syncDirectory(directory);
-            ledger=provider==ServerConfig.Provider.NATIVE ? HytaleLedger.create(nativeFile,identity)
-                    : SqliteLedger.create(database,identity,config.sqlite(),busyTimeout).get();
+            ledger=openLedger(directory, config, provider, identity, busyTimeout, true);
             Path next=directory.resolve(NEXT);write(next,new Selection(identity,provider,locator,"READY"));
             Files.move(next,pin,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);syncDirectory(directory);
         }
         repository=TamingRepository.openRuntime(ledger,codecs).get();
         breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
     }
-    private static String locator(ServerConfig.Storage config, ServerConfig.Provider provider) {
-        return provider==ServerConfig.Provider.NATIVE ? config.nativeStorage().resourceId().toString() : config.sqlite().file();
+
+    private static void requireExperimentalOptIn(ServerConfig.Storage config, ServerConfig.Provider provider) throws IOException {
+        if (provider == ServerConfig.Provider.ROCKSDB && !config.allowExperimental())
+            throw new IOException("RocksDB requires storage.allowExperimental");
+    }
+    static PortableLedger openLedger(Path directory, ServerConfig.Storage config, ServerConfig.Provider provider,
+                                     UUID identity, Duration busyTimeout, boolean create) throws IOException {
+        return switch (provider) {
+            case NATIVE -> {
+                var file = directory.resolve(HytaleLedger.FILE);
+                yield create ? HytaleLedger.create(file, identity) : HytaleLedger.open(file, identity);
+            }
+            case SQLITE -> {
+                var file = directory.resolve(config.sqlite().file());
+                yield (create ? SqliteLedger.create(file, identity, config.sqlite(), busyTimeout)
+                        : SqliteLedger.open(file, identity, config.sqlite(), busyTimeout)).join();
+            }
+            case ROCKSDB -> {
+                var path = directory.resolve(RocksLedger.DIRECTORY);
+                yield create ? RocksLedger.create(path, identity) : RocksLedger.open(path, identity);
+            }
+            default -> throw new IOException("Configured provider unavailable; no fallback");
+        };
+    }
+
+    static String locator(ServerConfig.Storage config, ServerConfig.Provider provider) {
+        return switch (provider) {
+            case NATIVE -> config.nativeStorage().resourceId().toString();
+            case SQLITE -> config.sqlite().file();
+            case ROCKSDB -> RocksLedger.DIRECTORY;
+            default -> throw new IllegalArgumentException("Unresolved storage provider");
+        };
     }
     record Selection(UUID id,ServerConfig.Provider provider,String file,String phase) {}
     static Selection read(Path pin) throws IOException {
@@ -182,6 +213,7 @@ public final class StorageRuntime {
         if(lines.length!=6 || !lines[0].equals("genesis-storage-v1") || !lines[5].isEmpty())throw new IOException("Unknown storage selection");
         var provider=switch(lines[1]) {
             case "sqlite" -> ServerConfig.Provider.SQLITE;
+            case "rocksdb" -> ServerConfig.Provider.ROCKSDB;
             case "native", "hytale_native" -> ServerConfig.Provider.NATIVE;
             default -> throw new IOException("Unknown storage provider");
         };

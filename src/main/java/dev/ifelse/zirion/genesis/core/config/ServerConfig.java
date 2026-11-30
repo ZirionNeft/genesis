@@ -35,7 +35,7 @@ public record ServerConfig(Code genesisCode, Storage storage, Taming taming, Bre
     public enum Visibility { ALWAYS, AFTER_ANALYSIS }
     public enum ImportMode { EXACT }
     public enum MissingExtensions { REJECT }
-    public enum Provider { AUTO, NATIVE, SQLITE, POSTGRESQL }
+    public enum Provider { AUTO, NATIVE, SQLITE, ROCKSDB, POSTGRESQL }
     public enum Consistency { STRONG }
     public enum JournalMode { WAL }
     public enum Synchronous { FULL }

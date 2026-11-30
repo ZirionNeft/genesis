@@ -3,6 +3,7 @@ package dev.ifelse.zirion.genesis.persistence;
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
+import dev.ifelse.zirion.genesis.persistence.rocksdb.RocksLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
@@ -92,6 +93,31 @@ class StorageRuntimeTest {
         var runtime=start();await(runtime.closeAsync());assertEquals(StorageRuntime.State.CLOSED,runtime.state());
         failure(runtime.use(repo->CompletableFuture.completedFuture("late")));
         var next=start();await(next.ready());await(next.closeAsync());
+    }
+
+    @Test void rocksRequiresOptInForCreationAndPinnedReopen() throws Exception {
+        var refused = StorageRuntime.start(dir, rocksConfig(false), Duration.ofSeconds(1));
+        try { failure(refused.ready()); } finally { await(refused.closeAsync()); }
+        assertFalse(Files.exists(dir.resolve(StorageRuntime.SELECTION)));
+        assertFalse(Files.exists(dir.resolve(RocksLedger.DIRECTORY)));
+
+        var allowed = StorageRuntime.start(dir, rocksConfig(true), Duration.ofSeconds(1));
+        UUID identity;
+        try {
+            identity = await(allowed.ready());
+            assertEquals(ServerConfig.Provider.ROCKSDB, allowed.provider());
+        } finally { await(allowed.closeAsync()); }
+
+        var auto = StorageRuntime.start(dir, DEFAULT, Duration.ofSeconds(1));
+        try { failure(auto.ready()); } finally { await(auto.closeAsync()); }
+        var reopen = StorageRuntime.start(dir, rocksConfig(true), Duration.ofSeconds(1));
+        try { assertEquals(identity, await(reopen.ready())); } finally { await(reopen.closeAsync()); }
+    }
+
+    private static ServerConfig.Storage rocksConfig(boolean allowExperimental) {
+        return new ServerConfig.Storage(ServerConfig.Provider.ROCKSDB, CONFIG.requiredConsistency(),
+                CONFIG.failIfUnavailable(), allowExperimental, CONFIG.nativeStorage(), CONFIG.sqlite(),
+                CONFIG.postgresql(), CONFIG.backup(), CONFIG.migration());
     }
     @Test void preexistingUnselectedFileIsNotAdopted()throws Exception{
         var file=dir.resolve(CONFIG.sqlite().file());Files.writeString(file,"unselected");var runtime=start();failure(runtime.ready());await(runtime.closeAsync());assertEquals("unselected",Files.readString(file));assertFalse(Files.exists(dir.resolve(StorageRuntime.SELECTION)));
