@@ -92,6 +92,23 @@ public final class HytaleLedger implements StateLedger {
         }
     }
 
+    public CompletableFuture<LedgerSnapshot> snapshot() {
+        return submit(() -> new LedgerSnapshot(identity, List.copyOf(state.rows().values()),
+                List.copyOf(state.operations().values()), List.copyOf(state.events().values())));
+    }
+
+    /** Used only on a newly created staging store by the offline migration command. */
+    public CompletableFuture<Void> restore(LedgerSnapshot snapshot) {
+        return submit(() -> {
+            if (!identity.equals(snapshot.storeId()) || !state.rows().isEmpty()
+                    || !state.operations().isEmpty() || !state.events().isEmpty())
+                throw new IOException("Migration destination must be empty and match the source identity");
+            publish(new State(index(snapshot.rows(), SavedRow::key), index(snapshot.operations(), SavedReceipt::id),
+                    index(snapshot.events(), event -> event.pending().event().id())));
+            return null;
+        });
+    }
+
     private Path staging() { return file.resolveSibling(file.getFileName() + ".pending"); }
 
     private void publish(State next) throws IOException {

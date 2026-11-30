@@ -7,6 +7,8 @@ import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import dev.ifelse.zirion.genesis.persistence.LedgerSnapshot;
+import dev.ifelse.zirion.genesis.persistence.LedgerSnapshot.*;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteOpenMode;
 
@@ -202,6 +204,100 @@ public final class SqliteLedger implements StateLedger {
             if (statement.executeUpdate() != 1) throw new LedgerConflict(STALE_VERSION);
         }
     }
+    public CompletableFuture<LedgerSnapshot> snapshot() {
+        return submit(() -> transaction(() -> {
+            var keys = new ArrayList<Key>();
+            try (var statement = connection.createStatement(); var records = statement.executeQuery("SELECT kind,id FROM state_records")) {
+                while (records.next()) keys.add(new Key(ContentId.parse(records.getString(1)), UUID.fromString(records.getString(2))));
+            }
+            var rows = new ArrayList<SavedRow>();
+            for (var key : keys) {
+                var row = readRow(key).orElseThrow();
+                rows.add(new SavedRow(key, row.version(), row.format(), row.payload(), row.npc().orElse(null)));
+            }
+            var versions = new HashMap<UUID, List<Revision>>();
+            try (var statement = connection.createStatement(); var records = statement.executeQuery(
+                    "SELECT operation_id,kind,id,revision,activation_epoch FROM operation_versions")) {
+                while (records.next()) {
+                    var operation = UUID.fromString(records.getString(1));
+                    var key = new Key(ContentId.parse(records.getString(2)), UUID.fromString(records.getString(3)));
+                    versions.computeIfAbsent(operation, ignored -> new ArrayList<>()).add(
+                            new Revision(key, new Version(records.getLong(4), records.getLong(5))));
+                }
+            }
+            var operations = new ArrayList<SavedReceipt>();
+            try (var statement = connection.createStatement(); var records = statement.executeQuery(
+                    "SELECT id,identity_hash,proposal_hash,result FROM operations")) {
+                while (records.next()) {
+                    var id = UUID.fromString(records.getString(1));
+                    var revisions = versions.remove(id);
+                    operations.add(new SavedReceipt(id, new ImmutableBytes(records.getBytes(2)), new ImmutableBytes(records.getBytes(3)),
+                            new ImmutableBytes(records.getBytes(4)), revisions == null ? List.of() : revisions));
+                }
+            }
+            if (!versions.isEmpty()) throw new SQLException("Orphaned operation versions");
+            var events = new ArrayList<SavedEvent>();
+            try (var statement = connection.createStatement(); var records = statement.executeQuery(
+                    "SELECT sequence,operation_id,event_id,topic,format_id,format_version,payload,delivered FROM outbox")) {
+                while (records.next()) {
+                    var event = new Event(UUID.fromString(records.getString(3)), ContentId.parse(records.getString(4)),
+                            new RulesetVersion(ContentId.parse(records.getString(5)), records.getInt(6)), new ImmutableBytes(records.getBytes(7)));
+                    events.add(new SavedEvent(new Pending(records.getLong(1), UUID.fromString(records.getString(2)), event),
+                            records.getInt(8) != 0));
+                }
+            }
+            return new LedgerSnapshot(identity, rows, operations, events);
+        }));
+    }
+
+    /** Used only on a newly created staging store by the offline migration command. */
+    public CompletableFuture<Void> restore(LedgerSnapshot snapshot) {
+        return submit(() -> transaction(() -> {
+            if (!identity.equals(snapshot.storeId()) || !scalar(
+                    "SELECT EXISTS(SELECT 1 FROM state_records) OR EXISTS(SELECT 1 FROM operations) OR EXISTS(SELECT 1 FROM outbox)").equals("0"))
+                throw new SQLException("Migration destination must be empty and match the source identity");
+            for (var row : snapshot.rows()) {
+                var change = new Change(row.key(), Optional.empty(), row.version().activationEpoch(), row.format(),
+                        row.payload(), Optional.ofNullable(row.npc()));
+                write(change, row.version(), false);
+            }
+            try (var operation = connection.prepareStatement("INSERT INTO operations VALUES (?,?,?,?)");
+                 var version = connection.prepareStatement("INSERT INTO operation_versions VALUES (?,?,?,?,?)")) {
+                for (var receipt : snapshot.operations()) {
+                    operation.setString(1, receipt.id().toString());
+                    operation.setBytes(2, receipt.identity().copy());
+                    operation.setBytes(3, receipt.proposal().copy());
+                    operation.setBytes(4, receipt.result().copy());
+                    operation.executeUpdate();
+                    for (var revision : receipt.versions()) {
+                        version.setString(1, receipt.id().toString());
+                        key(version, 2, revision.key());
+                        version.setLong(4, revision.version().revision());
+                        version.setLong(5, revision.version().activationEpoch());
+                        version.executeUpdate();
+                    }
+                }
+            }
+            try (var statement = connection.prepareStatement(
+                    "INSERT INTO outbox(sequence,event_id,operation_id,topic,format_id,format_version,payload,delivered) VALUES (?,?,?,?,?,?,?,?)")) {
+                for (var entry : snapshot.events()) {
+                    var pending = entry.pending();
+                    var event = pending.event();
+                    statement.setLong(1, pending.sequence());
+                    statement.setString(2, event.id().toString());
+                    statement.setString(3, pending.operationId().toString());
+                    statement.setString(4, event.topic().toString());
+                    statement.setString(5, event.format().id().toString());
+                    statement.setInt(6, event.format().version());
+                    statement.setBytes(7, event.payload().copy());
+                    statement.setInt(8, entry.delivered() ? 1 : 0);
+                    statement.executeUpdate();
+                }
+            }
+            return null;
+        }));
+    }
+
     @Override public CompletableFuture<List<Pending>> pending(int limit) {
         return pendingAfter(0, Set.of(), limit);
     }
