@@ -92,7 +92,8 @@ public final class StorageMigration {
             if (!pin.file().equals(sourceLocator)) throw new IOException("Source config and pinned path differ");
             String targetLocator = provider == ServerConfig.Provider.SQLITE ? storage.sqlite().file() : storage.nativeStorage().resourceId().toString();
             if (provider == ServerConfig.Provider.SQLITE && java.util.Set.of(CONFIG, StorageRuntime.LOCK, StorageRuntime.SELECTION,
-                    HytaleLedger.FILE, HytaleLedger.FILE + ".pending", HytaleLedger.FILE + ".pending.tmp").contains(targetLocator))
+                    HytaleLedger.FILE, HytaleLedger.JOURNAL, HytaleLedger.FILE + ".pending", HytaleLedger.FILE + ".pending.tmp",
+                    HytaleLedger.HEAD, HytaleLedger.HEAD + ".pending", HytaleLedger.HEAD + ".pending.tmp").contains(targetLocator))
                 throw new IOException("Reserved SQLite filename");
             byte[] configBytes = targetConfig(config, configFile, provider);
 
