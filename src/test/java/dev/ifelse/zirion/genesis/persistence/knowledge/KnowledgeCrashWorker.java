@@ -2,6 +2,7 @@ package dev.ifelse.zirion.genesis.persistence.knowledge;
 
 import com.google.gson.JsonParser;
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
+import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.core.code.v2.*;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.knowledge.*;
@@ -35,7 +36,12 @@ public final class KnowledgeCrashWorker {
     }
 
     static StorageRuntime open(Path path) {
-        var runtime = StorageRuntime.start(path, BUNDLE.defaults().storage(), Duration.ofSeconds(3));
+        var settings = BUNDLE.defaults().storage();
+        var sqlite = new ServerConfig.Storage(
+                ServerConfig.Provider.SQLITE, settings.requiredConsistency(),
+                settings.failIfUnavailable(), settings.allowExperimental(), settings.nativeStorage(), settings.sqlite(),
+                settings.postgresql(), settings.backup(), settings.migration());
+        var runtime = StorageRuntime.start(path, sqlite, Duration.ofSeconds(3));
         runtime.ready().join();
         return runtime;
     }

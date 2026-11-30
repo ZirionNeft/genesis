@@ -2,6 +2,8 @@ package dev.ifelse.zirion.genesis.persistence;
 
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.persistence.breeding.BreedingRepository;
+import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
+import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
@@ -35,7 +37,8 @@ public final class StorageRuntime {
     private CompletableFuture<Void> closing;
     private FileChannel lockChannel;
     private FileLock lock;
-    private SqliteLedger ledger;
+    private StateLedger ledger;
+    private volatile ServerConfig.Provider provider;
     private TamingRepository repository;
     private BreedingRepository breedingRepository;
     private static Thread daemon(Runnable r,String name) { var thread=new Thread(r,name); thread.setDaemon(true); return thread; }
@@ -57,6 +60,7 @@ public final class StorageRuntime {
         return runtime;
     }
     public synchronized State state() { return state; }
+    public ServerConfig.Provider provider() { return provider; }
     public CompletableFuture<UUID> ready() { return ready.copy(); }
     /** Runtime-facing handle: every continuation is admitted and drained by the plugin lifecycle. */
     public final class ResumedSession {
@@ -122,12 +126,13 @@ public final class StorageRuntime {
         lifecycle.shutdown(); return closing.copy();
     }
     private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
-        // Native is NOT_QUALIFIED. An explicit unavailable provider never falls back to SQLite.
-        if(config.provider()!=ServerConfig.Provider.AUTO && config.provider()!=ServerConfig.Provider.SQLITE)throw new IOException("Configured provider unavailable; no fallback");
+        if(config.provider()==ServerConfig.Provider.POSTGRESQL)throw new IOException("Configured provider unavailable; no fallback");
         String file=config.sqlite().file();
-        if(Set.of(SELECTION,LOCK,NEXT).contains(file))throw new IOException("Reserved storage filename");
+        if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp").contains(file))
+            throw new IOException("Reserved storage filename");
         Files.createDirectories(directory); directory=directory.toRealPath();
         Path pin=directory.resolve(SELECTION), lockFile=directory.resolve(LOCK), database=directory.resolve(file);
+        Path nativeFile=directory.resolve(HytaleLedger.FILE);
         boolean previousLock=Files.exists(lockFile,LinkOption.NOFOLLOW_LINKS);
         if(Files.isSymbolicLink(lockFile))throw new IOException("Storage lock symlink denied");
         lockChannel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
@@ -135,38 +140,57 @@ public final class StorageRuntime {
         UUID identity;
         if(Files.exists(pin,LinkOption.NOFOLLOW_LINKS)) {
             var selection=read(pin);
-            if(!selection.file.equals(file) || !selection.phase.equals("READY"))throw new IOException("Storage selection incomplete/changed; explicit recovery required");
+            provider=selection.provider;
+            if((config.provider()!=ServerConfig.Provider.AUTO && config.provider()!=provider)
+                    || !selection.file.equals(locator(config,provider)) || !selection.phase.equals("READY"))
+                throw new IOException("Storage selection incomplete/changed; explicit recovery required");
             identity=selection.id;
-            ledger=SqliteLedger.open(database,identity,config.sqlite(),busyTimeout).get();
+            ledger=provider==ServerConfig.Provider.NATIVE ? HytaleLedger.open(nativeFile,identity)
+                    : SqliteLedger.open(database,identity,config.sqlite(),busyTimeout).get();
         } else {
             if(previousLock || Files.exists(database,LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(file+"-wal"),LinkOption.NOFOLLOW_LINKS)
-                    || Files.exists(directory.resolve(file+"-shm"),LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(NEXT),LinkOption.NOFOLLOW_LINKS))
+                    || Files.exists(directory.resolve(file+"-shm"),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(nativeFile,LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.FILE+".pending"),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.FILE+".pending.tmp"),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(NEXT),LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("Unclaimed/pre-existing storage artifacts; explicit recovery required");
-            identity=UUID.randomUUID(); write(pin,new Selection(identity,file,"INITIALIZING")); syncDirectory(directory);
-            ledger=SqliteLedger.create(database,identity,config.sqlite(),busyTimeout).get();
-            Path next=directory.resolve(NEXT);write(next,new Selection(identity,file,"READY"));
+            provider=config.provider()==ServerConfig.Provider.AUTO ? ServerConfig.Provider.NATIVE : config.provider();
+            String locator=locator(config,provider);
+            identity=UUID.randomUUID(); write(pin,new Selection(identity,provider,locator,"INITIALIZING")); syncDirectory(directory);
+            ledger=provider==ServerConfig.Provider.NATIVE ? HytaleLedger.create(nativeFile,identity)
+                    : SqliteLedger.create(database,identity,config.sqlite(),busyTimeout).get();
+            Path next=directory.resolve(NEXT);write(next,new Selection(identity,provider,locator,"READY"));
             Files.move(next,pin,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);syncDirectory(directory);
         }
         repository=TamingRepository.openRuntime(ledger,codecs).get();
         breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
     }
-    private record Selection(UUID id,String file,String phase) {}
-    private static Selection read(Path pin) throws IOException {
+    private static String locator(ServerConfig.Storage config, ServerConfig.Provider provider) {
+        return provider==ServerConfig.Provider.NATIVE ? config.nativeStorage().resourceId().toString() : config.sqlite().file();
+    }
+    record Selection(UUID id,ServerConfig.Provider provider,String file,String phase) {}
+    static Selection read(Path pin) throws IOException {
         if(!Files.isRegularFile(pin,LinkOption.NOFOLLOW_LINKS) || Files.size(pin)>4096)throw new IOException("Invalid storage selection");
         String text=Files.readString(pin,StandardCharsets.UTF_8);
         String[] lines=text.split("\n",-1);
-        if(lines.length!=6 || !lines[0].equals("genesis-storage-v1") || !lines[1].equals("sqlite") || !lines[5].isEmpty())throw new IOException("Unknown storage selection");
+        if(lines.length!=6 || !lines[0].equals("genesis-storage-v1") || !lines[5].isEmpty())throw new IOException("Unknown storage selection");
+        var provider=switch(lines[1]) {
+            case "sqlite" -> ServerConfig.Provider.SQLITE;
+            case "native", "hytale_native" -> ServerConfig.Provider.NATIVE;
+            default -> throw new IOException("Unknown storage provider");
+        };
         UUID id=UUID.fromString(lines[2]); if(!id.toString().equals(lines[2]))throw new IOException("Invalid storage identity");
         if(!lines[4].equals("READY") && !lines[4].equals("INITIALIZING"))throw new IOException("Unknown storage phase");
-        return new Selection(id,lines[3],lines[4]);
+        return new Selection(id,provider,lines[3],lines[4]);
     }
-    private static void write(Path file,Selection value) throws IOException {
-        byte[] bytes=("genesis-storage-v1\nsqlite\n"+value.id+"\n"+value.file+"\n"+value.phase+"\n").getBytes(StandardCharsets.UTF_8);
+    static void write(Path file,Selection value) throws IOException {
+        byte[] bytes=("genesis-storage-v1\n"+value.provider.name().toLowerCase(Locale.ROOT)+"\n"+value.id+"\n"+value.file+"\n"+value.phase+"\n").getBytes(StandardCharsets.UTF_8);
         try(var channel=FileChannel.open(file,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)) {
             var buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())channel.write(buffer);channel.force(true);
         }
     }
-    private static void syncDirectory(Path path)throws IOException {try(var channel=FileChannel.open(path,StandardOpenOption.READ)){channel.force(true);}}
+    static void syncDirectory(Path path)throws IOException {try(var channel=FileChannel.open(path,StandardOpenOption.READ)){channel.force(true);}}
     private void releaseLock() {
         try { if(ledger!=null)ledger.closeAsync().join(); }
         catch(Throwable ignored) { }
