@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.persistence;
 
+import com.google.gson.JsonParser;
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
 import dev.ifelse.zirion.genesis.config.RuntimeBootstrap;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
@@ -138,9 +139,12 @@ class StorageMigrationTest {
 
         var rocksFromNative = directory.resolve("rocks-from-native");
         assertEquals(snapshot, StorageMigration.migrate(nativeStore, rocksFromNative, ROCKSDB));
+        for (var target : List.of(rocks, nativeStore, sqliteStore, rocksFromNative)) {
+            var raw = Files.readString(target.resolve(RuntimeBootstrap.CONFIG_FILENAME));
+            assertFalse(JsonParser.parseString(raw).getAsJsonObject().getAsJsonObject("storage").has("allowExperimental"));
+        }
         var catalog = RuntimeBootstrap.load(getClass().getClassLoader(), rocksFromNative.resolve(RuntimeBootstrap.CONFIG_FILENAME));
         assertEquals(ROCKSDB, catalog.snapshot().config().storage().provider());
-        assertTrue(catalog.snapshot().config().storage().allowExperimental());
         var ledger = RocksLedger.open(rocksFromNative.resolve(RocksLedger.DIRECTORY), id);
         try {
             assertEquals(original, ledger.commit(commit).join());
@@ -293,7 +297,7 @@ class StorageMigrationTest {
     private Path source() throws Exception {
         var path = Files.createDirectory(directory.resolve("source"));
         var sqlite = new ServerConfig.Storage(SQLITE, CONFIG.requiredConsistency(), CONFIG.failIfUnavailable(),
-                CONFIG.allowExperimental(), CONFIG.nativeStorage(), CONFIG.sqlite(), CONFIG.postgresql(), CONFIG.backup(),
+                CONFIG.nativeStorage(), CONFIG.sqlite(), CONFIG.postgresql(), CONFIG.backup(),
                 CONFIG.migration());
         var runtime = StorageRuntime.start(path, sqlite, TIMEOUT);
         try { runtime.ready().join(); } finally { runtime.closeAsync().join(); }

@@ -16,7 +16,7 @@ class StorageRuntimeTest {
     @TempDir Path dir;
     static final ServerConfig.Storage DEFAULT = new CatalogLoader().loadBundled(StorageRuntimeTest.class.getClassLoader()).defaults().storage();
     static final ServerConfig.Storage CONFIG = new ServerConfig.Storage(ServerConfig.Provider.SQLITE, DEFAULT.requiredConsistency(),
-            DEFAULT.failIfUnavailable(), DEFAULT.allowExperimental(), DEFAULT.nativeStorage(), DEFAULT.sqlite(), DEFAULT.postgresql(),
+            DEFAULT.failIfUnavailable(), DEFAULT.nativeStorage(), DEFAULT.sqlite(), DEFAULT.postgresql(),
             DEFAULT.backup(), DEFAULT.migration());
     StorageRuntime start(){return StorageRuntime.start(dir,CONFIG,Duration.ofMillis(200));}
     static <T>T await(CompletableFuture<T> f)throws Exception{return f.get(10,TimeUnit.SECONDS);}
@@ -47,9 +47,9 @@ class StorageRuntimeTest {
     }
     @Test void renamedDatabaseOrExplicitUnavailableProviderCannotSwitchStore()throws Exception{
         var first=start();await(first.ready());await(first.closeAsync());byte[] pin=Files.readAllBytes(dir.resolve(StorageRuntime.SELECTION));
-        var changed=new ServerConfig.Storage(CONFIG.provider(),CONFIG.requiredConsistency(),CONFIG.failIfUnavailable(),CONFIG.allowExperimental(),CONFIG.nativeStorage(),new ServerConfig.Sqlite("another.db",CONFIG.sqlite().journalMode(),CONFIG.sqlite().synchronous()),CONFIG.postgresql(),CONFIG.backup(),CONFIG.migration());
+        var changed=new ServerConfig.Storage(CONFIG.provider(),CONFIG.requiredConsistency(),CONFIG.failIfUnavailable(),CONFIG.nativeStorage(),new ServerConfig.Sqlite("another.db",CONFIG.sqlite().journalMode(),CONFIG.sqlite().synchronous()),CONFIG.postgresql(),CONFIG.backup(),CONFIG.migration());
         var other=StorageRuntime.start(dir,changed,Duration.ofSeconds(1));failure(other.ready());await(other.closeAsync());assertFalse(Files.exists(dir.resolve("another.db")));
-        var nativeConfig=new ServerConfig.Storage(ServerConfig.Provider.NATIVE,CONFIG.requiredConsistency(),CONFIG.failIfUnavailable(),CONFIG.allowExperimental(),CONFIG.nativeStorage(),CONFIG.sqlite(),CONFIG.postgresql(),CONFIG.backup(),CONFIG.migration());
+        var nativeConfig=new ServerConfig.Storage(ServerConfig.Provider.NATIVE,CONFIG.requiredConsistency(),CONFIG.failIfUnavailable(),CONFIG.nativeStorage(),CONFIG.sqlite(),CONFIG.postgresql(),CONFIG.backup(),CONFIG.migration());
         var unavailable=StorageRuntime.start(dir,nativeConfig,Duration.ofSeconds(1));failure(unavailable.ready());await(unavailable.closeAsync());assertArrayEquals(pin,Files.readAllBytes(dir.resolve(StorageRuntime.SELECTION)));
     }
     @Test void closeDrainsTrackedWorkEvenWhenCallerCancelsItsView()throws Exception{
@@ -69,7 +69,7 @@ class StorageRuntimeTest {
     }
     @Test void explicitHytaleCreatesNativeAndAutoReopensSameStoreWithoutFallback() throws Exception {
         var nativeConfig = new ServerConfig.Storage(ServerConfig.Provider.NATIVE, CONFIG.requiredConsistency(),
-                CONFIG.failIfUnavailable(), CONFIG.allowExperimental(), CONFIG.nativeStorage(), CONFIG.sqlite(),
+                CONFIG.failIfUnavailable(), CONFIG.nativeStorage(), CONFIG.sqlite(),
                 CONFIG.postgresql(), CONFIG.backup(), CONFIG.migration());
         var nativeStore = StorageRuntime.start(dir, nativeConfig, Duration.ofSeconds(1));
         UUID id = await(nativeStore.ready());
@@ -95,29 +95,25 @@ class StorageRuntimeTest {
         var next=start();await(next.ready());await(next.closeAsync());
     }
 
-    @Test void rocksRequiresOptInForCreationAndPinnedReopen() throws Exception {
-        var refused = StorageRuntime.start(dir, rocksConfig(false), Duration.ofSeconds(1));
-        try { failure(refused.ready()); } finally { await(refused.closeAsync()); }
-        assertFalse(Files.exists(dir.resolve(StorageRuntime.SELECTION)));
-        assertFalse(Files.exists(dir.resolve(RocksLedger.DIRECTORY)));
-
-        var allowed = StorageRuntime.start(dir, rocksConfig(true), Duration.ofSeconds(1));
+    @Test void explicitRocksDbCreatesStoreAndAutoReopensPinnedProvider() throws Exception {
+        var rocks = new ServerConfig.Storage(ServerConfig.Provider.ROCKSDB, CONFIG.requiredConsistency(),
+                CONFIG.failIfUnavailable(), CONFIG.nativeStorage(), CONFIG.sqlite(),
+                CONFIG.postgresql(), CONFIG.backup(), CONFIG.migration());
+        var created = StorageRuntime.start(dir, rocks, Duration.ofSeconds(1));
         UUID identity;
         try {
-            identity = await(allowed.ready());
-            assertEquals(ServerConfig.Provider.ROCKSDB, allowed.provider());
-        } finally { await(allowed.closeAsync()); }
+            identity = await(created.ready());
+            assertEquals(ServerConfig.Provider.ROCKSDB, created.provider());
+        } finally { await(created.closeAsync()); }
+        assertTrue(Files.isDirectory(dir.resolve(RocksLedger.DIRECTORY)));
+        assertEquals(new StorageRuntime.Selection(identity, ServerConfig.Provider.ROCKSDB, RocksLedger.DIRECTORY, "READY"),
+                StorageRuntime.read(dir.resolve(StorageRuntime.SELECTION)));
 
-        var auto = StorageRuntime.start(dir, DEFAULT, Duration.ofSeconds(1));
-        try { failure(auto.ready()); } finally { await(auto.closeAsync()); }
-        var reopen = StorageRuntime.start(dir, rocksConfig(true), Duration.ofSeconds(1));
-        try { assertEquals(identity, await(reopen.ready())); } finally { await(reopen.closeAsync()); }
-    }
-
-    private static ServerConfig.Storage rocksConfig(boolean allowExperimental) {
-        return new ServerConfig.Storage(ServerConfig.Provider.ROCKSDB, CONFIG.requiredConsistency(),
-                CONFIG.failIfUnavailable(), allowExperimental, CONFIG.nativeStorage(), CONFIG.sqlite(),
-                CONFIG.postgresql(), CONFIG.backup(), CONFIG.migration());
+        var reopened = StorageRuntime.start(dir, DEFAULT, Duration.ofSeconds(1));
+        try {
+            assertEquals(identity, await(reopened.ready()));
+            assertEquals(ServerConfig.Provider.ROCKSDB, reopened.provider());
+        } finally { await(reopened.closeAsync()); }
     }
     @Test void preexistingUnselectedFileIsNotAdopted()throws Exception{
         var file=dir.resolve(CONFIG.sqlite().file());Files.writeString(file,"unselected");var runtime=start();failure(runtime.ready());await(runtime.closeAsync());assertEquals("unselected",Files.readString(file));assertFalse(Files.exists(dir.resolve(StorageRuntime.SELECTION)));

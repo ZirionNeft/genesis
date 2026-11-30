@@ -39,7 +39,7 @@ public final class KnowledgeCrashWorker {
         var settings = BUNDLE.defaults().storage();
         var sqlite = new ServerConfig.Storage(
                 ServerConfig.Provider.SQLITE, settings.requiredConsistency(),
-                settings.failIfUnavailable(), settings.allowExperimental(), settings.nativeStorage(), settings.sqlite(),
+                settings.failIfUnavailable(), settings.nativeStorage(), settings.sqlite(),
                 settings.postgresql(), settings.backup(), settings.migration());
         var runtime = StorageRuntime.start(path, sqlite, Duration.ofSeconds(3));
         runtime.ready().join();

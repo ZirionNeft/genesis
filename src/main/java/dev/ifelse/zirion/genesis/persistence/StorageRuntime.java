@@ -128,7 +128,6 @@ public final class StorageRuntime {
     }
     private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
         if(config.provider()==ServerConfig.Provider.POSTGRESQL)throw new IOException("Configured provider unavailable; no fallback");
-        requireExperimentalOptIn(config, config.provider());
         String file=config.sqlite().file();
         if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.JOURNAL,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp",
                 HytaleLedger.HEAD,HytaleLedger.HEAD+".pending",HytaleLedger.HEAD+".pending.tmp",RocksLedger.DIRECTORY).contains(file))
@@ -143,7 +142,6 @@ public final class StorageRuntime {
         if(Files.exists(pin,LinkOption.NOFOLLOW_LINKS)) {
             var selection=read(pin);
             provider=selection.provider;
-            requireExperimentalOptIn(config, provider);
             if((config.provider()!=ServerConfig.Provider.AUTO && config.provider()!=provider)
                     || !selection.file.equals(locator(config,provider)) || !selection.phase.equals("READY"))
                 throw new IOException("Storage selection incomplete/changed; explicit recovery required");
@@ -173,10 +171,6 @@ public final class StorageRuntime {
         breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
     }
 
-    private static void requireExperimentalOptIn(ServerConfig.Storage config, ServerConfig.Provider provider) throws IOException {
-        if (provider == ServerConfig.Provider.ROCKSDB && !config.allowExperimental())
-            throw new IOException("RocksDB requires storage.allowExperimental");
-    }
     static PortableLedger openLedger(Path directory, ServerConfig.Storage config, ServerConfig.Provider provider,
                                      UUID identity, Duration busyTimeout, boolean create) throws IOException {
         return switch (provider) {

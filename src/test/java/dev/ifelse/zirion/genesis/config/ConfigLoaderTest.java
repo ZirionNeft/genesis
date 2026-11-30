@@ -54,7 +54,7 @@ class ConfigLoaderTest {
     @Test
     void acceptsAllDeclaredProvidersAndDeathPolicies() throws Exception {
         var json = defaultsJson();
-        for (String provider : List.of("auto", "native", "sqlite", "postgresql")) {
+        for (String provider : List.of("auto", "native", "sqlite", "rocksdb", "postgresql")) {
             at(json, "storage").addProperty("provider", provider);
             assertEquals(provider, load(json).storage().provider().name().toLowerCase(java.util.Locale.ROOT));
         }
@@ -64,6 +64,22 @@ class ConfigLoaderTest {
             at(json, "companionLifecycle").addProperty("deathPolicy", policy);
             assertEquals(policy, load(json).companionLifecycle().deathPolicy().name().toLowerCase(java.util.Locale.ROOT));
         }
+    }
+
+    @Test
+    void acceptsRocksDbWithOrWithoutTheRetiredStorageFlag() throws Exception {
+        var json = defaultsJson();
+        var storage = at(json, "storage");
+        storage.addProperty("provider", "rocksdb");
+        storage.remove("allowExperimental");
+        var current = load(json);
+        assertEquals(ServerConfig.Provider.ROCKSDB, current.storage().provider());
+        for (boolean legacyValue : List.of(true, false)) {
+            storage.addProperty("allowExperimental", legacyValue);
+            assertEquals(current, load(json));
+        }
+        storage.addProperty("allowExperimental", "true");
+        assertEquals("TYPE", assertThrows(ConfigurationException.class, () -> load(json)).code());
     }
 
     @Test
