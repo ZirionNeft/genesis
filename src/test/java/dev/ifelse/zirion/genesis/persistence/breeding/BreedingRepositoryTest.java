@@ -11,11 +11,15 @@ import dev.ifelse.zirion.genesis.core.breeding.v2.Harmony;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisCodeCodec;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
+import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Key;
+import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Version;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStreamReader;
@@ -59,6 +63,8 @@ class BreedingRepositoryTest {
     private static final GenerationSeed SUCCESS_SEED = new GenerationSeed(LongStream.range(0, 1_000)
             .filter(seed -> new Random(new GenerationSeed(seed).forStream(GenerationSeed.Stream.ATTEMPT)).nextDouble() < .2)
             .findFirst().orElseThrow());
+
+    enum Backend { SQLITE, HYTALE }
 
     @TempDir Path directory;
 
@@ -122,14 +128,15 @@ class BreedingRepositoryTest {
         assertEquals(Duration.ofMinutes(10), chance(true, 100, 0, false).cooldown());
     }
 
-    @Test void reservationsAndRoundsReplayAcrossRestartAndCannotChangeModeOrSeed() {
+    @ParameterizedTest @EnumSource(Backend.class)
+    void reservationsAndRoundsReplayAcrossRestartAndCannotChangeModeOrSeed(Backend backend) throws java.io.IOException {
         var clock = new TestClock();
         var session = UUID.randomUUID();
         var a = parent();
         var b = parent();
         var draws = new AtomicInteger();
         Supplier<GenerationSeed> seed = () -> { draws.incrementAndGet(); return FAILURE_SEED; };
-        var start = create();
+        var start = create(backend);
         BreedingRepository.StoredSession paused;
         var roundId = UUID.randomUUID();
         try {
@@ -156,7 +163,7 @@ class BreedingRepositoryTest {
             assertEquals(PAUSED, paused.session().stage());
         } finally { start.closeAsync().join(); }
 
-        var reopened = reopen();
+        var reopened = reopen(backend);
         try {
             clock.add(Duration.ofSeconds(119));
             var repository = repo(reopened, clock);
@@ -191,9 +198,10 @@ class BreedingRepositoryTest {
         } finally { reopened.closeAsync().join(); }
     }
 
-    @Test void expirationUsesZeroWithoutReleasingWinningReservation() {
+    @ParameterizedTest @EnumSource(Backend.class)
+    void expirationUsesZeroWithoutReleasingWinningReservation(Backend backend) throws java.io.IOException {
         var clock = new TestClock();
-        var ledger = create();
+        var ledger = create(backend);
         try {
             var repository = repo(ledger, clock);
             var a = parent();
@@ -219,8 +227,9 @@ class BreedingRepositoryTest {
         } finally { ledger.closeAsync().join(); }
     }
 
-    @Test void concurrentSlotsAndParentsUseOneAtomicCasAndCapacityCanOnlyExtendToConfiguredLimit() {
-        var ledger = create();
+    @ParameterizedTest @EnumSource(Backend.class)
+    void concurrentSlotsAndParentsUseOneAtomicCasAndCapacityCanOnlyExtendToConfiguredLimit(Backend backend) throws java.io.IOException {
+        var ledger = create(backend);
         try {
             var repository = repo(ledger, new TestClock());
             var a = parent();
@@ -291,15 +300,17 @@ class BreedingRepositoryTest {
         }
     }
 
-    private SqliteLedger create() {
+    private StateLedger create(Backend backend) throws java.io.IOException {
+        if (backend == Backend.HYTALE) return HytaleLedger.create(directory.resolve(HytaleLedger.FILE), STORE);
         return SqliteLedger.create(directory.resolve("breeding.db"), STORE, BUNDLE.defaults().storage().sqlite(), Duration.ofSeconds(3)).join();
     }
 
-    private SqliteLedger reopen() {
+    private StateLedger reopen(Backend backend) throws java.io.IOException {
+        if (backend == Backend.HYTALE) return HytaleLedger.open(directory.resolve(HytaleLedger.FILE), STORE);
         return SqliteLedger.open(directory.resolve("breeding.db"), STORE, BUNDLE.defaults().storage().sqlite(), Duration.ofSeconds(3)).join();
     }
 
-    private static BreedingRepository repo(SqliteLedger ledger, Clock clock) {
+    private static BreedingRepository repo(StateLedger ledger, Clock clock) {
         return new BreedingRepository(ledger, ForkJoinPool.commonPool(), clock);
     }
 

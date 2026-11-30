@@ -54,10 +54,12 @@ class ConfigLoaderTest {
     @Test
     void acceptsAllDeclaredProvidersAndDeathPolicies() throws Exception {
         var json = defaultsJson();
-        for (String provider : List.of("auto", "hytale_native", "sqlite", "postgresql")) {
+        for (String provider : List.of("auto", "native", "sqlite", "postgresql")) {
             at(json, "storage").addProperty("provider", provider);
             assertEquals(provider, load(json).storage().provider().name().toLowerCase(java.util.Locale.ROOT));
         }
+        at(json, "storage").addProperty("provider", "hytale_native");
+        assertEquals(ServerConfig.Provider.NATIVE, load(json).storage().provider());
         for (String policy : List.of("instant", "revival_station", "permadeath")) {
             at(json, "companionLifecycle").addProperty("deathPolicy", policy);
             assertEquals(policy, load(json).companionLifecycle().deathPolicy().name().toLowerCase(java.util.Locale.ROOT));

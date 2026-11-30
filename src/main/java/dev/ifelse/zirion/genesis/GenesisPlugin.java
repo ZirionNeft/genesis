@@ -50,7 +50,8 @@ public final class GenesisPlugin extends JavaPlugin {
         if (runtimeConfiguration != null) {
             storage = dev.ifelse.zirion.genesis.persistence.StorageRuntime.start(getDataDirectory(), runtimeConfiguration.snapshot().config().storage(), java.time.Duration.ofSeconds(3));
             storage.ready().whenComplete((identity, failure) -> {
-                if (failure == null) getLogger().atInfo().log("Genesis storage READY provider=sqlite identity=%s", identity);
+                if (failure == null) getLogger().atInfo().log("Genesis storage READY provider=%s identity=%s",
+                        storage.provider().name().toLowerCase(java.util.Locale.ROOT), identity);
                 else if (storage.state() == dev.ifelse.zirion.genesis.persistence.StorageRuntime.State.CLOSING || storage.state() == dev.ifelse.zirion.genesis.persistence.StorageRuntime.State.CLOSED)
                     getLogger().atInfo().log("Genesis storage startup stopped during shutdown");
                 else getLogger().atSevere().log("Genesis storage FAILED; gameplay unavailable; no fallback (%s)", failure.getClass().getSimpleName());
