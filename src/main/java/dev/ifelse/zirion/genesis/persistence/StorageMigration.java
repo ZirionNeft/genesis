@@ -127,6 +127,7 @@ public final class StorageMigration {
                     throw new IOException("Source snapshot SHA-256 mismatch (expected " + expected + ", got " + actual + ")");
             }
 
+            if (provider == ServerConfig.Provider.ROCKSDB) RocksLedger.requireAvailable();
             Files.createDirectory(targetDirectory);
             Files.createFile(targetDirectory.resolve(StorageRuntime.LOCK));
             var ledger = StorageRuntime.openLedger(targetDirectory, storage, provider, pin.id(), TIMEOUT, true);
