@@ -128,7 +128,8 @@ public final class StorageRuntime {
     private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
         if(config.provider()==ServerConfig.Provider.POSTGRESQL)throw new IOException("Configured provider unavailable; no fallback");
         String file=config.sqlite().file();
-        if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp").contains(file))
+        if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.JOURNAL,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp",
+                HytaleLedger.HEAD,HytaleLedger.HEAD+".pending",HytaleLedger.HEAD+".pending.tmp").contains(file))
             throw new IOException("Reserved storage filename");
         Files.createDirectories(directory); directory=directory.toRealPath();
         Path pin=directory.resolve(SELECTION), lockFile=directory.resolve(LOCK), database=directory.resolve(file);
@@ -151,6 +152,10 @@ public final class StorageRuntime {
             if(previousLock || Files.exists(database,LinkOption.NOFOLLOW_LINKS) || Files.exists(directory.resolve(file+"-wal"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(file+"-shm"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(nativeFile,LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.JOURNAL),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.HEAD),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.HEAD+".pending"),LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(directory.resolve(HytaleLedger.HEAD+".pending.tmp"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(HytaleLedger.FILE+".pending"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(HytaleLedger.FILE+".pending.tmp"),LinkOption.NOFOLLOW_LINKS)
                     || Files.exists(directory.resolve(NEXT),LinkOption.NOFOLLOW_LINKS))
