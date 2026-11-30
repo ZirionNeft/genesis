@@ -1,13 +1,14 @@
 package dev.ifelse.zirion.genesis.persistence.hytale;
 
-import com.google.gson.*;
+import com.google.gson.JsonParser;
 import com.hypixel.hytale.server.core.util.BsonUtil;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
-import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
+import dev.ifelse.zirion.genesis.persistence.PortableLedger;
+import static dev.ifelse.zirion.genesis.persistence.LedgerJson.CODEC;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import org.bson.BsonDocument;
 import org.bson.BsonInt32;
@@ -28,22 +29,16 @@ import dev.ifelse.zirion.genesis.persistence.LedgerSnapshot.*;
 import static dev.ifelse.zirion.genesis.persistence.LedgerSnapshot.index;
 
 /** The durable head publishes journal entries. StorageRuntime owns the file lock. */
-public final class HytaleLedger implements StateLedger {
-    private static final int CHECKPOINT_SCHEMA = 2, JOURNAL_SCHEMA = 3, HEAD_SCHEMA = 4;
-    private static final int CHECKPOINT_EVERY = 128;
+public final class HytaleLedger implements PortableLedger {
+    private static final int CHECKPOINT_SCHEMA = 2, JOURNAL_SCHEMA = 3, HEAD_SCHEMA = 4, BATCH_SCHEMA = 5;
+    private static final int CHECKPOINT_EVERY = 128, MAX_BATCH = 16;
+    private static final long MAX_BATCHABLE_BYTES = 256 * 1024;
     public static final String JOURNAL = "genesis-native.journal";
     public static final String HEAD = "genesis-native.head.json";
     enum Boundary { JOURNAL_STAGED, JOURNAL_PUBLISHED, HEAD_STAGED, HEAD_PUBLISHED, CHECKPOINT_PUBLISHED }
     private final java.util.function.Consumer<Boundary> boundary;
     private static final long MAX_DOCUMENT_BYTES = 64L * 1024 * 1024;
     public static final String FILE = "genesis-native.json";
-    private static final Gson JSON = new GsonBuilder()
-            .registerTypeAdapter(ImmutableBytes.class, (JsonSerializer<ImmutableBytes>) (bytes, type, context) ->
-                    new JsonPrimitive(Base64.getEncoder().encodeToString(bytes.copy())))
-            .registerTypeAdapter(ImmutableBytes.class, (JsonDeserializer<ImmutableBytes>) (value, type, context) ->
-                    new ImmutableBytes(Base64.getDecoder().decode(value.getAsString())))
-            .create();
-
     private record State(Map<Key, SavedRow> rows, Map<UUID, SavedReceipt> operations, Map<UUID, SavedEvent> events) {}
 
     private final Path file;
@@ -59,6 +54,9 @@ public final class HytaleLedger implements StateLedger {
     private long checkpoint;
     private long outboxSequence;
     private final Map<NpcIdentity, Key> bindings = new HashMap<>();
+    private final ArrayDeque<Task<?>> queue = new ArrayDeque<>();
+    private boolean scheduled;
+    private final List<Entry> staged = new ArrayList<>();
     private boolean uncommittedTail;
     private boolean broken;
     private CompletableFuture<Void> closed;
@@ -92,8 +90,8 @@ public final class HytaleLedger implements StateLedger {
             long committed = readSequence(marker);
             if (committed < checkpoint || !id.toString().equals(verify(marker, HEAD_SCHEMA, committed)))
                 throw new IOException("Hytale commit marker does not match the checkpoint or store identity");
-            var snapshot = JSON.fromJson(payload, LedgerSnapshot.class);
-            if (!id.equals(snapshot.storeId()) || !JSON.toJson(JsonParser.parseString(payload)).equals(payload))
+            var snapshot = CODEC.fromJson(payload, LedgerSnapshot.class);
+            if (!id.equals(snapshot.storeId()) || !CODEC.toJson(JsonParser.parseString(payload)).equals(payload))
                 throw new IOException("Hytale storage identity or encoding differs");
             var rows = index(snapshot.rows(), SavedRow::key);
             var operations = index(snapshot.operations(), SavedReceipt::id);
@@ -118,9 +116,22 @@ public final class HytaleLedger implements StateLedger {
                     continue;
                 }
                 if (segment.getKey() != Math.incrementExact(applied)) throw new IOException("Gap in Hytale journal");
-                var entry = JSON.fromJson(verify(readDocument(segment.getValue()), JOURNAL_SCHEMA, segment.getKey()), Entry.class);
-                validateReplay(entry);
-                apply(entry);
+                var segmentDocument = readDocument(segment.getValue());
+                var schema = segmentDocument.get("Schema");
+                if (schema == null || !schema.isInt32()) throw new IOException("Invalid Hytale segment schema");
+                if (schema.asInt32().getValue() == BATCH_SCHEMA) {
+                    var batch = CODEC.fromJson(verify(segmentDocument, BATCH_SCHEMA, segment.getKey()), Entry[].class);
+                    if (batch == null || batch.length < 2 || batch.length > MAX_BATCH)
+                        throw new IOException("Invalid Hytale journal batch");
+                    for (var entry : batch) {
+                        validateReplay(entry);
+                        apply(entry);
+                    }
+                } else {
+                    var entry = CODEC.fromJson(verify(segmentDocument, JOURNAL_SCHEMA, segment.getKey()), Entry.class);
+                    validateReplay(entry);
+                    apply(entry);
+                }
                 applied = segment.getKey();
             }
             if (applied != committed) throw new IOException("Committed Hytale journal tail is missing");
@@ -141,7 +152,7 @@ public final class HytaleLedger implements StateLedger {
             var restored = new State(index(snapshot.rows(), SavedRow::key), index(snapshot.operations(), SavedReceipt::id),
                     index(snapshot.events(), event -> event.pending().event().id()));
             requireJournal();
-            publish(file, CHECKPOINT_SCHEMA, applied, JSON.toJson(snapshot));
+            publish(file, CHECKPOINT_SCHEMA, applied, CODEC.toJson(snapshot));
             state = restored;
             snapshot.rows().forEach(row -> { if (row.npc() != null) bindings.put(row.npc(), row.key()); });
             outboxSequence = snapshot.events().isEmpty() ? 0 : snapshot.events().getLast().pending().sequence();
@@ -172,7 +183,7 @@ public final class HytaleLedger implements StateLedger {
         return List.copyOf(entries.entrySet());
     }
 
-    private void append(Entry entry) throws IOException {
+    private void prepareAppend() throws IOException {
         requireJournal();
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             broken = true;
@@ -193,15 +204,29 @@ public final class HytaleLedger implements StateLedger {
                 if (segment.getKey() <= checkpoint) Files.delete(segment.getValue());
             syncDirectory(journal());
         }
+    }
+
+    private void append(Entry entry) throws IOException {
+        try {
+            if (staged.isEmpty()) prepareAppend();
+            staged.add(entry);
+            apply(entry);
+        } catch (IOException | RuntimeException failure) {
+            broken = true;
+            throw failure;
+        }
+    }
+
+    private void flushBatch() throws IOException {
         long next = Math.incrementExact(applied);
         var path = segmentPath(next);
         if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             if (!uncommittedTail) throw new IOException("Hytale journal sequence already exists");
             requireRegularOrAbsent(path);
         }
-        publish(path, JOURNAL_SCHEMA, next, JSON.toJson(entry));
+        boolean single = staged.size() == 1;
+        publish(path, single ? JOURNAL_SCHEMA : BATCH_SCHEMA, next, CODEC.toJson(single ? staged.getFirst() : staged));
         publishHead(next);
-        apply(entry);
         applied = next;
         uncommittedTail = false;
     }
@@ -216,7 +241,7 @@ public final class HytaleLedger implements StateLedger {
 
     private void publishCheckpoint() throws IOException {
         requireJournal();
-        publish(file, CHECKPOINT_SCHEMA, applied, JSON.toJson(currentSnapshot()));
+        publish(file, CHECKPOINT_SCHEMA, applied, CODEC.toJson(currentSnapshot()));
         checkpoint = applied;
     }
 
@@ -314,11 +339,11 @@ public final class HytaleLedger implements StateLedger {
             BsonUtil.writeDocument(staging, document, false).join();
             if (Files.size(staging) > MAX_DOCUMENT_BYTES) throw new IOException("Hytale storage document size limit");
             try (var channel = FileChannel.open(staging, StandardOpenOption.WRITE)) { channel.force(true); }
-            if (schema == JOURNAL_SCHEMA) boundary.accept(Boundary.JOURNAL_STAGED);
+            if (schema == JOURNAL_SCHEMA || schema == BATCH_SCHEMA) boundary.accept(Boundary.JOURNAL_STAGED);
             if (schema == HEAD_SCHEMA) boundary.accept(Boundary.HEAD_STAGED);
             Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             syncDirectory(target.getParent());
-            if (schema == JOURNAL_SCHEMA) boundary.accept(Boundary.JOURNAL_PUBLISHED);
+            if (schema == JOURNAL_SCHEMA || schema == BATCH_SCHEMA) boundary.accept(Boundary.JOURNAL_PUBLISHED);
             if (schema == HEAD_SCHEMA) boundary.accept(Boundary.HEAD_PUBLISHED);
         } catch (IOException | RuntimeException failure) {
             broken = true;
@@ -358,7 +383,10 @@ public final class HytaleLedger implements StateLedger {
     }
 
     @Override public CompletableFuture<Receipt> commit(Commit proposal) {
-        return submit(() -> {
+        long bytes = proposal.result().size()
+                + proposal.changes().stream().mapToLong(change -> change.payload().size() + 256L).sum()
+                + proposal.events().stream().mapToLong(event -> event.payload().size() + 256L).sum();
+        return submit(bytes <= MAX_BATCHABLE_BYTES, () -> {
             var hash = new ImmutableBytes(proposalHash(proposal));
             var previous = lookup(proposal.operation(), hash);
             if (previous.isPresent()) return previous.orElseThrow();
@@ -406,7 +434,7 @@ public final class HytaleLedger implements StateLedger {
     }
 
     @Override public CompletableFuture<Boolean> acknowledge(UUID eventId) {
-        return submit(() -> {
+        return submit(true, () -> {
             var event = state.events().get(eventId);
             if (event == null) return false;
             if (!event.delivered()) {
@@ -422,23 +450,78 @@ public final class HytaleLedger implements StateLedger {
 
     private interface Work<T> { T run() throws IOException; }
 
-    private synchronized <T> CompletableFuture<T> submit(Work<T> work) {
+    private record Task<T>(boolean batchable, Work<T> work, CompletableFuture<T> future) {
+        Runnable result() throws IOException {
+            T value = work.run();
+            return () -> future.complete(value);
+        }
+        void fail(Throwable failure) { future.completeExceptionally(failure); }
+    }
+
+    private <T> CompletableFuture<T> submit(Work<T> work) { return submit(false, work); }
+
+    private synchronized <T> CompletableFuture<T> submit(boolean batchable, Work<T> work) {
         if (closed != null) return CompletableFuture.failedFuture(new IllegalStateException("Ledger closing"));
-        var future = new CompletableFuture<T>();
-        worker.execute(() -> {
+        var result = new CompletableFuture<T>();
+        queue.addLast(new Task<>(batchable, work, result));
+        schedule();
+        return result;
+    }
+
+    private void schedule() {
+        if (!scheduled) {
+            scheduled = true;
+            worker.execute(this::drain);
+        }
+    }
+
+    private void drain() {
+        while (true) {
+            var tasks = new ArrayList<Task<?>>();
+            synchronized (this) {
+                if (queue.isEmpty()) {
+                    scheduled = false;
+                    if (closed != null) {
+                        worker.shutdown();
+                        closed.complete(null);
+                    }
+                    return;
+                }
+                var first = queue.removeFirst();
+                tasks.add(first);
+                if (first.batchable()) {
+                    while (tasks.size() < MAX_BATCH && !queue.isEmpty() && queue.getFirst().batchable())
+                        tasks.add(queue.removeFirst());
+                }
+            }
+
             try {
                 if (broken) throw new IOException("Hytale storage requires explicit recovery");
-                future.complete(work.run());
-            } catch (Throwable failure) { future.completeExceptionally(failure); }
-        });
-        return future;
+                var completions = new ArrayList<Runnable>();
+                for (var task : tasks) {
+                    try {
+                        completions.add(task.result());
+                    } catch (Exception failure) {
+                        if (broken) throw failure;
+                        completions.add(() -> task.fail(failure));
+                    }
+                }
+                if (!staged.isEmpty()) flushBatch();
+                staged.clear();
+                completions.forEach(Runnable::run);
+            } catch (Throwable failure) {
+                // In-memory state may contain staged updates. No task can observe it before reopen.
+                broken = true;
+                staged.clear();
+                tasks.forEach(task -> task.fail(failure));
+            }
+        }
     }
 
     @Override public synchronized CompletableFuture<Void> closeAsync() {
         if (closed == null) {
             closed = new CompletableFuture<>();
-            worker.execute(() -> closed.complete(null));
-            worker.shutdown();
+            schedule();
         }
         return closed.copy();
     }
