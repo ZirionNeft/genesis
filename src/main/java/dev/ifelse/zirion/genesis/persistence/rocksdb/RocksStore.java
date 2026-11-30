@@ -18,6 +18,18 @@ final class RocksStore implements AutoCloseable {
     private final MemorySegment reads;
     private final MemorySegment writes;
 
+    static void checkAvailable() throws IOException {
+        optionsDestroy(nativeOptions());
+    }
+
+    private static MemorySegment nativeOptions() throws IOException {
+        try {
+            return optionsCreate();
+        } catch (LinkageError unavailable) {
+            throw new IOException("Hytale RocksDB native library is unavailable on this system", unavailable);
+        }
+    }
+
     RocksStore(Path path, boolean create) throws IOException {
         if (create) Files.createDirectory(path);
         else if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
@@ -28,7 +40,7 @@ final class RocksStore implements AutoCloseable {
                 throw new IOException("Invalid RocksDB directory entry");
         }
         try (var arena = Arena.ofConfined()) {
-            var options = optionsCreate();
+            var options = nativeOptions();
             try {
                 optionsSetCreateIfMissing(options, create);
                 optionsSetErrorIfExists(options, create);

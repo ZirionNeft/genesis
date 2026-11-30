@@ -44,6 +44,11 @@ public final class RocksLedger implements PortableLedger {
     private boolean broken;
     private CompletableFuture<Void> closed;
 
+    /** Check the game's native dependency before reserving paths for a new store. */
+    public static void requireAvailable() throws IOException {
+        RocksStore.checkAvailable();
+    }
+
     public static RocksLedger create(Path directory, UUID identity) throws IOException {
         return new RocksLedger(directory, identity, true, point -> {});
     }

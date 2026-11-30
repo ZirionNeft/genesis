@@ -132,6 +132,7 @@ public final class StorageRuntime {
         if(Set.of(SELECTION,LOCK,NEXT,HytaleLedger.FILE,HytaleLedger.JOURNAL,HytaleLedger.FILE+".pending",HytaleLedger.FILE+".pending.tmp",
                 HytaleLedger.HEAD,HytaleLedger.HEAD+".pending",HytaleLedger.HEAD+".pending.tmp",RocksLedger.DIRECTORY).contains(file))
             throw new IOException("Reserved storage filename");
+        if (config.provider() == ServerConfig.Provider.ROCKSDB) RocksLedger.requireAvailable();
         Files.createDirectories(directory); directory=directory.toRealPath();
         Path pin=directory.resolve(SELECTION), lockFile=directory.resolve(LOCK), database=directory.resolve(file);
         boolean previousLock=Files.exists(lockFile,LinkOption.NOFOLLOW_LINKS);
