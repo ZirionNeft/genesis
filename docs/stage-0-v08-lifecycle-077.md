@@ -106,4 +106,4 @@ baseline=final=afteradmission=cleanrestart. Marker сравнивается це
 полные subject/permission revisions, активные damage/death/failures, unload во время
 контакта и crash/lease/outbox/reconciliation. Native Ready не выдан, bare native store
 NOT_QUALIFIED. Нормальный restart сериализованных NPC не доказывает транзакционность
-сохранений Genesis. Ближайшая работа — в [плане](implementation-plan.md).
+сохранений Genesis. Ближайшие проверки — в [техническом бэклоге](technical-backlog.md).

@@ -37,7 +37,7 @@ marker, restart и естественный UNLOAD/LOAD на 0.7.7 с равен
 D01 принят на клиенте 0.7.2;
 новые ассеты и клиентская приёмка 0.7.7 ещё нужны.
 
-[План и текущий статус](docs/implementation-plan.md) ·
+[Игровой план](docs/implementation-plan.md) · [Технический бэклог](docs/technical-backlog.md) ·
 [Контракты v0.8](docs/gdd-v0.7-reconciliation.md) · [Правила работы](AGENTS.md).
 Подробные журналы/дампы хранятся локально в игнорируемых `docs/.local/` и `run/`.
 

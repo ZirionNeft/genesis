@@ -1,21 +1,31 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.component.ArchetypeChunk;
 import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
 import com.hypixel.hytale.component.*;
 import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.component.dependency.Dependency;
 import com.hypixel.hytale.component.dependency.Order;
 import com.hypixel.hytale.component.dependency.SystemDependency;
+import com.hypixel.hytale.component.dependency.SystemGroupDependency;
 import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.HolderSystem;
+import com.hypixel.hytale.component.system.tick.TickingSystem;
 import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageEventSystem;
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageModule;
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems;
+import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.systems.NPCSystems;
+import com.hypixel.hytale.server.npc.systems.RoleChangeSystem;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Version;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
@@ -23,6 +33,7 @@ import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,9 +71,48 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         this.storage = storage;
         this.authority = authority;
         logger = plugin.getLogger();
-        roles = new NpcRoleTransition(authority, logger);
+        try {
+            roles = new NpcRoleTransition(authority, logger, new NpcColumnJournal(plugin.getDataDirectory()));
+        } catch (IOException | RuntimeException failure) {
+            HytaleServer.get().shutdownServer();
+            throw new IllegalStateException("Cannot replay Genesis native column redo safely", failure);
+        }
         plugin.getEntityStoreRegistry().registerSystem(this);
         plugin.getEntityStoreRegistry().registerSystem(new CaptureHolder());
+        plugin.getEntityStoreRegistry().registerSystem(new BeforeRoleChanges());
+        plugin.getEntityStoreRegistry().registerSystem(new BeforeLethalDamage());
+    }
+
+    private final class BeforeLethalDamage extends DamageEventSystem {
+        @Override public Query<EntityStore> getQuery() {
+            return Query.and(NPCEntity.getComponentType(), EntityStatMap.getComponentType(), UUIDComponent.getComponentType());
+        }
+
+        @Override public Set<Dependency<EntityStore>> getDependencies() {
+            var damage = DamageModule.get();
+            return Set.of(new SystemGroupDependency<>(Order.AFTER, damage.getGatherDamageGroup()),
+                    new SystemGroupDependency<>(Order.AFTER, damage.getFilterDamageGroup()),
+                    new SystemDependency<>(Order.BEFORE, DamageSystems.ApplyDamage.class));
+        }
+
+        @Override public void handle(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
+                                     CommandBuffer<EntityStore> buffer, Damage damage) {
+            if (closed) return;
+            var world = store.getExternalData().getWorld();
+            var uuid = chunk.getComponent(index, UUIDComponent.getComponentType()).getUuid();
+            roles.deferLethal(new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid),
+                    chunk.getReferenceTo(index), chunk.getComponent(index, EntityStatMap.getComponentType()), damage);
+        }
+    }
+
+    private final class BeforeRoleChanges extends TickingSystem<EntityStore> {
+        @Override public Set<Dependency<EntityStore>> getDependencies() {
+            return Set.of(new SystemDependency<>(Order.BEFORE, RoleChangeSystem.class));
+        }
+
+        @Override public void tick(float seconds, int index, Store<EntityStore> store) {
+            roles.beforeRoleChanges(store);
+        }
     }
 
     private final class CaptureHolder extends HolderSystem<EntityStore> {
@@ -91,11 +141,21 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         if (npc == null || uuid == null) return;
         var world = store.getExternalData().getWorld();
         var identity = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
+        roles.refRegistered(identity, ref);
+        // A later RefSystem can throw after Hytale has indexed the Ref. In that case
+        // addEntity skips the command buffer, so this attachment stays unpublished.
+        buffer.run(attachedStore -> finishAttachment(world, identity, ref, reason, npc, attachedStore));
+    }
+
+    private void finishAttachment(World world, NpcIdentity identity, Ref<EntityStore> ref, AddReason reason,
+                                  NPCEntity npc, Store<EntityStore> store) {
+        if (closed || !ref.isValid() || world.getEntityStore().getRefFromUUID(identity.entityId()) != ref
+                || store.getComponent(ref, NPCEntity.getComponentType()) != npc) return;
+        // A Holder may carry transient components after an in-memory detach/reattach.
+        store.removeComponentIfExists(ref, type);
         var attachment = new Attachment(npc);
         attachments.put(ref, attachment);
         roles.added(identity, ref, reason, npc, store);
-        // A Holder may carry transient components after an in-memory detach/reattach.
-        if (store.getComponent(ref, type) != null) buffer.removeComponent(ref, type);
         if (storage.get() == null) {
             hydration.add(() -> hydrate(world, identity, ref, attachment));
         } else {
@@ -258,7 +318,8 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     }
 
     boolean hasAppliedOwner(Ref<EntityStore> target, NpcControlState state, UUID owner, Store<EntityStore> store) {
-        return new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(store.getComponent(target, type));
+        return attachments.containsKey(target)
+                && new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(store.getComponent(target, type));
     }
 
     @Override public void close() {
