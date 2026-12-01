@@ -80,7 +80,7 @@ python3 tools/audit_hytale_v07_assets.py \
 [Checkpoint schema 12](stage-0-v07-action-queues.md) покрывает выбранную память AI
 в изолированной лаборатории, не полный rollback. 15.11.2026 также принят ограниченный [active контакт/reset](stage-0-v08-active-contact-reset.md)
 трёх профилей на том же NPC с проверкой текущих данных и двух каналов эффектов;
-реальный Player/Native Ready ещё TODO. Последние dev-проверки — в [плане](implementation-plan.md).
+реальный Player/Native Ready ещё TODO. Последние dev-проверки — в [техническом бэклоге](technical-backlog.md).
 
 D01 остаётся клиентским свидетельством 0.7.2. Клиент/новые rig/возрастные ассеты,
 игровое принятие/освобождение, права/внешние controller и durable store ещё

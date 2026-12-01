@@ -127,4 +127,4 @@ SQL/JNI исполнены на текущем macOS; присутствие Win
 Полный игровой store, права/Before перед commit, собственные записи provenance/control,
 knowledge, предметные резервы и ECS fencing остаются TODO.
 Wild replay/taming snapshots сохраняются отдельным типизированным репозиторием.
-[План](implementation-plan.md) сохраняет 2A IN_PROGRESS и закрытый игровой допуск.
+[Технический бэклог](technical-backlog.md) сохраняет 2A IN_PROGRESS и закрытый игровой допуск.

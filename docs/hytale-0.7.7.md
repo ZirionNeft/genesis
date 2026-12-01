@@ -107,7 +107,7 @@ world/entity UUID. Активная попытка контакта через u
 Права реального игрока, межмодовые конфликты, vanilla wild backend, полные версии
 subject/permission, активные damage/death/crash и durable store остаются TODO.
 Native Ready не выдан, bare native NOT_QUALIFIED; технический reset не включает
-виды в игровой taming. Текущая очередь — [план](implementation-plan.md).
+виды в игровой taming. Текущая очередь проверок — в [техническом бэклоге](technical-backlog.md).
 
 ## Воспроизведение
 
