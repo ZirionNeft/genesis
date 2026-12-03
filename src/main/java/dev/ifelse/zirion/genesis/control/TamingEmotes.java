@@ -1,0 +1,137 @@
+package dev.ifelse.zirion.genesis.control;
+
+import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.protocol.Packet;
+import com.hypixel.hytale.protocol.packets.entities.PlayEmote;
+import com.hypixel.hytale.server.core.Message;
+import com.hypixel.hytale.server.core.io.adapter.PacketAdapters;
+import com.hypixel.hytale.server.core.io.adapter.PacketFilter;
+import com.hypixel.hytale.server.core.io.adapter.PlayerPacketFilter;
+import com.hypixel.hytale.server.core.modules.entity.component.PreventEmotes;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
+import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.core.util.NotificationUtil;
+import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
+import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
+
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Treats Genesis entries in the native Hytale emote wheel as gameplay input. */
+final class TamingEmotes implements AutoCloseable {
+    private static final String KEY = "server.genesis.emote.";
+    private final WildObservationCommand observation;
+    private final RetamingGameplay game;
+    private final Set<PlayerRef> queued = ConcurrentHashMap.newKeySet();
+    private final PacketFilter filter;
+    private volatile boolean closed;
+
+    TamingEmotes(WildObservationCommand observation, RetamingGameplay game) {
+        this.observation = observation;
+        this.game = game;
+        filter = PacketAdapters.registerInbound((PlayerPacketFilter) this::receive);
+    }
+
+    enum Input {
+        OBSERVE, STATUS, CANCEL, OFFER_FOOD, PLAY_INVITE, SOFT_VOICE, GENTLE_APPROACH, GIVE_SPACE, GENTLE_TOUCH;
+
+        static Input forEmote(String id) {
+            if (id == null) return null;
+            return switch (id) {
+                case "Genesis_Observe" -> OBSERVE;
+                case "Genesis_Tame_Status" -> STATUS;
+                case "Genesis_Tame_Cancel" -> CANCEL;
+                case "Genesis_Tame_Offer_Food" -> OFFER_FOOD;
+                case "Genesis_Tame_Play_Invite" -> PLAY_INVITE;
+                case "Genesis_Tame_Soft_Voice" -> SOFT_VOICE;
+                case "Genesis_Tame_Gentle_Approach" -> GENTLE_APPROACH;
+                case "Genesis_Tame_Give_Space" -> GIVE_SPACE;
+                case "Genesis_Tame_Gentle_Touch" -> GENTLE_TOUCH;
+                default -> null;
+            };
+        }
+    }
+
+    private boolean receive(PlayerRef actor, Packet packet) {
+        if (closed || !(packet instanceof PlayEmote emote)) return false;
+        var input = Input.forEmote(emote.emoteId);
+        if (input == null) return false;
+        var ref = actor.getReference();
+        if (ref == null || !ref.isValid() || !queued.add(actor)) return true;
+        var world = ref.getStore().getExternalData().getWorld();
+        try {
+            world.execute(() -> {
+                try {
+                    play(input, actor, ref, world);
+                } finally {
+                    queued.remove(actor);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException stopping) {
+            queued.remove(actor);
+        }
+        return true;
+    }
+
+    private void play(Input input, PlayerRef actor, Ref<EntityStore> ref, World world) {
+        if (closed || !ref.isValid() || ref != actor.getReference()) return;
+        var store = ref.getStore();
+        if (store.getComponent(ref, PlayerRef.getComponentType()) != actor
+                || store.getComponent(ref, DeathComponent.getComponentType()) != null
+                || store.getComponent(ref, PreventEmotes.getComponentType()) != null) return;
+
+        String permission = input == Input.OBSERVE ? WildObservationCommand.PERMISSION : HytaleContactAuthorization.PERMISSION;
+        if (!actor.hasPermission(permission, false)) {
+            notify(actor, Message.translation(KEY + "unavailable"));
+            return;
+        }
+        switch (input) {
+            case OBSERVE -> observation.observe(message -> notify(actor, message), store, ref, actor, world);
+            case STATUS -> feedback(actor, world, game.inspect(actor, world));
+            case CANCEL -> feedback(actor, world, game.cancel(actor, world));
+            default -> game.actionFromEmote(actor, world, store, ActionId.valueOf(input.name())).whenCompleteAsync((result, failure) ->
+                    feedback(actor, world, RetamingGameCommand.describe(result, failure)), world);
+        }
+    }
+
+    private void feedback(PlayerRef actor, World world, String result) {
+        int separator = result.indexOf(' ');
+        String code = separator < 0 ? result : result.substring(0, separator);
+        var state = game.activeState(actor, world);
+        if (state != null && (code.equals("TURN") || code.equals("CONTACT_ALREADY_OPEN"))) {
+            var cue = new TamingResolver(state.context()).cue(state);
+            notify(actor, Message.translation(KEY + "turn")
+                    .param("cue", Message.translation(KEY + "cue." + cue.name().toLowerCase(java.util.Locale.ROOT)))
+                    .param("trust", state.trust()).param("fear", state.fear()));
+            return;
+        }
+        String key = switch (code) {
+            case "ADOPTED" -> "adopted";
+            case "ADOPTION_PENDING" -> "adoptionPending";
+            case "OBSERVE_FIRST" -> "observeFirst";
+            case "NO_TARGET" -> "noTarget";
+            case "NO_CONTACT", "CONTACT_ENDED", "FINISH_REQUIRES_CONTACT", "TURN" -> "noContact";
+            case "NO_FOOD" -> "noFood";
+            case "OUT_OF_RANGE" -> "outOfRange";
+            case "ALREADY_TOUCHING", "PANICKING" -> "giveSpace";
+            case "ATTEMPT_RESERVED" -> "reserved";
+            case "ACTION_PENDING" -> "pending";
+            case "CANCELLED" -> "cancelled";
+            case "FEAR_FAILURE", "TURN_LIMIT_FAILURE", "INTERRUPTED" -> "interrupted";
+            default -> "unavailable";
+        };
+        notify(actor, Message.translation(KEY + key));
+    }
+
+    private void notify(PlayerRef actor, Message message) {
+        if (!closed && actor.isValid()) NotificationUtil.sendNotification(actor.getPacketHandler(), message);
+    }
+
+    @Override public void close() {
+        closed = true;
+        PacketAdapters.deregisterInbound(filter);
+        queued.clear();
+    }
+}

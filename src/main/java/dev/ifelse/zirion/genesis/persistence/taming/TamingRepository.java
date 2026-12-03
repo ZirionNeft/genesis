@@ -598,6 +598,110 @@ public final class TamingRepository {
             }, codecExecutor);
         }, codecExecutor);
     }
+
+    public record ObservedWildAttempt(StoredCandidate candidate, Optional<StoredSession> session) {}
+
+    public CompletableFuture<Optional<StoredCandidate>> observedWildCandidate(NpcIdentity npc, UUID actor) {
+        return findCandidate(npc).thenCompose(found -> {
+            var candidate = found.filter(value -> value.snapshot().extensions().isEmpty());
+            if (candidate.isEmpty()) return CompletableFuture.completedFuture(candidate);
+            return hasObserved(actor, candidate.orElseThrow().snapshot().candidate().candidateId())
+                    .thenApply(observed -> observed ? candidate : Optional.empty());
+        });
+    }
+
+    public CompletableFuture<Optional<ObservedWildAttempt>> observedWildAttempt(NpcIdentity npc, UUID actor) {
+        return observedWildCandidate(npc, actor).thenCombine(loadNpcControlState(npc), (candidate, claim) ->
+                claim.isEmpty() ? candidate : Optional.<StoredCandidate>empty()).thenCompose(candidate -> {
+            if (candidate.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
+            var value = candidate.orElseThrow();
+            return currentSession(value.snapshot().candidate().candidateId())
+                    .thenApply(session -> Optional.of(new ObservedWildAttempt(value, session)));
+        });
+    }
+
+    public CompletableFuture<StoredSession> attachWild(NpcIdentity npc, UUID actor, StoredSession expected) {
+        return observedWildAttempt(npc, actor).thenApply(found -> {
+            if (!expected.snapshot().actorId().equals(actor) || !expected.snapshot().extensions().isEmpty()
+                    || found.flatMap(ObservedWildAttempt::session).filter(expected::equals).isEmpty())
+                throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+            startedHere.add(expected.snapshot().sessionId());
+            return expected;
+        });
+    }
+
+    public CompletableFuture<StoredSession> retryWild(UUID operationId, NpcIdentity npc, UUID actor, UUID next,
+                                                       StoredSession previous, Instant now) {
+        var before = previous.snapshot();
+        if (before.retryAt().filter(deadline -> !now.isBefore(deadline)).isEmpty())
+            return CompletableFuture.failedFuture(new IllegalStateException("Cooldown active"));
+        var operation = new OperationKey(operationId, actor, id("retry_wild_taming"),
+                SnapshotBinary.encode(0x57545259, out -> { out.npc(npc); out.uuid(before.sessionId()); out.uuid(next);
+                    out.writeLong(previous.version().revision()); out.writeLong(previous.version().activationEpoch()); }));
+        return ledger.lookup(operation).thenCompose(prior -> {
+            if (prior.isPresent()) return sessionReceipt(prior.orElseThrow(), before.candidateId(), next, actor);
+            return observedWildAttempt(npc, actor).thenCompose(observed -> {
+                if (observed.flatMap(ObservedWildAttempt::session).filter(previous::equals).isEmpty())
+                    throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return requiredCandidate(before.candidateId());
+            }).thenCompose(candidate -> {
+                known(candidate.snapshot(), before);
+                var initial = nextRetamingSession(before, next, actor, now, null);
+                var payload = candidate.encodeSession(initial);
+                return ledger.read(slotKey(before.candidateId())).thenCombine(ledger.read(sessionKey(before.sessionId())), (slotRow, previousRow) -> {
+                    var slot = slotRow.orElseThrow();
+                    var session = previousRow.orElseThrow();
+                    format(slot, TamingSnapshots.SLOT, false);
+                    if (!TamingSnapshots.slot(slot.payload(), before.candidateId()).equals(before.sessionId())
+                            || !session.version().equals(previous.version())) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                    return List.of(candidateFence(candidate), ResumeLeases.fence(session),
+                            new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(),
+                                    TamingSnapshots.slot(before.candidateId(), next), Optional.empty()),
+                            new Change(sessionKey(next), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
+                }).thenCompose(changes -> commit(new Commit(operation, changes, List.of(), payload)))
+                        .thenCompose(receipt -> sessionReceipt(receipt, before.candidateId(), next, actor));
+            });
+        }).thenApply(saved -> { startedHere.add(next); return saved; });
+    }
+
+    /** A better offering replaces the live actor. Interrupt the old attempt and move the slot in one commit. */
+    public CompletableFuture<StoredSession> transferWild(UUID operationId, NpcIdentity npc, UUID actor, UUID next,
+                                                          StoredSession previous, Instant now) {
+        var before = previous.snapshot();
+        if (actor.equals(before.actorId()) || before.state().outcome() != TamingResolver.Outcome.ACTIVE
+                || !before.extensions().isEmpty()) return CompletableFuture.failedFuture(new IllegalStateException("Active rival required"));
+        var operation = new OperationKey(operationId, actor, id("transfer_wild_taming"),
+                SnapshotBinary.encode(0x57545246, out -> { out.npc(npc); out.uuid(before.sessionId()); out.uuid(next);
+                    out.writeLong(previous.version().revision()); out.writeLong(previous.version().activationEpoch()); }));
+        return ledger.lookup(operation).thenCompose(prior -> {
+            if (prior.isPresent()) return sessionReceipt(prior.orElseThrow(), before.candidateId(), next, actor);
+            return observedWildAttempt(npc, actor).thenCompose(observed -> {
+                if (observed.flatMap(ObservedWildAttempt::session).filter(previous::equals).isEmpty())
+                    throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                return requiredCandidate(before.candidateId());
+            }).thenCompose(candidate -> {
+                known(candidate.snapshot(), before);
+                var resolver = new TamingResolver(before.state().context());
+                var interrupted = before.after(resolver.interrupt(before.state()), now);
+                var replacement = TamingSessionSnapshot.start(next, before.candidateId(), actor, resolver, now);
+                var payload = candidate.encodeSession(replacement);
+                return ledger.read(slotKey(before.candidateId())).thenCombine(ledger.read(sessionKey(before.sessionId())), (slotRow, previousRow) -> {
+                    var slot = slotRow.orElseThrow();
+                    var session = previousRow.orElseThrow();
+                    format(slot, TamingSnapshots.SLOT, false);
+                    if (!TamingSnapshots.slot(slot.payload(), before.candidateId()).equals(before.sessionId())
+                            || !session.version().equals(previous.version())) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                    return List.of(candidateFence(candidate),
+                            new Change(session.key(), Optional.of(session.version()), 0, session.format(),
+                                    candidate.encodeSession(interrupted), Optional.empty()),
+                            new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(),
+                                    TamingSnapshots.slot(before.candidateId(), next), Optional.empty()),
+                            new Change(sessionKey(next), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
+                }).thenCompose(changes -> commit(new Commit(operation, changes, List.of(), payload)))
+                        .thenCompose(receipt -> sessionReceipt(receipt, before.candidateId(), next, actor));
+            });
+        }).thenApply(saved -> { startedHere.add(next); return saved; });
+    }
     public CompletableFuture<Optional<StoredSession>> loadSession(UUID sessionId) {
         return ledger.read(sessionKey(sessionId)).thenComposeAsync(row -> {
             if (row.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
@@ -828,13 +932,14 @@ public final class TamingRepository {
                     return ledger.read(slotKey(next.candidateId())).thenComposeAsync(found -> {
                         var slot = found.orElseThrow(() -> new IllegalArgumentException("Session slot missing")); format(slot, TamingSnapshots.SLOT, false);
                         if (!TamingSnapshots.slot(slot.payload(), next.candidateId()).equals(next.sessionId())) throw new IllegalArgumentException("Session superseded");
-                        var payload = TamingSnapshots.session(next, candidate.snapshot());
+                        var payload = candidate.encodeSession(next);
                         var changes = new ArrayList<>(List.of(candidateFence(candidate),
                                 new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(), slot.payload(), Optional.empty()),
                                 new Change(row.key(), Optional.of(expected), 0, TamingSnapshots.SESSION, payload, Optional.empty())));
                         if (debit != null) changes.add(settleFood(debit));
                         var protectedChanges = hit == null ? CompletableFuture.completedFuture(changes)
                                 : ledger.read(controlKey(hit)).thenCompose(control -> {
+                                    if (control.isEmpty()) return CompletableFuture.completedFuture(changes);
                                     var release = control.orElseThrow();
                                     format(release, NPC_RELEASED, false);
                                     return isRetamingAttempt(next.sessionId(), hit, release.version()).thenApply(bound -> {

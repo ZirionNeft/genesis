@@ -18,6 +18,8 @@ import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
+import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredSession;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.PreparedFood;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
@@ -48,6 +50,7 @@ final class RetamingGameplay {
         final Store<EntityStore> store;
         final Ref<EntityStore> target;
         final StorageRuntime backend;
+        final boolean wild;
         StoredSession saved;
         boolean busy = true;
         boolean ended;
@@ -57,13 +60,15 @@ final class RetamingGameplay {
         boolean adopted;
         boolean foodUnsettled;
 
-        Attempt(Request request, PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target, StorageRuntime backend) {
+        Attempt(Request request, PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target, StorageRuntime backend,
+                boolean wild) {
             this.request = request;
             this.actor = actor;
             this.world = world;
             this.store = store;
             this.target = target;
             this.backend = backend;
+            this.wild = wild;
         }
     }
 
@@ -81,6 +86,10 @@ final class RetamingGameplay {
     }
 
     CompletableFuture<String> start(PlayerRef actor, World world, Store<EntityStore> store) {
+        return start(actor, world, store, false);
+    }
+
+    CompletableFuture<String> start(PlayerRef actor, World world, Store<EntityStore> store, boolean wild) {
         double range = control.contactRange();
         var target = range > 0 ? TargetUtil.getTargetEntity(actor.getReference(), (float) range, store) : null;
         if (target == null || !target.isValid()) return result("NO_TARGET");
@@ -89,10 +98,11 @@ final class RetamingGameplay {
         if (uuid == null || backend == null || backend.state() != StorageRuntime.State.READY) return result("TARGET_OR_STORAGE_UNAVAILABLE");
         var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
         var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.ADOPT);
-        var attempt = new Attempt(request, actor, world, store, target, backend);
+        var attempt = new Attempt(request, actor, world, store, target, backend, wild);
         if (attempts.putIfAbsent(actor.getUuid(), attempt) != null) return result("CONTACT_ALREADY_OPEN");
         return recoverFood(attempt).thenComposeAsync(ignored -> prepare(attempt), world).thenCompose(permit -> {
             if (attempt.ended) return result("CONTACT_ENDED");
+            if (wild) return startWild(attempt, permit, range);
             var state = permit.state();
             var prior = state.session();
             var outcome = prior.snapshot().state().outcome();
@@ -124,14 +134,106 @@ final class RetamingGameplay {
         }, world);
     }
 
-    CompletableFuture<String> action(PlayerRef actor, World world, ActionId action, int expectedTurn) {
+    private CompletableFuture<String> startWild(Attempt attempt, NpcControlRuntime.GameAdmission permit, double range) {
+        var actor = attempt.actor;
+        var request = attempt.request;
+        var state = permit.state();
+        var previous = state.session();
+        var config = control.wildConfiguration(permit);
+        var rules = previous == null ? config.config().taming() : previous.snapshot().state().context().policy();
+        if (rules.minigameEnabled() && rules.reactionTimerEnabled()) return result("UNSUPPORTED_TAMING_MODE");
+        boolean attach = previous != null && previous.snapshot().retryAt().isEmpty();
+        if (attach && !previous.snapshot().actorId().equals(actor.getUuid()))
+            return challenge(attempt, permit, previous, range);
+        if (!attach && previous != null && !previous.snapshot().canStartRetaming(clock.instant())) return result(retryStatus(previous));
+        if (!startWildFocus(attempt, permit, range)) return result("CONTACT_UNAVAILABLE");
+        var begin = attempt.backend.use(repo -> {
+            if (attach) return repo.attachWild(request.npc(), actor.getUuid(), previous);
+            if (previous != null) return repo.retryWild(request.operationId(), request.npc(), actor.getUuid(),
+                    UUID.randomUUID(), previous, clock.instant());
+            var candidate = state.candidate().snapshot().candidate();
+            var resolver = config.tamingResolver(candidate.genome(), candidate.candidateId().toString());
+            return repo.begin(request.operationId(), TamingSessionSnapshot.start(UUID.randomUUID(), candidate.candidateId(),
+                    actor.getUuid(), resolver, clock.instant()));
+        });
+        return begin.thenComposeAsync(saved -> {
+            attempt.saved = saved;
+            if (attempt.ended) return result("CONTACT_ENDED");
+            return saved.snapshot().state().outcome() == TamingResolver.Outcome.SUCCEEDED ? adopt(attempt) : result(status(saved));
+        }, attempt.world);
+    }
+
+    private boolean startWildFocus(Attempt attempt, NpcControlRuntime.GameAdmission permit, double range) {
+        attempt.ownsFocus = contact.startWild(attempt.request.npc(), attempt.world, attempt.store, attempt.target, attempt.actor,
+                range, () -> control.watchGame(attempt.request, attempt.actor, attempt.world, attempt.store, attempt.backend, permit),
+                reason -> {
+                    attempt.attacked = ReleasedWolfContact.ATTACKED.equals(reason);
+                    ended(attempt);
+                });
+        return attempt.ownsFocus;
+    }
+
+    CompletableFuture<String> actionFromEmote(PlayerRef actor, World world, Store<EntityStore> store, ActionId action) {
+        var existing = find(actor, world);
+        if (existing != null && !existing.ended) return emoteMove(existing, action);
+        return start(actor, world, store, true).thenCompose(message -> {
+            if (!message.startsWith("TURN ")) return result(message);
+            var started = find(actor, world);
+            return started == null || started.ended ? result("CONTACT_ENDED") : emoteMove(started, action);
+        });
+    }
+
+    private CompletableFuture<String> emoteMove(Attempt attempt, ActionId action) {
+        if (attempt.busy || attempt.saved == null) return result("ACTION_PENDING");
+        var state = attempt.saved.snapshot().state();
+        return state.context().policy().minigameEnabled()
+                ? action(attempt.actor, attempt.world, action, state.turns()) : auto(attempt.actor, attempt.world);
+    }
+
+    private CompletableFuture<String> challenge(Attempt newcomer, NpcControlRuntime.GameAdmission permit,
+                                                 StoredSession previous, double range) {
+        var incumbent = attempts.get(previous.snapshot().actorId());
+        if (incumbent == null || !incumbent.wild || incumbent.world != newcomer.world || incumbent.target != newcomer.target
+                || incumbent.ended || incumbent.busy || !previous.equals(incumbent.saved)
+                || previous.snapshot().state().outcome() != TamingResolver.Outcome.ACTIVE
+                || !contact.active(newcomer.request.npc(), incumbent.actor)
+                || !ReleasedWolfContact.canTarget(newcomer.store, newcomer.target, newcomer.actor.getReference(), range))
+            return result("ATTEMPT_RESERVED");
+        var npc = newcomer.store.getComponent(newcomer.target, NPCEntity.getComponentType());
+        int offered = control.foodSuitability(newcomer.store, newcomer.actor.getReference(), npc);
+        if (offered <= control.foodSuitability(newcomer.store, incumbent.actor.getReference(), npc))
+            return result("ATTEMPT_RESERVED");
+
+        incumbent.busy = true;
+        return newcomer.backend.use(repo -> repo.transferWild(newcomer.request.operationId(), newcomer.request.npc(),
+                newcomer.actor.getUuid(), UUID.randomUUID(), previous, clock.instant())).thenApplyAsync(saved -> {
+            // Neither the player nor the selected stack was locked while the ledger committed.
+            boolean stillEligible = !newcomer.ended && !incumbent.ended
+                    && contact.active(newcomer.request.npc(), incumbent.actor)
+                    && ReleasedWolfContact.canTarget(newcomer.store, newcomer.target, newcomer.actor.getReference(), range)
+                    && control.foodSuitability(newcomer.store, newcomer.actor.getReference(), npc)
+                        > control.foodSuitability(newcomer.store, incumbent.actor.getReference(), npc);
+            // The old session is already interrupted in the same commit that moved the slot.
+            incumbent.saved = null;
+            close(incumbent);
+            newcomer.saved = saved;
+            if (!stillEligible || !startWildFocus(newcomer, permit, range)) {
+                close(newcomer);
+                return "CONTACT_ENDED";
+            }
+            return status(saved);
+        }, newcomer.world).whenCompleteAsync((ignored, failure) -> settled(incumbent), newcomer.world);
+    }
+
+    CompletableFuture<String> action(PlayerRef actor, World world, ActionId action, Integer expectedTurn) {
         var attempt = find(actor, world);
         if (attempt == null || attempt.ended) return result("NO_CONTACT");
         if (attempt.busy) return result("ACTION_PENDING");
         if (!attempt.saved.snapshot().state().context().policy().minigameEnabled()) return result("USE_AUTO");
-        if (attempt.saved.snapshot().state().turns() != expectedTurn) return result(status(attempt.saved));
+        int currentTurn = attempt.saved.snapshot().state().turns();
+        if (expectedTurn != null && currentTurn != expectedTurn) return result(status(attempt.saved));
         attempt.busy = true;
-        return settleAfter(attempt, advance(attempt, action, expectedTurn));
+        return settleAfter(attempt, advance(attempt, action, currentTurn));
     }
 
     CompletableFuture<String> auto(PlayerRef actor, World world) {
@@ -167,7 +269,8 @@ final class RetamingGameplay {
             var touching = intersecting(attempt);
             if (touching == null && (action == null || action == ActionId.GENTLE_APPROACH)) return result("CONTACT_UNAVAILABLE");
             var food = action == null || action == ActionId.OFFER_FOOD
-                    ? WolfFood.selected(attempt.store, actor.getReference()) : null;
+                    ? control.heldFood(attempt.store, actor.getReference(),
+                            attempt.store.getComponent(attempt.target, NPCEntity.getComponentType())) : null;
             boolean canSaveFood = food != null && control.nativeFood().supports(world);
             var facts = new TamingResolver.Facts(true, true, true, true, true, BigDecimal.valueOf(distance),
                     food == null || (action == null && !canSaveFood) ? 0 : food.stack().getQuantity(), Boolean.TRUE.equals(touching));
@@ -287,6 +390,12 @@ final class RetamingGameplay {
         return attempt.busy || attempt.saved == null ? "ACTION_PENDING" : status(attempt.saved);
     }
 
+    TamingResolver.State activeState(PlayerRef actor, World world) {
+        var attempt = find(actor, world);
+        if (attempt == null || attempt.ended || attempt.saved == null || !contact.active(attempt.request.npc(), actor)) return null;
+        return attempt.saved.snapshot().state();
+    }
+
     String cancel(PlayerRef actor, World world) {
         var attempt = find(actor, world);
         if (attempt == null) return "NO_CONTACT";
@@ -296,7 +405,8 @@ final class RetamingGameplay {
 
     private CompletableFuture<NpcControlRuntime.GameAdmission> prepare(Attempt attempt) {
         try {
-            return control.prepareGame(attempt.request, attempt.actor, attempt.world, attempt.store, ADMISSION_BUDGET);
+            return attempt.wild ? control.prepareWildGame(attempt.request, attempt.actor, attempt.world, attempt.store, ADMISSION_BUDGET)
+                    : control.prepareGame(attempt.request, attempt.actor, attempt.world, attempt.store, ADMISSION_BUDGET);
         } catch (RuntimeException denied) {
             return CompletableFuture.failedFuture(denied);
         }
@@ -307,15 +417,43 @@ final class RetamingGameplay {
         return prepare(attempt).thenCompose(permit -> {
             if (attempt.ended || !permit.state().currentAttempt() || !permit.state().session().equals(saved)
                     || !contact.active(attempt.request.npc(), attempt.actor)) return result("FINISH_REQUIRES_CONTACT");
+            Optional<ControlRoleBinding> binding = Optional.empty();
+            if (attempt.wild) {
+                var entity = attempt.store.getComponent(attempt.target, NPCEntity.getComponentType());
+                if (entity == null) return result("FINISH_REQUIRES_CONTACT");
+                binding = java.util.Arrays.stream(ControlRoleBinding.values())
+                        .filter(value -> value.source().equals(entity.getRoleName())).findFirst();
+                if (binding.isEmpty()) return result("FINISH_REQUIRES_CONTACT");
+            }
+            var roleBinding = binding;
             return attempt.backend.use(repo -> repo.commitAdoption(UUID.randomUUID(), attempt.actor.getUuid(),
-                            attempt.request.npc(), saved.snapshot().sessionId(), saved.version(), java.util.Optional.empty()))
-                    .thenApplyAsync(receipt -> {
+                            attempt.request.npc(), saved.snapshot().sessionId(), saved.version(), roleBinding))
+                    .thenComposeAsync(receipt -> {
                         attempt.adopted = true;
                         close(attempt);
+                        if (attempt.wild) return awaitOwnedRole(attempt, System.nanoTime() + Duration.ofSeconds(5).toNanos());
                         logger.atInfo().log("Genesis retaming ADOPTED same NPC; owner committed");
-                        return "ADOPTED";
+                        return result("ADOPTED");
                     }, attempt.world);
         });
+    }
+
+    private CompletableFuture<String> awaitOwnedRole(Attempt attempt, long deadline) {
+        return attempt.backend.use(repo -> repo.loadNpcControlState(attempt.request.npc()))
+                .thenComposeAsync(state -> {
+                    if (state.filter(value -> value.roleInstalled() && value.claim()
+                            .flatMap(claim -> claim.owner()).filter(attempt.actor.getUuid()::equals).isPresent()).isPresent()) {
+                        logger.atInfo().log("Genesis wild taming ADOPTED, native role confirmed on original UUID");
+                        return result("ADOPTED");
+                    }
+                    if (System.nanoTime() >= deadline) return result("ADOPTION_PENDING");
+                    var next = new CompletableFuture<String>();
+                    attempt.world.scheduleAfter(() -> awaitOwnedRole(attempt, deadline).whenComplete((message, failure) -> {
+                        if (failure == null) next.complete(message);
+                        else next.completeExceptionally(failure);
+                    }), 250, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    return next;
+                }, attempt.world);
     }
 
     private void close(Attempt attempt) {
