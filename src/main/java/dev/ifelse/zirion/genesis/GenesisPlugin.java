@@ -2,6 +2,8 @@ package dev.ifelse.zirion.genesis;
 
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
+import dev.ifelse.zirion.genesis.control.ExternalNpcControl;
+import dev.ifelse.zirion.genesis.control.TamingFoodRegistry;
 import dev.ifelse.zirion.genesis.control.NpcControlRuntime;
 import dev.ifelse.zirion.genesis.config.ConfigurationException;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
@@ -19,13 +21,28 @@ public final class GenesisPlugin extends JavaPlugin {
     private volatile dev.ifelse.zirion.genesis.persistence.StorageRuntime storage;
     public dev.ifelse.zirion.genesis.persistence.StorageRuntime storage() { return storage; }
 
+    /**
+     * Enroll a trusted server integration during setup, before Genesis starts.
+     * Its source must cover every external owner and controller in the deployment.
+     */
+    public ExternalNpcControl.Registration registerExternalNpcControl(ExternalNpcControl.Source source) {
+        if (controlRuntime == null) throw new IllegalStateException("Genesis setup has not completed");
+        return controlRuntime.registerExternalControl(source);
+    }
+
+    /** Register a species-specific item binding in a dependent plugin's setup, before Genesis starts. */
+    public void registerTamingFood(TamingFoodRegistry.Food food) {
+        if (controlRuntime == null) throw new IllegalStateException("Genesis setup has not completed");
+        controlRuntime.registerTamingFood(food);
+    }
+
     public GenesisPlugin(@Nonnull JavaPluginInit init) {
         super(init);
     }
 
     @Override
     protected void setup() {
-        controlRuntime = NpcControlRuntime.install(() -> runtimeConfiguration == null ? null : runtimeConfiguration.snapshot());
+        controlRuntime = NpcControlRuntime.installForPlugin(() -> runtimeConfiguration == null ? null : runtimeConfiguration.snapshot());
         controlRuntime.installNativeTracking(this, () -> storage);
         RoleProbeSetup.install(this, controlRuntime.diagnosticObserver());
         if (Boolean.getBoolean("genesis.anatomyProbe")) {

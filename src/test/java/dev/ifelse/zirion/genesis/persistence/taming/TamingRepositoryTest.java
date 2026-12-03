@@ -12,6 +12,7 @@ import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.*;
 import dev.ifelse.zirion.genesis.core.taming.*;
 import dev.ifelse.zirion.genesis.core.wild.BlackWolfWildPolicy;
+import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
@@ -88,9 +89,12 @@ class TamingRepositoryTest {
             assertTrue(await(repository.hasObserved(ACTOR, CANDIDATE)));
             assertFalse(await(repository.hasObserved(other, CANDIDATE)));
             assertFalse(await(repository.hasObserved(ACTOR, UUID.randomUUID())));
+            assertEquals(CANDIDATE, await(repository.observedWildCandidate(tagged, ACTOR)).orElseThrow().snapshot().candidate().candidateId());
+            assertTrue(await(repository.observedWildCandidate(tagged, other)).isEmpty());
             var repeated = await(repository.observe(operation(), other, tagged, WOLF,
                     () -> { throw new AssertionError("Existing wolf was rolled again"); }));
             assertTrue(await(repository.hasObserved(other, CANDIDATE)));
+            assertEquals(CANDIDATE, await(repository.observedWildCandidate(tagged, other)).orElseThrow().snapshot().candidate().candidateId());
             assertEquals(request, repeated.snapshot().candidate().replay().request());
             assertEquals(policy.reference(), repeated.snapshot().candidate().replay().context().policy().reference());
             assertEquals(first.version(), repeated.version());
@@ -100,6 +104,84 @@ class TamingRepositoryTest {
             close(ledger);
         }
     }
+    @Test void foxObservationPersistsItsOwnFounderAndDistribution() throws Exception {
+        var fox = ObservableCanid.forRole("Fox").orElseThrow();
+        var distribution = fox.distribution(BUNDLE);
+        var config = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot();
+        var generator = new WildGenomeGenerator(config.wildContext(distribution));
+        var request = new WildGenomeGenerator.Request(NPC, CANDIDATE, fox.founder(), fox.affinity(NPC), 954);
+        var ledger = create();
+        try {
+            await(repo(ledger).observe(operation(), ACTOR, NPC, fox.founder(),
+                    () -> new CandidateSnapshot(generator.observe(request, Optional.empty()), Map.of())));
+        } finally {
+            close(ledger);
+        }
+
+        ledger = reopen();
+        try {
+            var repeated = await(repo(ledger).observe(operation(), UUID.randomUUID(), NPC, fox.founder(),
+                    () -> { throw new AssertionError("Existing fox was rolled again"); }));
+            var candidate = repeated.snapshot().candidate();
+            assertEquals(request, candidate.replay().request());
+            assertEquals(fox.founder(), candidate.form().historicalForm());
+            assertEquals(distribution.reference(), candidate.replay().context().policy().reference());
+        } finally {
+            close(ledger);
+        }
+    }
+
+    @Test void firstWildContactRequiresObservationAndRetryKeepsSeed() throws Exception {
+        var ledger = create();
+        try {
+            var repository = repo(ledger);
+            assertTrue(await(repository.observedWildAttempt(NPC, ACTOR)).isEmpty());
+            var candidate = observe(repository);
+            assertTrue(await(repository.observedWildAttempt(NPC, UUID.randomUUID())).isEmpty());
+            var started = await(repository.begin(operation(), session(candidate.snapshot())));
+            var snapshot = started.snapshot();
+            var interrupted = snapshot.after(new TamingResolver(snapshot.state().context())
+                    .interrupt(snapshot.state()), CLOCK.plusSeconds(1));
+            var saved = await(repository.save(operation(), ACTOR, started.version(), interrupted));
+            var deadline = saved.snapshot().retryAt().orElseThrow();
+            assertInstanceOf(IllegalStateException.class, failed(repository.retryWild(operation(), NPC, ACTOR,
+                    UUID.randomUUID(), saved, deadline.minusNanos(1))));
+            var replacement = await(repository.retryWild(operation(), NPC, ACTOR, UUID.randomUUID(), saved, deadline));
+            assertEquals(snapshot.candidateId(), replacement.snapshot().candidateId());
+            assertEquals(snapshot.state().context().contactSeed(), replacement.snapshot().state().context().contactSeed());
+            assertEquals(saved.snapshot().retainedTrust(), replacement.snapshot().state().trust());
+            assertEquals(replacement, await(repository.observedWildAttempt(NPC, ACTOR)).orElseThrow().session().orElseThrow());
+        } finally {
+            close(ledger);
+        }
+    }
+
+    @Test void transferWildInterruptsIncumbentAndStartsFreshTrustInTheSameSlot() throws Exception {
+        var ledger = create();
+        try {
+            var repository = repo(ledger);
+            var candidate = observe(repository);
+            var initial = await(repository.begin(operation(), session(candidate.snapshot())));
+            var advanced = await(repository.save(operation(), ACTOR, initial.version(),
+                    turn(initial.snapshot(), TamingRules.ActionId.OFFER_FOOD, 1)));
+            var newcomer = UUID.randomUUID();
+            var next = UUID.randomUUID();
+            assertInstanceOf(LedgerConflict.class, failed(repository.transferWild(operation(), NPC, newcomer, next, advanced, CLOCK.plusSeconds(2))));
+            await(repository.observe(operation(), newcomer, NPC, WOLF, TamingStoreFixtures::candidate));
+            var operation = operation();
+            var moved = await(repository.transferWild(operation, NPC, newcomer, next, advanced, CLOCK.plusSeconds(2)));
+            assertEquals(moved, await(repository.transferWild(operation, NPC, newcomer, next, advanced, CLOCK.plusSeconds(2))));
+            assertEquals(newcomer, moved.snapshot().actorId());
+            assertEquals(initial.snapshot().state(), moved.snapshot().state());
+            var old = await(repository.loadSession(advanced.snapshot().sessionId())).orElseThrow().snapshot();
+            assertEquals(TamingResolver.Outcome.INTERRUPTED, old.state().outcome());
+            assertEquals(advanced.snapshot().state().trust(), old.state().trust());
+            assertEquals(moved, await(repository.currentSession(candidate.snapshot().candidate().candidateId())).orElseThrow());
+        } finally {
+            close(ledger);
+        }
+    }
+
     @Test void wildScanOnlyRevealsStudiedPairsForThisViewerAndSubject() throws Exception {
         var ledger = create();
         try {
@@ -176,11 +258,16 @@ class TamingRepositoryTest {
     }
     @Test void concurrentFirstObservationsHaveOneCanonicalGenomeAndBothCanReadTheWinner() throws Exception {
         var left = create(); var right = reopen(); var a = repo(left); var b = repo(right);
+        var other = UUID.randomUUID();
         var first = a.observe(operation(),ACTOR,NPC,WOLF,()->candidate(CANDIDATE,42));
-        var second = b.observe(operation(),UUID.randomUUID(),NPC,WOLF,()->candidate(UUID.randomUUID(),99));
+        var second = b.observe(operation(),other,NPC,WOLF,()->candidate(UUID.randomUUID(),99));
         var x = await(first); var y = await(second);
         assertEquals(x.snapshot().candidate().candidateId(),y.snapshot().candidate().candidateId());
         assertEquals(x.snapshot().candidate().genome(),y.snapshot().candidate().genome());
+        assertEquals(x.snapshot().candidate().candidateId(),
+                await(a.observedWildCandidate(NPC, ACTOR)).orElseThrow().snapshot().candidate().candidateId());
+        assertEquals(y.snapshot().candidate().candidateId(),
+                await(b.observedWildCandidate(NPC, other)).orElseThrow().snapshot().candidate().candidateId());
         assertEquals(x.snapshot().candidate().replay().request().seed(),y.snapshot().candidate().replay().request().seed()); close(left);close(right);
     }
     @Test void concurrentDuplicateOperationKeepsTheFirstCommittedProposal() throws Exception {

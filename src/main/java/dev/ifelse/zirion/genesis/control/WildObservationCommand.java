@@ -1,6 +1,5 @@
 package dev.ifelse.zirion.genesis.control;
 
-import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.Message;
@@ -9,6 +8,7 @@ import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredAr
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand;
 import com.hypixel.hytale.server.core.entity.entities.Player;
+import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.permissions.PermissionsModule;
@@ -17,24 +17,25 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
+import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
 import dev.ifelse.zirion.genesis.core.knowledge.GeneFilter;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeSubject;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Gate;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Intent;
-import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Origin;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
-import dev.ifelse.zirion.genesis.core.wild.BlackWolfWildPolicy;
+import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
+import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.knowledge.KnowledgeRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.CandidateSnapshot;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredCandidate;
-import dev.ifelse.zirion.genesis.persistence.taming.WildOriginRecord;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -53,8 +54,9 @@ import java.util.function.Consumer;
 /** Opt-in observation creates a durable candidate and leaves all native components alone. */
 final class WildObservationCommand extends AbstractPlayerCommand {
     private static final String BLACK_COAT = "NPC/Beast/Wolf/Models/Model_Textures/Black.png";
-    private static final String PERMISSION = "genesis.research.observe";
+    static final String PERMISSION = "genesis.research.observe";
     private static final String SCAN_PERMISSION = "genesis.research.scan";
+    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black and Fox roles in 0.7.7.
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
@@ -63,7 +65,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
     private enum Action { OBSERVE, SCAN, CARD, FILTER, CODE, FAMILY }
 
     private record Target(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
-                          Request request, WildOriginRecord birth, ConfigurationRuntime.Snapshot config,
+                          Request request, ObservableCanid canid, ConfigurationRuntime.Snapshot config,
                           StorageRuntime backend, boolean research) {}
 
     // Progress accrues at two thirds speed for time spent observing a sleeping target.
@@ -107,7 +109,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
 
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
                                      PlayerRef actor, World world) {
-        start(context, store, player, actor, world, Action.OBSERVE, Optional.empty());
+        observe(context::sendMessage, store, player, actor, world);
     }
 
     private final class ResearchCommand extends AbstractPlayerCommand {
@@ -128,84 +130,125 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             try {
                 filter = gene == null ? Optional.empty() : Optional.of(GeneFilter.parse(gene.get(context)));
             } catch (IllegalArgumentException invalid) {
-                report(context, "invalidFilter");
+                report(context::sendMessage, "invalidFilter");
                 return;
             }
-            start(context, store, player, actor, world, action, filter);
+            start(context::sendMessage, store, player, actor, world, action, filter);
         }
     }
 
-    private void start(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player,
+    void observe(Consumer<Message> feedback, Store<EntityStore> store, Ref<EntityStore> player, PlayerRef actor, World world) {
+        start(feedback, store, player, actor, world, Action.OBSERVE, Optional.empty());
+    }
+
+    private void start(Consumer<Message> feedback, Store<EntityStore> store, Ref<EntityStore> player,
                        PlayerRef actor, World world, Action action, Optional<GeneFilter> filter) {
         boolean research = action != Action.OBSERVE;
         var config = configuration.get();
         var backend = storage.get();
         if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) {
-            report(context, "denied");
+            report(feedback, "unavailable");
             return;
         }
-        var target = TargetUtil.getTargetEntity(player, range(config, research), store);
-        var birth = currentBirth(target, store);
-        if (birth.isEmpty()) {
-            report(context, "denied");
+        float distance = range(config, research);
+        var target = TargetUtil.getTargetEntity(player, distance, store);
+        if (target == null || !target.isValid()) {
+            if (research) report(feedback, "denied");
+            else feedback.accept(Message.translation("server.genesis.observe.noTarget").param("distance", distance));
             return;
         }
-
-        var request = new Request(UUID.randomUUID(), actor.getUuid(), birth.orElseThrow().npc(), Intent.OBSERVE);
-        var selection = new Target(actor, world, store, target, request, birth.orElseThrow(), config, backend, research);
+        var entity = store.getComponent(target, NPCEntity.getComponentType());
+        var canid = entity == null ? Optional.<ObservableCanid>empty() : ObservableCanid.forRole(entity.getRoleName());
+        if (canid.isEmpty()) {
+            report(feedback, "unsupportedTarget");
+            return;
+        }
+        var id = store.getComponent(target, UUIDComponent.getComponentType());
+        if (id == null) {
+            report(feedback, "wildUnverified");
+            return;
+        }
+        var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), id.getUuid());
+        var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.OBSERVE);
+        var selection = new Target(actor, world, store, target, request, canid.orElseThrow(), config, backend, research);
+        if (!eligibleWild(selection)) {
+            report(feedback, "wildUnverified");
+            return;
+        }
+        if (cue(selection) == WildObservationPage.Cue.COMBAT) {
+            report(feedback, "combat");
+            return;
+        }
         if (!valid(selection)) {
-            report(context, "denied");
+            report(feedback, "denied");
             return;
+        }
+        if (!research) {
+            var marked = store.getComponent(target, MarkedEntitySupport.getComponentType());
+            if (marked == null) {
+                report(feedback, "denied");
+                return;
+            }
+            if (!unnoticed(cue(selection), player, marked::getMarkedEntityRef)) {
+                report(feedback, "noticed");
+                return;
+            }
         }
         if (active.putIfAbsent(actor.getUuid(), selection) != null) {
-            report(context, "busy");
+            report(feedback, "busy");
             return;
         }
         if (!research) {
             boolean sleeping = cue(selection) == WildObservationPage.Cue.RESTING;
-            report(context, sleeping ? "startedSleeping" : "started");
+            report(feedback, sleeping ? "startedSleeping" : "started");
             var rules = config.catalogs().gameplayRules().observation();
-            tick(context, selection, new Progress(System.nanoTime(), rules.duration().toNanos(), sleeping));
+            tick(feedback, selection, new Progress(System.nanoTime(), rules.duration().toNanos(), sleeping));
             return;
         }
-        prepareResearch(context, selection, action, filter);
+        prepareResearch(feedback, selection, action, filter);
     }
 
     private static float range(ConfigurationRuntime.Snapshot config, boolean research) {
         var rules = config.catalogs().gameplayRules();
-        return research ? rules.taming().contactRange().floatValue() : rules.observation().rangeBlocks();
+        return research ? rules.taming().contactRange().floatValue() : wildRange(rules);
     }
 
-    private void tick(CommandContext context, Target target, Progress progress) {
+    static float wildRange(GameplayRules rules) {
+        return Math.max(rules.observation().rangeBlocks(), NATIVE_ALERTED_RANGE + rules.taming().contactRange().floatValue());
+    }
+
+    private void tick(Consumer<Message> feedback, Target target, Progress progress) {
         if (!current(target)) return;
         if (!valid(target)) {
-            finish(context, target, "interrupted");
+            finish(feedback, target, "interrupted");
             return;
         }
         int percent = progress.update(System.nanoTime(), cue(target) == WildObservationPage.Cue.RESTING);
         if (percent > 0 && percent < 100) {
-            context.sendMessage(Message.translation("server.genesis.observe.progress").param("percent", percent));
+            feedback.accept(Message.translation("server.genesis.observe.progress").param("percent", percent));
         }
         if (percent < 100) {
-            target.world().scheduleAfter(() -> tick(context, target, progress), 250, TimeUnit.MILLISECONDS);
+            target.world().scheduleAfter(() -> tick(feedback, target, progress), 250, TimeUnit.MILLISECONDS);
             return;
         }
 
         var request = target.request();
         var backend = target.backend();
-        backend.use(repo -> repo.loadWildOrigin(request.npc()).thenCombine(repo.loadNpcControlState(request.npc()),
-                (birth, state) -> birth.filter(target.birth()::equals).isPresent() && state.isEmpty()))
+        backend.use(repo -> repo.loadNpcControlState(request.npc()).thenApply(Optional::isEmpty))
                 .whenCompleteAsync((eligible, failure) -> {
                     if (!current(target)) return;
                     if (failure != null || !eligible || !valid(target)) {
-                        finish(context, target, "interrupted");
+                        finish(feedback, target, "interrupted");
                         return;
                     }
                     backend.use(repo -> repo.observe(request.operationId(), request.actorId(), request.npc(),
-                            BlackWolfWildPolicy.FOUNDER, () -> proposal(target)))
+                            target.canid().founder(), () -> proposal(target)))
                             .whenCompleteAsync((saved, rejected) -> {
+                                if (rejected == null && saved.snapshot().extensions().isEmpty()) {
+                                    control.rememberWildObservation(backend, target.target(), target.actor().getReference());
+                                }
                                 if (!active.remove(request.actorId(), target) || !valid(target)) return;
-                                report(context, rejected == null ? "complete" : "denied");
+                                report(feedback, rejected == null ? "complete" : "denied");
                                 if (rejected == null) openCard(target);
                             }, target.world());
                 }, target.world());
@@ -218,34 +261,34 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 .thenCompose(candidate -> {
                     if (candidate.isEmpty()) return CompletableFuture.completedFuture(candidate);
                     var saved = candidate.orElseThrow().snapshot();
-                    if (!saved.extensions().isEmpty() || !BlackWolfWildPolicy.FOUNDER.equals(saved.candidate().founder()))
+                    if (!saved.extensions().isEmpty() || !target.canid().founder().equals(saved.candidate().founder()))
                         return CompletableFuture.completedFuture(Optional.empty());
                     return repo.hasObserved(target.actor().getUuid(), saved.candidate().candidateId())
                             .thenApply(observed -> observed ? candidate : Optional.empty());
                 }));
     }
 
-    private void prepareResearch(CommandContext context, Target target, Action action, Optional<GeneFilter> filter) {
+    private void prepareResearch(Consumer<Message> feedback, Target target, Action action, Optional<GeneFilter> filter) {
         researchCandidate(target).whenCompleteAsync((found, failure) -> {
             if (!current(target)) return;
             if (failure != null || found.isEmpty() || !valid(target)) {
-                finish(context, target, "observeFirst");
+                finish(feedback, target, "observeFirst");
                 return;
             }
             var candidate = found.orElseThrow();
             if (action != Action.SCAN) {
                 switch (action) {
-                    case CARD, FILTER -> showAnalysis(context, target, candidate, filter);
+                    case CARD, FILTER -> showAnalysis(feedback, target, candidate, filter);
                     case CODE -> {
                         var access = access(target, candidate, DisclosureAccess.Permission.READ_FULL_CODE);
-                        deliver(context, target, candidate, repo -> repo.fullCode(blueprint(candidate), access), code -> {
+                        deliver(feedback, target, candidate, repo -> repo.fullCode(blueprint(candidate), access), code -> {
                             var ref = target.actor().getReference();
                             var player = target.store().getComponent(ref, Player.getComponentType());
                             if (player != null) player.getPageManager().openCustomPage(ref, target.store(),
                                     new GenesisCodePage(target.actor(), code));
                         });
                     }
-                    case FAMILY -> deliver(context, target, candidate, repo -> repo.wildProfiles(target.actor().getUuid(),
+                    case FAMILY -> deliver(feedback, target, candidate, repo -> repo.wildProfiles(target.actor().getUuid(),
                             candidate.snapshot().candidate().genome().familyId()), count -> target.actor().sendMessage(
                                     Message.translation("server.genesis.observe.familyProgress").param("count", count)));
                     default -> throw new IllegalStateException("Unexpected research action");
@@ -256,29 +299,29 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     repo -> repo.nextScanStart(target.actor().getUuid())).whenCompleteAsync((deadline, error) -> {
                 if (!current(target)) return;
                 if (error != null || !valid(target)) {
-                    finish(context, target, "interrupted");
+                    finish(feedback, target, "interrupted");
                     return;
                 }
                 var startedAt = Instant.now();
                 if (startedAt.isBefore(deadline)) {
-                    finish(context, target, "scanCooldown");
+                    finish(feedback, target, "scanCooldown");
                     return;
                 }
-                report(context, "scanStarted");
-                scanTick(context, target, candidate, startedAt, System.nanoTime());
+                report(feedback, "scanStarted");
+                scanTick(feedback, target, candidate, startedAt, System.nanoTime());
             }, target.world());
         }, target.world());
     }
 
-    private void scanTick(CommandContext context, Target target, StoredCandidate candidate, Instant started, long monotonicStart) {
+    private void scanTick(Consumer<Message> feedback, Target target, StoredCandidate candidate, Instant started, long monotonicStart) {
         if (!current(target)) return;
         if (!valid(target)) {
-            finish(context, target, "interrupted");
+            finish(feedback, target, "interrupted");
             return;
         }
         var duration = target.config().catalogs().gameplayRules().geneticScan().duration();
         if (System.nanoTime() - monotonicStart < duration.toNanos()) {
-            target.world().scheduleAfter(() -> scanTick(context, target, candidate, started, monotonicStart),
+            target.world().scheduleAfter(() -> scanTick(feedback, target, candidate, started, monotonicStart),
                     250, TimeUnit.MILLISECONDS);
             return;
         }
@@ -286,7 +329,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         researchCandidate(target).whenCompleteAsync((found, error) -> {
             if (!current(target)) return;
             if (error != null || !sameVersion(found, candidate) || !valid(target)) {
-                finish(context, target, "interrupted");
+                finish(feedback, target, "interrupted");
                 return;
             }
             var access = access(target, candidate, DisclosureAccess.Permission.RECORD_ANALYSIS);
@@ -295,15 +338,15 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     target.request().operationId(), blueprint(candidate), access, started, completed,
                     TamingRepository.wildScanPrecondition(candidate))).whenCompleteAsync((revision, failure) -> {
                 if (!current(target)) return;
-                if (failure != null || !valid(target)) finish(context, target, "interrupted");
-                else showAnalysis(context, target, candidate, Optional.empty());
+                if (failure != null || !valid(target)) finish(feedback, target, "interrupted");
+                else showAnalysis(feedback, target, candidate, Optional.empty());
             }, target.world());
         }, target.world());
     }
 
-    private void showAnalysis(CommandContext context, Target target, StoredCandidate candidate, Optional<GeneFilter> filter) {
+    private void showAnalysis(Consumer<Message> feedback, Target target, StoredCandidate candidate, Optional<GeneFilter> filter) {
         var access = access(target, candidate, DisclosureAccess.Permission.READ_ANALYSIS);
-        deliver(context, target, candidate, repo -> repo.analysis(blueprint(candidate), access)
+        deliver(feedback, target, candidate, repo -> repo.analysis(blueprint(candidate), access)
                 .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
             var actor = target.actor();
             var playerRef = actor.getReference();
@@ -313,7 +356,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         });
     }
 
-    private <T> void deliver(CommandContext context, Target target, StoredCandidate candidate,
+    private <T> void deliver(Consumer<Message> feedback, Target target, StoredCandidate candidate,
                              Function<KnowledgeRepository, CompletableFuture<T>> read, Consumer<T> send) {
         target.backend().useKnowledge(target.config().knowledgeService(), read)
                 .thenCompose(view -> researchCandidate(target).thenApply(found ->
@@ -321,7 +364,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 .whenCompleteAsync((view, failure) -> {
                     if (!active.remove(target.actor().getUuid(), target)) return;
                     if (failure != null || view.isEmpty() || !valid(target)) {
-                        report(context, "denied");
+                        report(feedback, "denied");
                         return;
                     }
                     send.accept(view.orElseThrow());
@@ -357,18 +400,19 @@ final class WildObservationCommand extends AbstractPlayerCommand {
 
         var modelComponent = store.getComponent(observation.target(), ModelComponent.getComponentType());
         var model = modelComponent == null ? null : modelComponent.getModel();
-        boolean recognizableCoat = model != null && BlackWolfWildPolicy.ROLE.equals(model.getModelAssetId())
-                && BLACK_COAT.equals(model.getTexture());
-        player.getPageManager().openCustomPage(playerRef, store, new WildObservationPage(actor, recognizableCoat, cue(observation)));
+        boolean recognizable = model != null && observation.canid().role().equals(model.getModelAssetId())
+                && (observation.canid() != ObservableCanid.BLACK_WOLF || BLACK_COAT.equals(model.getTexture()));
+        player.getPageManager().openCustomPage(playerRef, store,
+                new WildObservationPage(actor, observation.canid(), recognizable, cue(observation)));
     }
 
     private CandidateSnapshot proposal(Target observation) {
         var config = observation.config();
         var npc = observation.request().npc();
-        var policy = BlackWolfWildPolicy.create(config.catalogs());
+        var policy = observation.canid().distribution(config.catalogs());
         var generator = new WildGenomeGenerator(config.wildContext(policy));
-        var request = new WildGenomeGenerator.Request(npc, UUID.randomUUID(), BlackWolfWildPolicy.FOUNDER,
-                BlackWolfWildPolicy.affinity(npc), seeds.nextLong());
+        var request = new WildGenomeGenerator.Request(npc, UUID.randomUUID(), observation.canid().founder(),
+                observation.canid().affinity(npc), seeds.nextLong());
         return new CandidateSnapshot(generator.observe(request, Optional.empty()), Map.of());
     }
 
@@ -384,8 +428,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 && (!observation.research() || PermissionsModule.get().hasPermission(actor.getUuid(), SCAN_PERMISSION, false))
                 && store.getComponent(actor.getReference(), DeathComponent.getComponentType()) == null
                 && target.equals(observation.world().getEntityStore().getRefFromUUID(request.npc().entityId()))
-                && currentBirth(target, store).filter(observation.birth()::equals).isPresent()
-                && !control.projectionConflicts(request.npc())
+                && eligibleWild(observation)
                 && eligible(cue(observation))
                 && ReleasedWolfContact.distance(store, target, actor.getReference()) <= range
                 && target.equals(TargetUtil.getTargetEntity(actor.getReference(), range, store));
@@ -400,28 +443,29 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         return cue != WildObservationPage.Cue.COMBAT && cue != WildObservationPage.Cue.UNKNOWN;
     }
 
-    private static Optional<WildOriginRecord> currentBirth(Ref<EntityStore> target, Store<EntityStore> store) {
-        if (target == null || !target.isValid() || target.getStore() != store
-                || store.getComponent(target, DeathComponent.getComponentType()) != null
-                || store.getComponent(target, DeployableComponent.getComponentType()) != null) return Optional.empty();
+    static boolean unnoticed(WildObservationPage.Cue cue, Ref<EntityStore> observer,
+                             Function<String, Ref<EntityStore>> marked) {
+        var target = marked.apply(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
+        if (target != null) return !observer.equals(target);
+        return cue != WildObservationPage.Cue.ALERT && cue != WildObservationPage.Cue.SEARCHING
+                && cue != WildObservationPage.Cue.FLEEING;
+    }
+
+    private boolean eligibleWild(Target observation) {
+        var target = observation.target();
+        var store = observation.store();
+        if (!target.isValid() || store.getComponent(target, DeathComponent.getComponentType()) != null) return false;
         var npc = store.getComponent(target, NPCEntity.getComponentType());
-        if (npc == null || !BlackWolfWildPolicy.ROLE.equals(npc.getRoleName())) return Optional.empty();
-        try {
-            var birth = NativeWildOrigins.birth(target, store);
-            return BlackWolfWildPolicy.ROLE.equals(birth.spawnRole())
-                    && NpcControlRuntime.inspect(birth.npc()).filter(facts -> facts.provenance() == Origin.VANILLA_WILD).isPresent()
-                    ? Optional.of(birth) : Optional.empty();
-        } catch (RuntimeException unavailable) {
-            return Optional.empty();
-        }
+        return npc != null && observation.canid().role().equals(npc.getRoleName())
+                && control.qualifiedWildRole(observation.request().npc(), target, npc, store);
     }
 
-    private void finish(CommandContext context, Target observation, String result) {
-        if (active.remove(observation.actor().getUuid(), observation)) report(context, result);
+    private void finish(Consumer<Message> feedback, Target observation, String result) {
+        if (active.remove(observation.actor().getUuid(), observation)) report(feedback, result);
     }
 
-    private static void report(CommandContext context, String result) {
-        context.sendMessage(Message.translation("server.genesis.observe." + result));
+    private static void report(Consumer<Message> feedback, String result) {
+        feedback.accept(Message.translation("server.genesis.observe." + result));
     }
 
     void close() { active.clear(); }
