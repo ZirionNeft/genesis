@@ -20,8 +20,12 @@ import java.util.Set;
 /** Observes applied damage to the contacted NPC. The engine owns health and combat. */
 final class RetamingDamageSystem extends DamageEventSystem {
     private final ReleasedWolfContact contact;
+    private final PredatorFoodCue foodCue;
 
-    RetamingDamageSystem(ReleasedWolfContact contact) { this.contact = contact; }
+    RetamingDamageSystem(ReleasedWolfContact contact, PredatorFoodCue foodCue) {
+        this.contact = contact;
+        this.foodCue = foodCue;
+    }
 
     @Override public Query<EntityStore> getQuery() { return Query.and(NPCEntity.getComponentType(), EntityStatMap.getComponentType()); }
     @Override public SystemGroup<EntityStore> getGroup() { return DamageModule.get().getInspectDamageGroup(); }
@@ -31,12 +35,13 @@ final class RetamingDamageSystem extends DamageEventSystem {
 
     @Override public void handle(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
                                  CommandBuffer<EntityStore> buffer, Damage damage) {
-        if (damage.isCancelled() || !Float.isFinite(damage.getAmount()) || damage.getAmount() <= 0
-                || !(damage.getSource() instanceof Damage.EntitySource source)) return;
+        if (damage.isCancelled() || !Float.isFinite(damage.getAmount()) || damage.getAmount() <= 0) return;
         var uuid = chunk.getComponent(index, UUIDComponent.getComponentType());
         if (uuid == null) return;
         var world = store.getExternalData().getWorld();
-        contact.attacked(new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid()),
-                chunk.getReferenceTo(index), source.getRef());
+        var attacker = damage.getSource() instanceof Damage.EntitySource source ? source.getRef() : null;
+        contact.damaged(new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid()),
+                chunk.getReferenceTo(index), attacker);
+        if (foodCue != null && attacker != null) foodCue.hit(chunk.getReferenceTo(index), attacker, store);
     }
 }
