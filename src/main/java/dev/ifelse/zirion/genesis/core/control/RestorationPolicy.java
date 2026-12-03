@@ -37,10 +37,13 @@ public final class RestorationPolicy {
     }
 
     /** No Holder is detached. The only contact effect is a scoped, non-persistent target slot. */
-    public record InPlaceEvidence(Scope scope, StateVersion releasedControl, Gate isolatedReset, Gate durableRelease) {
+    public record InPlaceEvidence(Scope scope, StateVersion control, Gate isolatedReset, Gate durableControl, boolean wild) {
         public InPlaceEvidence {
-            Objects.requireNonNull(scope); Objects.requireNonNull(releasedControl);
-            Objects.requireNonNull(isolatedReset); Objects.requireNonNull(durableRelease);
+            Objects.requireNonNull(scope); Objects.requireNonNull(control);
+            Objects.requireNonNull(isolatedReset); Objects.requireNonNull(durableControl);
+        }
+        public InPlaceEvidence(Scope scope, StateVersion releasedControl, Gate isolatedReset, Gate durableRelease) {
+            this(scope, releasedControl, isolatedReset, durableRelease, false);
         }
     }
 
@@ -103,7 +106,7 @@ public final class RestorationPolicy {
         if (expected.request().intent() != Intent.ADOPT) reasons.add(Reason.EXPLICIT_ADOPTION_REQUIRED);
         if (!expected.equals(proof.scope())) reasons.add(Reason.CHECKPOINT_SCOPE_MISMATCH);
         if (proof.isolatedReset() != Gate.PASS) reasons.add(Reason.STATE_NOT_PRESERVED);
-        if (proof.durableRelease() != Gate.PASS) reasons.add(Reason.DURABILITY_UNVERIFIED);
+        if (proof.durableControl() != Gate.PASS) reasons.add(Reason.DURABILITY_UNVERIFIED);
         return reasons.isEmpty() ? new Ready(proof) : new Denied(reasons);
     }
 

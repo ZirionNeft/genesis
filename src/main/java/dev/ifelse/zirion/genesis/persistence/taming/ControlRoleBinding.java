@@ -2,7 +2,8 @@ package dev.ifelse.zirion.genesis.persistence.taming;
 
 /** Closed list of native role pairs. Durable IDs are independent of the server's numeric role indexes. */
 public enum ControlRoleBinding {
-    WOLF_BLACK("Wolf_Black", "Genesis_Owned_Wolf_Black");
+    WOLF_BLACK("Wolf_Black", "Genesis_Owned_Wolf_Black"),
+    FOX("Fox", "Genesis_Owned_Fox");
 
     private final String source;
     private final String controlled;

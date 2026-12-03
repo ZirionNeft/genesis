@@ -1,0 +1,27 @@
+{
+  "Type": "Generic",
+  "Appearance": "Fox",
+  "MaxHealth": 38,
+  "NameTranslationKey": "server.genesis.npcRoles.Genesis_Owned_Fox.name",
+  "DefaultPlayerAttitude": "Neutral",
+  "MotionControllerList": [
+    {
+      "Type": "Walk",
+      "MaxWalkSpeed": 3,
+      "Gravity": 10,
+      "MaxFallSpeed": 20,
+      "Acceleration": 10
+    }
+  ],
+  "Instructions": [
+    {
+      "Sensor": { "Type": "Target", "TargetSlot": "GenesisRetamingActor", "Range": 16 },
+      "BodyMotion": { "Type": "Nothing" },
+      "HeadMotion": { "Type": "Watch" }
+    },
+    {
+      "Sensor": { "Type": "Any" },
+      "BodyMotion": { "Type": "Nothing" }
+    }
+  ]
+}

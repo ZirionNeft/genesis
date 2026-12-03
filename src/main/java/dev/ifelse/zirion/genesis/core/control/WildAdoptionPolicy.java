@@ -56,7 +56,9 @@ public final class WildAdoptionPolicy {
         if (facts.restoration().isEmpty()) reasons.add(Reason.RESTORATION_UNVERIFIED);
         else {
             var restoration = facts.restoration().orElseThrow();
-            if ((restoration.inPlace().isPresent() && (facts.origin() != Origin.GENESIS || !facts.releasedGenesis()))
+            if (restoration.inPlace().filter(proof -> proof.wild()
+                    ? facts.origin() != Origin.VANILLA_WILD || facts.releasedGenesis()
+                    : facts.origin() != Origin.GENESIS || !facts.releasedGenesis()).isPresent()
                     || !restoration.request().npc().equals(facts.npc())
                     || !facts.version().equals(java.util.Optional.of(restoration.subjectVersion()))
                     || !facts.binding().equals(java.util.Optional.of(restoration.binding()))) {
