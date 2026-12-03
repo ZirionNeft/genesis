@@ -38,6 +38,7 @@ import org.bson.BsonDouble;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -133,11 +134,26 @@ final class NpcRoleTransition {
     private final NpcControlRuntime authority;
     private final HytaleLogger logger;
     private volatile boolean closed;
+    private volatile Map<String, NativeOwnedRole> ownedRoles = Map.of();
 
     NpcRoleTransition(NpcControlRuntime authority, HytaleLogger logger, NpcColumnJournal journal) {
         this.journal = journal;
         this.authority = authority;
         this.logger = logger;
+    }
+
+    void qualifyOwnedRoles() {
+        var qualified = new HashMap<String, NativeOwnedRole>();
+        for (var binding : ControlRoleBinding.values()) {
+            var role = NativeOwnedRole.qualifyOwnedRole(binding);
+            if (role != null) qualified.put(binding.controlled(), role);
+        }
+        ownedRoles = Map.copyOf(qualified);
+    }
+
+    boolean ownsQualifiedRole(String name) {
+        var role = ownedRoles.get(name);
+        return role != null && role.current();
     }
 
     boolean reconcile(NpcIdentity id, ControlRoleBinding binding, Ref<EntityStore> ref,
@@ -152,6 +168,7 @@ final class NpcRoleTransition {
         }
         var current = npc.getRoleName();
         var target = binding.controlled();
+        if (!ownsQualifiedRole(target)) return false;
         var requiredSource = binding.source();
         var role = npc.getRole();
         if (role == null || role.isRoleChangeRequested()) return false;
@@ -159,7 +176,8 @@ final class NpcRoleTransition {
 
         var coverage = authority.roleCoverage(id);
         var deployableType = DeployableComponent.getComponentType();
-        if (deployableType == null || store.getComponent(ref, deployableType) != null) return false;
+        if (deployableType == null || store.getComponent(ref, deployableType) != null
+                || !NpcControlRuntime.nativeMountClear(ref, store)) return false;
         if (!requiredSource.equals(current) || coverage.isEmpty() || npc.isReserved() || npc.isDespawning()
                 || npc.isPlayingDespawnAnim() || store.getComponent(ref, Frozen.getComponentType()) != null
                 || store.getComponent(ref, DeathComponent.getComponentType()) != null
@@ -279,6 +297,7 @@ final class NpcRoleTransition {
                     && attempt.section.isValid()
                     && store.getComponent(attempt.ref, NPCEntity.getComponentType()) == transfer.npc
                     && transfer.npc.getRole() == transfer.previous
+                    && ownsQualifiedRole(transfer.target)
                     && authority.roleCoverage(id).filter(attempt.coverage::equals).isPresent()
                     && checkpointStillCurrent(store, attempt, transfer.npc)) return;
             if (queue.cancel(store, transfer.request, transfer.previous)) {

@@ -71,6 +71,10 @@ public final class ExternalNpcControl implements AutoCloseable {
         return registration;
     }
 
+    synchronized boolean needsSource(ContentId id) {
+        return !frozen && !closed && required.contains(id) && !sources.containsKey(id);
+    }
+
     synchronized void freeze() {
         if (closed) throw new IllegalStateException("Registry closed");
         frozen = true;

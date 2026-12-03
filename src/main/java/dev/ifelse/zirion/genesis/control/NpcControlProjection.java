@@ -30,6 +30,7 @@ import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Version;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
+import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
 
@@ -60,6 +61,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         UUID store;
         Version version;
         boolean released;
+        volatile StorageRuntime checkedUnclaimed;
         final NPCEntity npc;
         Attachment(NPCEntity npc) { this.npc = npc; }
     }
@@ -127,7 +129,14 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         @Override public void onEntityRemoved(Holder<EntityStore> holder, RemoveReason reason, Store<EntityStore> store) {}
     }
 
-    void start() { worker.scheduleWithFixedDelay(this::poll, 0, 500, TimeUnit.MILLISECONDS); }
+    void start() {
+        roles.qualifyOwnedRoles();
+        worker.scheduleWithFixedDelay(this::poll, 0, 500, TimeUnit.MILLISECONDS);
+    }
+
+    boolean qualifies(ControlRoleBinding binding) {
+        return roles.ownsQualifiedRole(binding.controlled());
+    }
 
     @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
     @Override public Set<Dependency<EntityStore>> getDependencies() {
@@ -167,8 +176,16 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         var backend = storage.get();
         if (closed || backend == null || attachments.get(ref) != attachment) return;
         backend.ready().thenCompose(ignored -> backend.use(repo -> repo.loadNpcControlState(identity)))
-                .thenCompose(state -> state.isEmpty() ? CompletableFuture.completedFuture(true)
-                        : dispatch(backend, world, identity, state, ref, attachment))
+                .thenCompose(state -> {
+                    if (state.isEmpty()) {
+                        world.execute(() -> {
+                            if (attachments.get(ref) == attachment && attachment.version == null)
+                                attachment.checkedUnclaimed = backend;
+                        });
+                        return CompletableFuture.completedFuture(true);
+                    }
+                    return dispatch(backend, world, identity, state, ref, attachment);
+                })
                 .whenComplete((applied, failure) -> {
                     if (!closed && attachments.get(ref) == attachment && (failure != null || !applied)) {
                         hydration.add(() -> hydrate(world, identity, ref, attachment));
@@ -278,6 +295,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         }
         var desired = state.orElseThrow();
         if (!desired.npc().equals(npc)) return false;
+        attachment.checkedUnclaimed = null;
         if (attachment.version != null && attachment.store.equals(desired.storeId())
                 && attachment.version.revision() > desired.version().revision()) return false;
 
@@ -292,6 +310,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
             var owner = claim.orElseThrow().owner();
             var deployableType = DeployableComponent.getComponentType();
             if (owner.isEmpty() || attachment.npc.isReserved() || deployableType == null || store.getComponent(ref, deployableType) != null
+                    || !NpcControlRuntime.nativeMountClear(ref, store)
                     || authority.projectionConflicts(npc)) {
                 store.removeComponentIfExists(ref, type);
                 return false;
@@ -320,6 +339,12 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     boolean hasAppliedOwner(Ref<EntityStore> target, NpcControlState state, UUID owner, Store<EntityStore> store) {
         return attachments.containsKey(target)
                 && new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(store.getComponent(target, type));
+    }
+
+    boolean confirmedUnclaimed(Ref<EntityStore> target, StorageRuntime backend) {
+        var attachment = attachments.get(target);
+        return backend != null && attachment != null && attachment.checkedUnclaimed == backend
+                && backend.state() == StorageRuntime.State.READY;
     }
 
     @Override public void close() {

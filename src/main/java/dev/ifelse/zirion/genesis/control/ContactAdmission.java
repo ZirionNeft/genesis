@@ -95,12 +95,19 @@ public final class ContactAdmission {
         // Run Before checks again. A retained Passed is never a reusable authorization token.
         return prepare(passed.request, collector, world, budget).thenApply(result -> {
             if (!(result instanceof Passed fresh)) return result;
-            if (!passed.frame.configurationVersion().equals(fresh.frame.configurationVersion())) return denied(Failure.CONFIGURATION_CHANGED);
-            if (!same(passed.frame, fresh.frame)) return denied(Failure.STATE_CHANGED);
-            var checked = policy.revalidate(passed.policy, fresh.frame.conditions().facts(fresh.frame.authority()), authorized(fresh.frame, Gate.PASS));
-            return checked instanceof WildAdoptionPolicy.Ready ready ? new Passed(this, passed.request, fresh.frame, ready)
-                    : new Denied(Set.of(Failure.POLICY_DENIED), ((WildAdoptionPolicy.Denied) checked).reasons(), Optional.empty());
+            return confirm(passed, fresh.frame);
         });
+    }
+
+    Result confirm(Passed passed, Frame fresh) {
+        if (passed.issuer != this) return denied(Failure.UNTRUSTED_AUTHORITY);
+        var veto = inspectFrame(passed.request, fresh);
+        if (veto != null) return veto;
+        if (!passed.frame.configurationVersion().equals(fresh.configurationVersion())) return denied(Failure.CONFIGURATION_CHANGED);
+        if (!same(passed.frame, fresh)) return denied(Failure.STATE_CHANGED);
+        var checked = policy.revalidate(passed.policy, fresh.conditions().facts(fresh.authority()), authorized(fresh, Gate.PASS));
+        return checked instanceof WildAdoptionPolicy.Ready ready ? new Passed(this, passed.request, fresh, ready)
+                : new Denied(Set.of(Failure.POLICY_DENIED), ((WildAdoptionPolicy.Denied) checked).reasons(), Optional.empty());
     }
 
     CompletableFuture<BeforeContactChecks.Outcome> beforeFocus(Request request, Duration budget) {
