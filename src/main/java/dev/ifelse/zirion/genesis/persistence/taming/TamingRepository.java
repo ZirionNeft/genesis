@@ -20,12 +20,25 @@ public final class TamingRepository {
     public record StoredSession(Version version, TamingSessionSnapshot snapshot) {
         public boolean requiresFreshAdmission() { return true; }
     }
-    private record CandidateRow(Row row, CandidateSnapshot snapshot) { StoredCandidate stored() { return new StoredCandidate(row.version(), snapshot); } }
+    private record DecodedCandidate(ImmutableBytes payload, CandidateSnapshot snapshot, String pin) {}
+    private record CandidateRow(Row row, DecodedCandidate decoded) {
+        CandidateSnapshot snapshot() { return decoded.snapshot(); }
+        StoredCandidate stored() { return new StoredCandidate(row.version(), snapshot()); }
+        ImmutableBytes encodeSession(TamingSessionSnapshot session) {
+            return TamingSnapshots.session(session, snapshot(), decoded.pin());
+        }
+        TamingSessionSnapshot decodeSession(ImmutableBytes payload) {
+            return TamingSnapshots.session(payload, snapshot(), decoded.pin());
+        }
+    }
+    private static final int CANDIDATE_CACHE_SIZE = 16;
+    private static final int CACHEABLE_CANDIDATE_BYTES = 512 * 1024;
     private static final ContentId CANDIDATES = id("wild_candidate"), SESSIONS = id("taming_session"), SLOTS = id("taming_session_slot");
     private final UUID runtimeEpoch;
     private final Set<UUID> startedHere = ConcurrentHashMap.newKeySet();
     private final StateLedger ledger;
     private final Executor codecExecutor;
+    private final Map<Key, DecodedCandidate> decodedCandidates = new LinkedHashMap<>(16, 0.75f, true);
     public TamingRepository(StateLedger ledger, Executor codecExecutor) { this(ledger,codecExecutor,null); }
     private TamingRepository(StateLedger ledger,Executor executor,UUID epoch){this.ledger=Objects.requireNonNull(ledger);this.codecExecutor=Objects.requireNonNull(executor);this.runtimeEpoch=epoch;}
     /** Called once by the OS-lock-owning StorageRuntime, never per request or from a client payload. */
@@ -214,7 +227,7 @@ public final class TamingRepository {
                 format(row, TamingSnapshots.SESSION, false);
                 if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                 return requiredCandidate(sessionCandidate(row.payload())).thenCompose(candidate -> {
-                    var snapshot = TamingSnapshots.session(row.payload(), candidate.snapshot());
+                    var snapshot = candidate.decodeSession(row.payload());
                     known(candidate.snapshot(), snapshot);
                     if (!snapshot.sessionId().equals(session) || !snapshot.actorId().equals(actor)
                             || !candidate.snapshot().candidate().npc().equals(npc)
@@ -332,9 +345,24 @@ public final class TamingRepository {
         if (!row.format().equals(format) || row.version().activationEpoch() != 0 || row.npc().isPresent() != bound) throw new IllegalArgumentException("Unsupported typed record envelope");
     }
     private CandidateRow candidate(Row row) {
-        format(row, TamingSnapshots.CANDIDATE, true); var snapshot = TamingSnapshots.candidate(row.payload()); var value = snapshot.candidate();
-        if (!row.key().equals(candidateKey(value.candidateId())) || !row.npc().orElseThrow().equals(value.npc())) throw new IllegalArgumentException("Candidate row identity differs");
-        return new CandidateRow(row, snapshot);
+        format(row, TamingSnapshots.CANDIDATE, true);
+        DecodedCandidate cached;
+        synchronized (decodedCandidates) { cached = decodedCandidates.get(row.key()); }
+        // The ledger is still read for every operation. Only reuse data decoded from these exact bytes.
+        if (cached == null || !cached.payload().equals(row.payload())) {
+            var snapshot = TamingSnapshots.candidate(row.payload());
+            cached = new DecodedCandidate(row.payload(), snapshot, TamingSnapshots.candidateHash(snapshot));
+        }
+        var value = cached.snapshot().candidate();
+        if (!row.key().equals(candidateKey(value.candidateId())) || !row.npc().orElseThrow().equals(value.npc()))
+            throw new IllegalArgumentException("Candidate row identity differs");
+        if (cached.payload().size() <= CACHEABLE_CANDIDATE_BYTES) {
+            synchronized (decodedCandidates) {
+                decodedCandidates.put(row.key(), cached);
+                if (decodedCandidates.size() > CANDIDATE_CACHE_SIZE) decodedCandidates.remove(decodedCandidates.keySet().iterator().next());
+            }
+        }
+        return new CandidateRow(row, cached);
     }
     private CompletableFuture<CandidateRow> requiredCandidate(UUID id) {
         return ledger.read(candidateKey(id)).thenApplyAsync(row -> candidate(row.orElseThrow(() -> new IllegalArgumentException("Candidate missing"))), codecExecutor);
@@ -426,8 +454,9 @@ public final class TamingRepository {
                 }, codecExecutor);
     }
     private CompletableFuture<StoredCandidate> observedReceipt(Receipt receipt, NpcIdentity npc, ContentId founder) {
-        var snapshot = TamingSnapshots.candidate(receipt.result()); sameNpc(snapshot, npc, founder);
-        return requiredCandidate(snapshot.candidate().candidateId()).thenApplyAsync(current -> {
+        return ledger.findNpc(npc).thenApplyAsync(row -> {
+            var current = candidate(row.orElseThrow(() -> new IllegalArgumentException("Candidate missing")));
+            sameNpc(current.snapshot(), npc, founder);
             if (!current.row().payload().equals(receipt.result())) throw new IllegalArgumentException("Immutable candidate changed"); return current.stored();
         }, codecExecutor);
     }
@@ -519,7 +548,7 @@ public final class TamingRepository {
                                             if (!latest.version().equals(saved.orElseThrow().version()))
                                                 throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                                             var initial = nextRetamingSession(before, next, actor, now, live);
-                                            var payload = TamingSnapshots.session(initial, candidate.snapshot());
+                                            var payload = candidate.encodeSession(initial);
                                             var changes = List.of(candidateFence(candidate), ResumeLeases.fence(row), ResumeLeases.fence(latest),
                                                 new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(),
                                                         TamingSnapshots.slot(candidateId, next), Optional.empty()),
@@ -559,7 +588,7 @@ public final class TamingRepository {
             return requiredCandidate(initial.candidateId()).thenComposeAsync(candidate -> {
                 known(candidate.snapshot(), initial);
                 if (!new TamingResolver(initial.state().context()).start().equals(initial.state())) throw new IllegalArgumentException("Session must start at its retained initial state");
-                var payload = TamingSnapshots.session(initial, candidate.snapshot());
+                var payload = candidate.encodeSession(initial);
                 var changes = List.of(candidateFence(candidate), new Change(slotKey(initial.candidateId()), Optional.empty(), 0, TamingSnapshots.SLOT,
                                 TamingSnapshots.slot(initial.candidateId(), initial.sessionId()), Optional.empty()),
                         new Change(sessionKey(initial.sessionId()), Optional.empty(), 0, TamingSnapshots.SESSION, payload, Optional.empty()));
@@ -589,7 +618,7 @@ public final class TamingRepository {
         // The candidate UUID is part of the closed header; full decoding below verifies its context and row linkage.
         var candidateId = sessionCandidate(row.payload());
         return requiredCandidate(candidateId).thenApplyAsync(candidate -> {
-            var snapshot = TamingSnapshots.session(row.payload(), candidate.snapshot());
+            var snapshot = candidate.decodeSession(row.payload());
             if (!row.key().equals(sessionKey(snapshot.sessionId()))) throw new IllegalArgumentException("Session row identity differs");
             return new StoredSession(row.version(), snapshot);
         }, codecExecutor);
@@ -597,7 +626,7 @@ public final class TamingRepository {
     private static UUID sessionCandidate(ImmutableBytes payload) { return TamingSnapshots.sessionCandidate(payload); }
     private CompletableFuture<StoredSession> sessionReceipt(Receipt receipt, UUID candidate, UUID session, UUID actor) {
         return requiredCandidate(candidate).thenApplyAsync(found -> {
-            var snapshot = TamingSnapshots.session(receipt.result(), found.snapshot());
+            var snapshot = found.decodeSession(receipt.result());
             if (!snapshot.sessionId().equals(session) || !snapshot.actorId().equals(actor) || !snapshot.candidateId().equals(candidate)) throw new IllegalArgumentException("Receipt scope differs");
             var version = receipt.versions().get(sessionKey(session)); if (version == null) throw new IllegalArgumentException("Receipt version missing");
             return new StoredSession(version, snapshot);
@@ -682,7 +711,7 @@ public final class TamingRepository {
                 out.blob(intent);
                 out.writeBoolean(previousReceipt.isPresent());
                 if (previousReceipt.isPresent()) out.uuid(previousReceipt.orElseThrow());
-                out.blob(TamingSnapshots.session(next, candidate.snapshot()));
+                out.blob(candidate.encodeSession(next));
             });
             var reserve = new OperationKey(UUID.randomUUID(), before.actorId(), id("prepare_taming_food"), payload);
             var change = new Change(key, row.map(Row::version), 0, FOOD_PREPARED, payload, Optional.empty());
@@ -708,7 +737,7 @@ public final class TamingRepository {
                 return new FoodPayload(debit, in.flag() ? Optional.of(in.uuid()) : Optional.empty(), in.blob());
             });
             return requiredCandidate(sessionCandidate(saved.next())).thenApply(candidate -> {
-                var next = TamingSnapshots.session(saved.next(), candidate.snapshot());
+                var next = candidate.decodeSession(saved.next());
                 if (!actor.equals(next.actorId()) || !next.sessionId().equals(saved.debit().session()))
                     throw new IllegalArgumentException("Pending food scope differs");
                 return Optional.of(new PreparedFood(saved.debit(), saved.previous(), next));
@@ -783,7 +812,7 @@ public final class TamingRepository {
                 return ledger.read(sessionKey(next.sessionId())).thenComposeAsync(raw -> {
                     var row = raw.orElseThrow(() -> new IllegalArgumentException("Session missing")); format(row, TamingSnapshots.SESSION, false);
                     if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
-                    var before = TamingSnapshots.session(row.payload(), candidate.snapshot());
+                    var before = candidate.decodeSession(row.payload());
                     if (hit == null) progress(before, next);
                     else {
                         if (!hit.equals(candidate.snapshot().candidate().npc())
@@ -871,7 +900,7 @@ public final class TamingRepository {
             known(candidate.snapshot(),snapshot);
             return ledger.read(sessionKey(snapshot.sessionId())).thenComposeAsync(current->{
                 var row=current.orElseThrow();format(row,TamingSnapshots.SESSION,false);
-                if(!row.version().equals(baseline.version())||!TamingSnapshots.session(row.payload(),candidate.snapshot()).equals(snapshot))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                if(!row.version().equals(baseline.version())||!candidate.decodeSession(row.payload()).equals(snapshot))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                 return ledger.read(slotKey(snapshot.candidateId())).thenComposeAsync(found->{
                     var slot=found.orElseThrow();format(slot,TamingSnapshots.SLOT,false);
                     if(!TamingSnapshots.slot(slot.payload(),snapshot.candidateId()).equals(snapshot.sessionId()))throw new IllegalStateException("Session superseded");
@@ -910,7 +939,7 @@ public final class TamingRepository {
             known(candidate.snapshot(), before);
             return ledger.read(sessionKey(before.sessionId())).thenComposeAsync(found -> {
                 var row = found.orElseThrow(); format(row, TamingSnapshots.SESSION, false);
-                if (!row.version().equals(baseline.version()) || !TamingSnapshots.session(row.payload(), candidate.snapshot()).equals(before))
+                if (!row.version().equals(baseline.version()) || !candidate.decodeSession(row.payload()).equals(before))
                     throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                 return ledger.read(slotKey(before.candidateId())).thenComposeAsync(foundSlot -> {
                     var slot = foundSlot.orElseThrow(); format(slot, TamingSnapshots.SLOT, false);
@@ -949,7 +978,7 @@ public final class TamingRepository {
                 known(candidate.snapshot(), next);
                 return ledger.read(sessionKey(before.sessionId())).thenComposeAsync(found -> {
                     var row = found.orElseThrow(); format(row, TamingSnapshots.SESSION, false);
-                    if (!row.version().equals(reservation.session.version()) || !TamingSnapshots.session(row.payload(), candidate.snapshot()).equals(before))
+                    if (!row.version().equals(reservation.session.version()) || !candidate.decodeSession(row.payload()).equals(before))
                         throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                     return ledger.read(slotKey(before.candidateId())).thenComposeAsync(foundSlot -> {
                         var slot = foundSlot.orElseThrow(); format(slot, TamingSnapshots.SLOT, false);
@@ -957,7 +986,7 @@ public final class TamingRepository {
                         var d = reservation.data;
                         var released = new ResumeLeases.Data(d.epoch(), d.claim(), d.session(), d.candidate(), d.actor(), ResumeLeases.Phase.RELEASED);
                         var active = new ResumeLeases.Data(d.epoch(), d.claim(), next.sessionId(), d.candidate(), d.actor(), ResumeLeases.Phase.ACTIVE);
-                        var payload = TamingSnapshots.session(next, candidate.snapshot());
+                        var payload = candidate.encodeSession(next);
                         var changes = List.of(ResumeLeases.fence(runtime), candidateFence(candidate), ResumeLeases.fence(row),
                                 new Change(oldLease.key(), Optional.of(oldLease.version()), 0, oldLease.format(), ResumeLeases.bytes(released), Optional.empty()),
                                 new Change(slot.key(), Optional.of(slot.version()), 0, slot.format(), TamingSnapshots.slot(before.candidateId(), next.sessionId()), Optional.empty()),
@@ -1006,10 +1035,10 @@ public final class TamingRepository {
             known(candidate.snapshot(),next);
             return ledger.read(sessionKey(next.sessionId())).thenComposeAsync(found->{
                 var row=found.orElseThrow();format(row,TamingSnapshots.SESSION,false);
-                if(!row.version().equals(claim.session.version())||!TamingSnapshots.session(row.payload(),candidate.snapshot()).equals(old))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
+                if(!row.version().equals(claim.session.version())||!candidate.decodeSession(row.payload()).equals(old))throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                 return ledger.read(slotKey(next.candidateId())).thenComposeAsync(slotFound->{
                     var slot=slotFound.orElseThrow();format(slot,TamingSnapshots.SLOT,false);if(!TamingSnapshots.slot(slot.payload(),next.candidateId()).equals(next.sessionId()))throw new IllegalStateException("Session superseded");
-                    var payload=TamingSnapshots.session(next,candidate.snapshot());
+                    var payload=candidate.encodeSession(next);
                     var change=new Change(row.key(),Optional.of(row.version()),0,row.format(),payload,Optional.empty());
                     var op=new OperationKey(operation,next.actorId(),id("save_resumed_taming"),TamingSnapshots.sessionIntent(next));
                     return ledger.commit(new Commit(op,List.of(ResumeLeases.fence(runtime),ResumeLeases.fence(resumeRow),candidateFence(candidate),ResumeLeases.fence(slot),change),List.of(),payload))

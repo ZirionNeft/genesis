@@ -37,6 +37,31 @@ class TamingRepositoryTest {
     static Throwable failed(CompletableFuture<?> future) { return assertThrows(ExecutionException.class, () -> future.get(20, TimeUnit.SECONDS)).getCause(); }
     static void close(SqliteLedger ledger) throws Exception { await(ledger.closeAsync()); }
 
+    @Test void reusesDecodedCandidateOnlyWhileLedgerPayloadMatches() throws Exception {
+        var ledger = create();
+        try {
+            var repository = repo(ledger);
+            var original = observe(repository);
+            var row = await(ledger.findNpc(NPC)).orElseThrow();
+            var operation = new OperationKey(operation(), ACTOR, ContentId.parse("test:advance_candidate"), row.payload());
+            await(ledger.commit(new Commit(operation, List.of(new Change(row.key(), Optional.of(row.version()), 0,
+                    row.format(), row.payload(), row.npc())), List.of(), row.payload())));
+            var fresh = await(repository.loadCandidate(CANDIDATE)).orElseThrow();
+            assertNotEquals(original.version(), fresh.version());
+            assertSame(original.snapshot(), fresh.snapshot());
+
+            var bytes = row.payload().copy();
+            bytes[0] = 0;
+            var damaged = new ImmutableBytes(bytes);
+            var damage = new OperationKey(operation(), ACTOR, ContentId.parse("test:damage_candidate"), damaged);
+            await(ledger.commit(new Commit(damage, List.of(new Change(row.key(), Optional.of(fresh.version()), 0,
+                    row.format(), damaged, row.npc())), List.of(), damaged)));
+            assertInstanceOf(IllegalArgumentException.class, failed(repository.loadCandidate(CANDIDATE)));
+        } finally {
+            close(ledger);
+        }
+    }
+
     @Test void blackWolfPolicyAndAffinitySurviveRepeatedObservationAndReopen() throws Exception {
         var policy = BlackWolfWildPolicy.create(BUNDLE);
         policy.validate(BUNDLE);
