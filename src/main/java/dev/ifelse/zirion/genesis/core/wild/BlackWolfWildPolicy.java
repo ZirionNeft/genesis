@@ -25,8 +25,12 @@ public final class BlackWolfWildPolicy {
     private BlackWolfWildPolicy() {}
 
     public static WildDistributionPolicy create(CatalogBundle catalogs) {
+        return canidProfile(catalogs, FOUNDER, "wolf_black_wild_distribution", pairs("dark ordinary", 70, 30, 0));
+    }
+
+    static WildDistributionPolicy canidProfile(CatalogBundle catalogs, ContentId founder, String policyId, Distribution pigment) {
         var genes = Map.ofEntries(
-                Map.entry(id("pigment"), pairs("dark ordinary", 70, 30, 0)),
+                Map.entry(id("pigment"), pigment),
                 Map.entry(id("body_frame"), common("normal large")),
                 Map.entry(id("coat_density"), common("normal thick")),
                 Map.entry(id("muscle"), common("normal strong")),
@@ -52,17 +56,21 @@ public final class BlackWolfWildPolicy {
         var awake = new Distribution(Map.of(
                 new AllelePair(id("awake"), id("quiet")), BigDecimal.valueOf(90, 2),
                 new AllelePair(id("awake"), id("awake")), BigDecimal.valueOf(10, 2)));
-        return new WildDistributionPolicy(new RulesetVersion(id("wolf_black_wild_distribution"), 1),
-                catalogs.defaults().genetics().registries().geneSchema().fingerprint(), Map.of(FOUNDER, new Profile(genes, awake)));
+        return new WildDistributionPolicy(new RulesetVersion(id(policyId), 1),
+                catalogs.defaults().genetics().registries().geneSchema().fingerprint(), Map.of(founder, new Profile(genes, awake)));
     }
 
     public static Affinity affinity(NpcIdentity npc) {
+        return affinity(npc, AFFINITY_DOMAIN);
+    }
+
+    static Affinity affinity(NpcIdentity npc, byte[] domain) {
         var ids = ByteBuffer.allocate(32)
                 .putLong(npc.worldId().getMostSignificantBits()).putLong(npc.worldId().getLeastSignificantBits())
                 .putLong(npc.entityId().getMostSignificantBits()).putLong(npc.entityId().getLeastSignificantBits());
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            digest.update(AFFINITY_DOMAIN);
+            digest.update(domain);
             long bucket = ByteBuffer.wrap(digest.digest(ids.array())).getLong();
             return Long.remainderUnsigned(bucket, 10) == 0 ? Affinity.AFFINITY_TAGGED : Affinity.ORDINARY;
         } catch (NoSuchAlgorithmException impossible) {
@@ -74,7 +82,7 @@ public final class BlackWolfWildPolicy {
     private static Distribution uncommon(String variants) { return pairs(variants, 85, 14, 1); }
     private static Distribution physiology(String variants) { return pairs(variants, 70, 18, 7, 3, 1, 1); }
 
-    private static Distribution pairs(String variants, int... percent) {
+    static Distribution pairs(String variants, int... percent) {
         var alleles = variants.split(" ");
         if (percent.length != alleles.length * (alleles.length + 1) / 2)
             throw new IllegalArgumentException("Incomplete wolf pair weights");
