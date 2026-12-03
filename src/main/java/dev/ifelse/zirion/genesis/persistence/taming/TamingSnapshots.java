@@ -85,9 +85,11 @@ public final class TamingSnapshots {
         return new Genome(pin, family, genes);
     }
     public static ImmutableBytes session(TamingSessionSnapshot snapshot, CandidateSnapshot candidate) {
+        return session(snapshot, candidate, candidateHash(candidate));
+    }
+    static ImmutableBytes session(TamingSessionSnapshot snapshot, CandidateSnapshot candidate, String candidatePin) {
         validate(snapshot, candidate);
-        String pin = candidateHash(candidate);
-        return encode(TAME, out -> writeSession(out, snapshot, true, pin));
+        return encode(TAME, out -> writeSession(out, snapshot, true, candidatePin));
     }
     /** Clock is not retry identity: a repeated interrupted-save must return the original persisted deadline. */
     static ImmutableBytes sessionIntent(TamingSessionSnapshot snapshot) { return encode(TAME, out -> writeSession(out, snapshot, false, "")); }
@@ -102,9 +104,12 @@ public final class TamingSnapshots {
         if (clock) { out.instant(snapshot.updatedAt()); out.writeBoolean(snapshot.retryAt().isPresent()); if (snapshot.retryAt().isPresent()) out.instant(snapshot.retryAt().get()); }
     }
     public static TamingSessionSnapshot session(ImmutableBytes payload, CandidateSnapshot candidate) {
+        return session(payload, candidate, candidateHash(candidate));
+    }
+    static TamingSessionSnapshot session(ImmutableBytes payload, CandidateSnapshot candidate, String candidatePin) {
         return decode(payload, TAME, in -> {
             var session = in.uuid(); var id = in.uuid(); var actor = in.uuid();
-            if (!in.text().equals(candidateHash(candidate))) throw new IllegalArgumentException("Session candidate pin differs");
+            if (!in.text().equals(candidatePin)) throw new IllegalArgumentException("Session candidate pin differs");
             long revision = in.readLong();
             var algorithm = in.reference(); var rules = in.reference(); var sha = in.text(); var policy = policy(in); var family = in.id(); var seed = in.text(); var scale = in.decimal();
             var context = new TamingResolver.Context(revision, algorithm, rules, sha, policy, candidate.candidate().replay().context().catalogs().gameplayRules().taming(), family, seed, scale);
@@ -124,7 +129,7 @@ public final class TamingSnapshots {
             in.uuid(); return in.uuid();
         } catch (IOException failure) { throw new IllegalArgumentException("Malformed session header", failure); }
     }
-    private static String candidateHash(CandidateSnapshot candidate) {
+    static String candidateHash(CandidateSnapshot candidate) {
         try { return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(candidate(candidate).copy())); }
         catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
