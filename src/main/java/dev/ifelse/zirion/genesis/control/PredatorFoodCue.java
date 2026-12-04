@@ -37,6 +37,7 @@ import org.joml.Vector3d;
 import java.lang.reflect.Field;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
@@ -51,13 +52,28 @@ import java.util.function.Supplier;
 final class PredatorFoodCue {
     private static final Field ATTITUDE_CACHE = qualifyCache();
     private static final long OBSERVATION_RETRY_NANOS = Duration.ofSeconds(3).toNanos();
+    private static final long CLAIM_NANOS = Duration.ofMillis(500).toNanos();
+    private static final long TIRED_REFRESH_NANOS = Duration.ofSeconds(3).toNanos();
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
+    private final OfferFoodInteraction offerFood;
+    private final ReleasedWolfContact contact;
     private final Map<Ref<EntityStore>, Cue> pending = new ConcurrentHashMap<>();
     private final Map<Ref<EntityStore>, Signal> signalled = new WeakHashMap<>();
     private final Map<Ref<EntityStore>, Map<Ref<EntityStore>, Observation>> observations = new WeakHashMap<>();
+    private final Map<Ref<EntityStore>, Claim> claims = new WeakHashMap<>();
+    private final Map<Ref<EntityStore>, Tiredness> tiredness = new WeakHashMap<>();
 
-    private record Cue(Ref<EntityStore> player, Int2ObjectMap<Attitude> cache, int index, Attitude previous) {
+    /** The animal's own player for this tick: a food holder it noticed, or a contact partner; hint says which prompt to show. */
+    private record Hint(Ref<EntityStore> holder, boolean tired) {}
+    private static final Hint NONE = new Hint(null, false);
+    /** The nearest animal that currently claims a player's food offer. A closer claim wins, a stale claim expires. */
+    private record Claim(Ref<EntityStore> npc, double distance, long at) {}
+    private record Tiredness(StorageRuntime backend, CompletableFuture<Optional<Instant>> deadline,
+                             Optional<Instant> previous, long refreshAfter) {}
+
+    private record Cue(Ref<EntityStore> player, Int2ObjectMap<Attitude> cache, int index, Attitude previous,
+                       boolean inContact) {
         void restore() {
             if (cache.get(index) != Attitude.FRIENDLY) return;
             if (previous == null) cache.remove(index);
@@ -68,15 +84,18 @@ final class PredatorFoodCue {
     private record Signal(Ref<EntityStore> player, FoodPressure pressure, boolean announced) {}
     private record Observation(StorageRuntime backend, CompletableFuture<Boolean> saved, long retryAfter) {}
 
-    private PredatorFoodCue(NpcControlRuntime control, Supplier<StorageRuntime> storage) {
+    private PredatorFoodCue(NpcControlRuntime control, Supplier<StorageRuntime> storage, OfferFoodInteraction offerFood,
+                            ReleasedWolfContact contact) {
         this.control = control;
         this.storage = storage;
+        this.offerFood = offerFood;
+        this.contact = contact;
     }
 
     static PredatorFoodCue install(JavaPlugin plugin, NpcControlRuntime control, ReleasedWolfContact contact,
-                                   Supplier<StorageRuntime> storage) {
+                                   Supplier<StorageRuntime> storage, OfferFoodInteraction offerFood) {
         if (ATTITUDE_CACHE == null) return null;
-        var cue = new PredatorFoodCue(control, storage);
+        var cue = new PredatorFoodCue(control, storage, offerFood, contact);
         plugin.getEntityStoreRegistry().registerSystem(cue.new BeforeBehaviour());
         plugin.getEntityStoreRegistry().registerSystem(cue.new AfterBehaviour());
         plugin.getEntityStoreRegistry().registerSystem(cue.new Eating(contact));
@@ -93,6 +112,23 @@ final class PredatorFoodCue {
         @Override public void tick(float dt, int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
                                    CommandBuffer<EntityStore> buffer) {
             var target = chunk.getReferenceTo(index);
+            var hint = cue(index, chunk, store);
+            if (hint.holder() != null || offerFood.hasPrompt(target)) {
+                buffer.run(worldStore -> {
+                    var holder = hint.holder();
+                    if (holder == null || !target.isValid() || !holdsClaim(target, holder)
+                            || (!hint.tired() && !idle(target, worldStore))) {
+                        offerFood.withdraw(target, worldStore);
+                    } else {
+                        offerFood.sync(target, holder, hint.tired(), worldStore);
+                    }
+                });
+            }
+        }
+
+        /** The player this predator answers now, or NONE. Restores the previous tick's attitude override first. */
+        private Hint cue(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store) {
+            var target = chunk.getReferenceTo(index);
             var npc = chunk.getComponent(index, NPCEntity.getComponentType());
             var stale = pending.remove(target);
             if (stale != null) stale.restore();
@@ -101,44 +137,68 @@ final class PredatorFoodCue {
             boolean alertedFox = canCalmAlert(npc.getRoleName(), behaviour);
             if (!acceptsMeat(npc.getRoleName()) || (behaviour != WildObservationPage.Cue.CALM && !alertedFox)) {
                 forget(target);
-                return;
+                return NONE;
+            }
+            var support = chunk.getComponent(index, WorldSupport.getComponentType());
+            var contacted = behaviour == WildObservationPage.Cue.CALM ? contact.wildPlayer(target) : null;
+            if (contacted != null) {
+                // The contact partner is the only player this animal answers; it must not flee from them while the contact lasts.
+                claim(target, contacted, -1);
+                friendly(target, contacted, cache(support), true);
+                return new Hint(contacted, false);
             }
             var marked = alertedFox ? store.getComponent(target, MarkedEntitySupport.getComponentType()) : null;
             var alertTarget = marked == null ? null : marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
             if (alertedFox && alertTarget == null) {
                 forget(target);
-                return;
+                return NONE;
             }
-            var support = chunk.getComponent(index, WorldSupport.getComponentType());
             var uuid = chunk.getComponent(index, UUIDComponent.getComponentType());
             if (uuid == null) {
                 forget(target);
-                return;
+                return NONE;
             }
             var world = store.getExternalData().getWorld();
             var identity = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), uuid.getUuid());
             var player = nearestHolder(identity, target, npc, support, store, alertTarget);
-            if (player == null || !control.canShowFoodCue(identity, target, npc, world, store, alertedFox)) {
-                forget(target);
-                return;
-            }
-            var cache = cache(support);
-            if (cache != null) {
-                var signal = signal(target, player);
-                if (signal.pressure().expired(ReleasedWolfContact.distance(store, target, player), true, System.nanoTime())) {
+            if (player != null && control.canShowFoodCue(identity, target, npc, world, store, alertedFox)) {
+                var backend = storage.get();
+                var tired = backend == null ? null : tired(backend, identity, target);
+                if (tired != null && claim(target, player, ReleasedWolfContact.distance(store, target, player))) {
+                    if (!tired) return foodCue(target, player, support, state, marked, alertedFox, store);
                     forget(target);
-                    if (alertedFox) state.setState(target, "Combat", "Message", store);
-                    else provoke(target, player, store);
-                    return;
+                    return new Hint(player, true);
                 }
-                if (alertedFox) {
-                    state.setState(target, "Idle", "Default", store);
-                    marked.setMarkedEntity(MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
-                }
-                int playerIndex = player.getIndex();
-                var previous = cache.put(playerIndex, Attitude.FRIENDLY);
-                pending.put(target, new Cue(player, cache, playerIndex, previous));
             }
+            forget(target);
+            return NONE;
+        }
+
+        private Hint foodCue(Ref<EntityStore> target, Ref<EntityStore> player, WorldSupport support, StateSupport state,
+                             MarkedEntitySupport marked, boolean alertedFox, Store<EntityStore> store) {
+            var cache = cache(support);
+            if (cache == null) return new Hint(player, false);
+            var signal = signal(target, player);
+            if (signal.pressure().expired(ReleasedWolfContact.distance(store, target, player), true, System.nanoTime())) {
+                forget(target);
+                if (alertedFox) state.setState(target, "Combat", "Message", store);
+                else provoke(target, player, store);
+                return NONE;
+            }
+            if (alertedFox) {
+                state.setState(target, "Idle", "Default", store);
+                marked.setMarkedEntity(MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
+            }
+            friendly(target, player, cache, false);
+            return new Hint(player, false);
+        }
+
+        private void friendly(Ref<EntityStore> target, Ref<EntityStore> player, Int2ObjectMap<Attitude> cache,
+                              boolean inContact) {
+            if (cache == null || !player.isValid()) return;
+            int playerIndex = player.getIndex();
+            var previous = cache.put(playerIndex, Attitude.FRIENDLY);
+            pending.put(target, new Cue(player, cache, playerIndex, previous, inContact));
         }
     }
 
@@ -155,6 +215,7 @@ final class PredatorFoodCue {
             var cue = pending.remove(target);
             if (cue == null) return;
             cue.restore();
+            if (cue.inContact()) return;
             var role = chunk.getComponent(index, NPCEntity.getComponentType()).getRole();
             if (role == null || !idle(target, store) || !cue.player().isValid()) {
                 forget(target);
@@ -170,8 +231,9 @@ final class PredatorFoodCue {
                 role.getHeadSteering().setYaw(yaw).setPitch(PhysicsMath.pitchFromDirection(direction.x(), direction.y(), direction.z()))
                         .setRelativeTurnSpeed(1);
                 role.getBodySteering().setYaw(yaw).setRelativeTurnSpeed(1);
+                // Curiosity, not affection: hearts are reserved for taming turns the animal liked.
                 if (firstSignal(target, cue.player()))
-                    ParticleUtil.spawnParticleEffect("Hearts_Subtle", origin.add(0, 0.3, 0), store);
+                    ParticleUtil.spawnParticleEffect("Question", origin.add(0, 0.3, 0), store);
             }
         }
     }
@@ -222,6 +284,49 @@ final class PredatorFoodCue {
                 .put(actor, new Observation(backend, CompletableFuture.completedFuture(true), 0));
     }
 
+    /** Whether this animal may be offered food by this player now: the nearest claimant wins, a stale claim expires. */
+    private synchronized boolean claim(Ref<EntityStore> npc, Ref<EntityStore> player, double distance) {
+        long now = System.nanoTime();
+        var current = claims.get(player);
+        if (current != null && !current.npc().equals(npc) && current.npc().isValid() && now - current.at() < CLAIM_NANOS
+                && current.distance() <= distance) return false;
+        claims.put(player, new Claim(npc, distance, now));
+        return true;
+    }
+
+    private synchronized boolean holdsClaim(Ref<EntityStore> npc, Ref<EntityStore> player) {
+        var current = claims.get(player);
+        return current != null && current.npc() == npc;
+    }
+
+    /** Returns null until a cooldown has been read or if storage is unavailable. */
+    private synchronized Boolean tired(StorageRuntime backend, NpcIdentity identity, Ref<EntityStore> target) {
+        long now = System.nanoTime();
+        var entry = tiredness.get(target);
+        if (entry == null || entry.backend() != backend) {
+            entry = loadCooldown(backend, identity, null, now);
+            tiredness.put(target, entry);
+        }
+        var deadline = entry.deadline().getNow(entry.previous());
+        if (entry.deadline().isDone() && now - entry.refreshAfter() >= 0) {
+            entry = loadCooldown(backend, identity, deadline, now);
+            tiredness.put(target, entry);
+            deadline = entry.deadline().getNow(entry.previous());
+        }
+        return deadline == null ? null : deadline.filter(Instant.now()::isBefore).isPresent();
+    }
+
+    private static Tiredness loadCooldown(StorageRuntime backend, NpcIdentity identity, Optional<Instant> previous, long now) {
+        var loaded = backend.use(repo -> repo.wildRetryAt(identity))
+                .completeOnTimeout(null, TIRED_REFRESH_NANOS, TimeUnit.NANOSECONDS)
+                .exceptionally(failure -> null);
+        return new Tiredness(backend, loaded, previous, now + TIRED_REFRESH_NANOS);
+    }
+
+    synchronized void invalidateCooldown(Ref<EntityStore> target) {
+        tiredness.remove(target);
+    }
+
     static boolean acceptsMeat(String role) {
         return "Wolf_Black".equals(role) || "Fox".equals(role);
     }
@@ -230,7 +335,7 @@ final class PredatorFoodCue {
         return "Fox".equals(role) && behaviour == WildObservationPage.Cue.ALERT;
     }
 
-    private static boolean idle(Ref<EntityStore> target, Store<EntityStore> store) {
+    static boolean idle(Ref<EntityStore> target, Store<EntityStore> store) {
         var state = store.getComponent(target, StateSupport.getComponentType());
         return state != null && WildObservationPage.Cue.fromNativeState(state.getStateName()) == WildObservationPage.Cue.CALM;
     }
@@ -272,11 +377,6 @@ final class PredatorFoodCue {
     private synchronized boolean removeSignal(Ref<EntityStore> npc, Ref<EntityStore> actor) {
         var signal = signalled.get(npc);
         return signal != null && signal.player() == actor && signalled.remove(npc, signal);
-    }
-
-    synchronized FoodPressure takePressure(Ref<EntityStore> npc, Ref<EntityStore> actor) {
-        var old = signalled.remove(npc);
-        return old != null && old.player() == actor ? old.pressure() : new FoodPressure();
     }
 
     private synchronized java.util.List<Ref<EntityStore>> interestedIn(Ref<EntityStore> actor) {

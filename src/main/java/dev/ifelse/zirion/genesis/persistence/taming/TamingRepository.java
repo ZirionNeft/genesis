@@ -621,6 +621,13 @@ public final class TamingRepository {
         });
     }
 
+    public CompletableFuture<Optional<Instant>> wildRetryAt(NpcIdentity npc) {
+        return findCandidate(npc).thenCompose(found -> found.isEmpty()
+                ? CompletableFuture.completedFuture(Optional.<Instant>empty())
+                : currentSession(found.orElseThrow().snapshot().candidate().candidateId())
+                        .thenApply(session -> session.flatMap(value -> value.snapshot().retryAt())));
+    }
+
     public CompletableFuture<StoredSession> attachWild(NpcIdentity npc, UUID actor, StoredSession expected) {
         return observedWildAttempt(npc, actor).thenApply(found -> {
             if (!expected.snapshot().actorId().equals(actor) || !expected.snapshot().extensions().isEmpty()

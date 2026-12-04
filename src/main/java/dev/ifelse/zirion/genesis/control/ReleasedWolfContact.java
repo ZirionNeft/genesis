@@ -38,7 +38,7 @@ final class ReleasedWolfContact {
     private record Focus(NpcIdentity npc, World world, Ref<EntityStore> target, PlayerRef actor,
                          Ref<EntityStore> player, MarkedEntitySupport marked, int slot, Object role, NativeWildFocus wild,
                          double range, long started, long limitNanos, BooleanSupplier current, Attention attention,
-                         Consumer<String> ended, FoodPressure pressure) {}
+                         Consumer<String> ended) {}
 
     static final class Attention {
         private Long awaySince;
@@ -83,12 +83,13 @@ final class ReleasedWolfContact {
         var lease = wild ? NativeWildFocus.install(entity, player) : null;
         if (wild && lease == null) return false;
         var focus = new Focus(npc, world, target, actor, player, marked, slot, entity.getRole(), lease, range,
-                System.nanoTime(), limitNanos, current, attention, ended, wild ? control.takeFoodPressure(target, player) : null);
+                System.nanoTime(), limitNanos, current, attention, ended);
         if (live.putIfAbsent(npc, focus) != null) {
             if (lease != null) lease.reset();
             return false;
         }
         try {
+            if (wild) control.clearFoodCue(target);
             if (marked != null) marked.setMarkedEntity(slot, player); // This overload does not persist a rebind UUID.
             if (!maintained(focus, store, range)) {
                 reset(focus, "activation rejected");
@@ -108,9 +109,6 @@ final class ReleasedWolfContact {
         try {
             if (System.nanoTime() - focus.started() >= focus.limitNanos()) reset(focus, "timeout");
             else if (!maintained(focus, store, range)) reset(focus, "state changed");
-            else if (focus.pressure() != null && focus.pressure().expired(distance(store, focus.target(), focus.player()),
-                    control.heldFood(store, focus.player(), store.getComponent(focus.target(), NPCEntity.getComponentType())) != null,
-                    System.nanoTime())) provoke(focus);
             else if (focus.attention() != null && focus.attention().lost(facing(store, focus), System.nanoTime()))
                 reset(focus, "player looked away");
             else focus.world().scheduleAfter(() -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
@@ -118,6 +116,12 @@ final class ReleasedWolfContact {
             reset(focus, "check error");
             logger.atWarning().withCause(failure).log("Genesis retaming contact check failed");
         }
+    }
+
+    /** The player of a wild taming contact with this animal, or null. World thread. */
+    Ref<EntityStore> wildPlayer(Ref<EntityStore> target) {
+        for (var focus : live.values()) if (focus.wild() != null && focus.target().equals(target)) return focus.player();
+        return null;
     }
 
     private static boolean facing(Store<EntityStore> store, Focus focus) {
@@ -182,7 +186,8 @@ final class ReleasedWolfContact {
                 || !withinRange(store, focus.target(), focus.player(), range)
                 || !visible(store, focus.target(), focus.player())) return false;
         var npc = store.getComponent(focus.target(), NPCEntity.getComponentType());
-        return npc != null && npc.getRole() == focus.role() && (focus.wild() != null ? focus.wild().current()
+        return npc != null && npc.getRole() == focus.role() && (focus.wild() != null
+                ? focus.wild().current() && PredatorFoodCue.idle(focus.target(), store)
                 : store.getComponent(focus.target(), MarkedEntitySupport.getComponentType()) == focus.marked() && stillMarked(focus))
                 && focus.current().getAsBoolean();
     }
@@ -226,6 +231,9 @@ final class ReleasedWolfContact {
         try {
             if (focus.wild() != null) focus.wild().reset();
             else if (stillMarked(focus)) focus.marked().clearMarkedEntity(focus.slot());
+            var store = focus.target().getStore();
+            control.offerFood().withdraw(focus.target(), store);
+            ContactReactions.clearStatus(focus.target(), store);
             logger.atInfo().log("Genesis contact RESET (%s)", reason);
         } finally {
             focus.ended().accept(reason);
