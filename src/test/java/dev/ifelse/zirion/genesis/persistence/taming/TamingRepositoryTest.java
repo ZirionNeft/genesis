@@ -156,6 +156,24 @@ class TamingRepositoryTest {
         }
     }
 
+    @Test void wildRetryAtReadsTheStoredDeadline() throws Exception {
+        var ledger = create();
+        try {
+            var repository = repo(ledger);
+            assertTrue(await(repository.wildRetryAt(NPC)).isEmpty());
+            var candidate = observe(repository);
+            var started = await(repository.begin(operation(), session(candidate.snapshot())));
+            assertTrue(await(repository.wildRetryAt(NPC)).isEmpty(), "an active contact is not fatigue");
+            var interrupted = started.snapshot().after(new TamingResolver(started.snapshot().state().context())
+                    .interrupt(started.snapshot().state()), CLOCK.plusSeconds(1));
+            var saved = await(repository.save(operation(), ACTOR, started.version(), interrupted));
+            assertTrue(saved.snapshot().retryAt().orElseThrow().isAfter(CLOCK));
+            assertEquals(saved.snapshot().retryAt(), await(repository.wildRetryAt(NPC)));
+        } finally {
+            close(ledger);
+        }
+    }
+
     @Test void transferWildInterruptsIncumbentAndStartsFreshTrustInTheSameSlot() throws Exception {
         var ledger = create();
         try {

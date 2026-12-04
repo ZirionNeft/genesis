@@ -64,6 +64,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private OwnedScanCommand ownedScan;
     private WildObservationCommand wildObservation;
     private TamingEmotes tamingEmotes;
+    private OfferFoodInteraction offerFood;
     private VanillaControlScope vanillaScope;
     private NativeOwnedRole wolfBinding;
     private NativeWildFocus.Bindings wildBindings;
@@ -119,22 +120,22 @@ public final class NpcControlRuntime implements AutoCloseable {
         subjects.install(plugin);
         projection = new NpcControlProjection(plugin, storage, this);
         releasedContact = new ReleasedWolfContact(plugin.getLogger(), this);
-        predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage);
+        var gameplay = new RetamingGameplay(this, releasedContact, storage, plugin.getLogger());
+        wildObservation = new WildObservationCommand(this, storage, configuration);
+        plugin.getCommandRegistry().registerCommand(wildObservation);
+        tamingEmotes = new TamingEmotes(wildObservation, gameplay);
+        offerFood = OfferFoodInteraction.install(plugin, this, gameplay, tamingEmotes::feedback);
+        predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood);
         nativeFood = new NativeFoodPersistence(plugin);
         plugin.getEntityStoreRegistry().registerSystem(new RetamingDamageSystem(releasedContact, predatorFoodCue));
-        var gameplay = new RetamingGameplay(this, releasedContact, storage, plugin.getLogger());
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay));
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay, true));
         ownedScan = new OwnedScanCommand(this, projection, storage, configuration);
         plugin.getCommandRegistry().registerCommand(ownedScan);
-        wildObservation = new WildObservationCommand(this, storage, configuration);
-        plugin.getCommandRegistry().registerCommand(wildObservation);
-        tamingEmotes = new TamingEmotes(wildObservation, gameplay);
         NativeWildOrigins.install(plugin,this,storage);
         if (Boolean.getBoolean("genesis.compatibilityProbe")) {
             plugin.getCommandRegistry().registerCommand(new ContactCheckCommand(this, plugin.getLogger()));
-            plugin.getCommandRegistry().registerCommand(new RetamingContactCommand(this, plugin.getLogger(), false));
-            plugin.getCommandRegistry().registerCommand(new RetamingContactCommand(this, plugin.getLogger(), true));
+            plugin.getCommandRegistry().registerCommand(new RetamingContactCommand(this, plugin.getLogger()));
         }
     }
     public void startProjection() {
@@ -264,8 +265,14 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     NativeFoodPersistence nativeFood() { return nativeFood; }
 
-    FoodPressure takeFoodPressure(Ref<EntityStore> target, Ref<EntityStore> actor) {
-        return predatorFoodCue == null ? new FoodPressure() : predatorFoodCue.takePressure(target, actor);
+    OfferFoodInteraction offerFood() { return offerFood; }
+
+    void clearFoodCue(Ref<EntityStore> target) {
+        if (predatorFoodCue != null) predatorFoodCue.clear(target);
+    }
+
+    void invalidateFoodCooldown(Ref<EntityStore> target) {
+        if (predatorFoodCue != null) predatorFoodCue.invalidateCooldown(target);
     }
 
     public void registerTamingFood(TamingFoodRegistry.Food food) { tamingFoods.register(food); }
@@ -473,10 +480,6 @@ public final class NpcControlRuntime implements AutoCloseable {
         if (closed || !projection.hasAppliedRelease(request.npc(), target, retained.control(), store)) return false;
         var fresh = collect(request, actor, world, store, backend, Optional.of(retained.control()));
         return ContactAdmission.sameReleasedFocus(baseline, fresh) && admission.inspectReleasedFocus(request, fresh, Gate.PASS).isEmpty();
-    }
-
-    boolean cancelFocus(PlayerRef actor, World world) {
-        return releasedContact != null && releasedContact.cancel(actor, world);
     }
 
     void invalidateFocus(NpcIdentity npc, Ref<EntityStore> ref, String reason) {

@@ -1,5 +1,5 @@
 {
   "Name": "server.genesis.emote.label.giveSpaceAction",
-  "Animation": "Characters/Animations/Emote/Fist_Bump.blockyanim",
-  "Icon": "Icons/Emotes/FistBump@2x.png"
+  "Animation": "Characters/Animations/Default/Idle.blockyanim",
+  "Icon": "Icons/Emotes/Genesis_Tame_Give_Space@2x.png"
 }

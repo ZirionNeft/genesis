@@ -23,22 +23,14 @@ import java.util.UUID;
 final class RetamingContactCommand extends AbstractPlayerCommand {
     private final NpcControlRuntime control;
     private final HytaleLogger logger;
-    private final boolean cancel;
-
-    RetamingContactCommand(NpcControlRuntime control, HytaleLogger logger, boolean cancel) {
-        super(cancel ? "genesisretamecancel" : "genesisretamecontact",
-                cancel ? "server.genesis.retameContact.cancel" : "server.genesis.retameContact.start");
+    RetamingContactCommand(NpcControlRuntime control, HytaleLogger logger) {
+        super("genesisretamecontact", "server.genesis.retameContact.start");
         this.control = control;
         this.logger = logger;
-        this.cancel = cancel;
         requirePermission("genesis.prototype.compatibility");
     }
 
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player, PlayerRef actor, World world) {
-        if (cancel) {
-            report(context, control.cancelFocus(actor, world) ? "RESET" : "NO_CONTACT");
-            return;
-        }
         double range = control.contactRange();
         var target = range > 0 ? TargetUtil.getTargetEntity(player, (float) range, store) : null;
         if (target == null || !target.isValid() || store.getComponent(target, NPCEntity.getComponentType()) == null) {

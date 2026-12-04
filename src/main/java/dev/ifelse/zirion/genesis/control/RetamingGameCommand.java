@@ -38,7 +38,6 @@ final class RetamingGameCommand extends AbstractPlayerCommand {
                                      PlayerRef actor, World world) {
         String command = action.get(context).toLowerCase(Locale.ROOT);
         if (command.equals("status")) { report(context, game.inspect(actor, world)); return; }
-        if (command.equals("cancel")) { report(context, game.cancel(actor, world)); return; }
         if (command.equals("auto")) {
             game.auto(actor, world).whenComplete((result, failure) -> report(context, result, failure));
             return;

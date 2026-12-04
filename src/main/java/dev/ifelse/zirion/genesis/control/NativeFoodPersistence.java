@@ -59,6 +59,17 @@ final class NativeFoodPersistence {
         return world.getWorldConfig().isSavingPlayers() && provider() != null;
     }
 
+    /** Why food cannot be saved, for the operator log only. Empty when supported. */
+    String unsupportedReason(World world) {
+        if (!world.getWorldConfig().isSavingPlayers()) return "world does not save players";
+        var universe = Universe.get();
+        var storage = universe == null ? null : universe.getPlayerStorage();
+        if (pathField == null) return "disk storage layout not recognized";
+        if (storage == null) return "player storage missing";
+        if (storage.getClass() != pathField.getDeclaringClass()) return "storage is " + storage.getClass().getName();
+        return "";
+    }
+
     Optional<UUID> live(Store<EntityStore> store, Ref<EntityStore> player) {
         var receipt = store.getComponent(player, type);
         return receipt == null ? Optional.empty() : receipt.read();

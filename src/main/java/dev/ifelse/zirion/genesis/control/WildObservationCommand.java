@@ -154,7 +154,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         var target = TargetUtil.getTargetEntity(player, distance, store);
         if (target == null || !target.isValid()) {
             if (research) report(feedback, "denied");
-            else feedback.accept(Message.translation("server.genesis.observe.noTarget").param("distance", distance));
+            else feedback.accept(Message.translation("server.genesis.observe.noTarget"));
             return;
         }
         var entity = store.getComponent(target, NPCEntity.getComponentType());

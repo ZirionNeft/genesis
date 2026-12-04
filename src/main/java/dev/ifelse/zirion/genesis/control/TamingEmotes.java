@@ -35,18 +35,15 @@ final class TamingEmotes implements AutoCloseable {
     }
 
     enum Input {
-        OBSERVE, STATUS, CANCEL, OFFER_FOOD, PLAY_INVITE, SOFT_VOICE, GENTLE_APPROACH, GIVE_SPACE, GENTLE_TOUCH;
+        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH;
 
         static Input forEmote(String id) {
             if (id == null) return null;
             return switch (id) {
                 case "Genesis_Observe" -> OBSERVE;
                 case "Genesis_Tame_Status" -> STATUS;
-                case "Genesis_Tame_Cancel" -> CANCEL;
-                case "Genesis_Tame_Offer_Food" -> OFFER_FOOD;
                 case "Genesis_Tame_Play_Invite" -> PLAY_INVITE;
                 case "Genesis_Tame_Soft_Voice" -> SOFT_VOICE;
-                case "Genesis_Tame_Gentle_Approach" -> GENTLE_APPROACH;
                 case "Genesis_Tame_Give_Space" -> GIVE_SPACE;
                 case "Genesis_Tame_Gentle_Touch" -> GENTLE_TOUCH;
                 default -> null;
@@ -90,13 +87,13 @@ final class TamingEmotes implements AutoCloseable {
         switch (input) {
             case OBSERVE -> observation.observe(message -> notify(actor, message), store, ref, actor, world);
             case STATUS -> feedback(actor, world, game.inspect(actor, world));
-            case CANCEL -> feedback(actor, world, game.cancel(actor, world));
-            default -> game.actionFromEmote(actor, world, store, ActionId.valueOf(input.name())).whenCompleteAsync((result, failure) ->
+            default -> game.actionFromInput(actor, world, store, ActionId.valueOf(input.name())).whenCompleteAsync((result, failure) ->
                     feedback(actor, world, RetamingGameCommand.describe(result, failure)), world);
         }
     }
 
-    private void feedback(PlayerRef actor, World world, String result) {
+    /** Also used for the native use key with food in hand. */
+    void feedback(PlayerRef actor, World world, String result) {
         int separator = result.indexOf(' ');
         String code = separator < 0 ? result : result.substring(0, separator);
         var state = game.activeState(actor, world);
@@ -107,7 +104,14 @@ final class TamingEmotes implements AutoCloseable {
                     .param("trust", state.trust()).param("fear", state.fear()));
             return;
         }
-        String key = switch (code) {
+        notify(actor, Message.translation(KEY + messageKey(result)));
+    }
+
+    /** The one player-facing message for a refused or finished input. An active cooldown means fatigue. */
+    static String messageKey(String result) {
+        int separator = result.indexOf(' ');
+        String code = separator < 0 ? result : result.substring(0, separator);
+        return switch (code) {
             case "ADOPTED" -> "adopted";
             case "ADOPTION_PENDING" -> "adoptionPending";
             case "OBSERVE_FIRST" -> "observeFirst";
@@ -118,11 +122,11 @@ final class TamingEmotes implements AutoCloseable {
             case "ALREADY_TOUCHING", "PANICKING" -> "giveSpace";
             case "ATTEMPT_RESERVED" -> "reserved";
             case "ACTION_PENDING" -> "pending";
-            case "CANCELLED" -> "cancelled";
-            case "FEAR_FAILURE", "TURN_LIMIT_FAILURE", "INTERRUPTED" -> "interrupted";
+            case "FEAR_FAILURE", "INTERRUPTED" -> "interrupted";
+            case "TURN_LIMIT_FAILURE" -> "turnLimit";
+            case "TIRED" -> "tired";
             default -> "unavailable";
         };
-        notify(actor, Message.translation(KEY + key));
     }
 
     private void notify(PlayerRef actor, Message message) {
