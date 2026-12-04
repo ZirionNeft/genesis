@@ -20,6 +20,7 @@ import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.RetamingRules;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredSession;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.PreparedFood;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
@@ -109,8 +110,9 @@ final class RetamingGameplay {
             boolean attach = state.currentAttempt() && (outcome == TamingResolver.Outcome.ACTIVE || outcome == TamingResolver.Outcome.SUCCEEDED);
             if (attach && !actor.getUuid().equals(prior.snapshot().actorId())) return result("ATTEMPT_RESERVED");
             if (!attach && !prior.snapshot().canStartRetaming(clock.instant())) return result(retryStatus(prior));
-            var liveRules = control.rulesFor(permit);
-            var rules = !attach && outcome == TamingResolver.Outcome.SUCCEEDED ? liveRules.policy() : prior.snapshot().state().context().policy();
+            var liveRules = speciesRules(control.rulesFor(permit), ContentId.parse("genesis:wolf"));
+            boolean retainedRetry = outcome == TamingResolver.Outcome.INTERRUPTED && actor.getUuid().equals(prior.snapshot().actorId());
+            var rules = attach || retainedRetry ? prior.snapshot().state().context().policy() : liveRules.policy();
             if (rules.minigameEnabled() && rules.reactionTimerEnabled()) return result("UNSUPPORTED_TAMING_MODE");
             if (!contact.startGameplay(npc, world, store, target, actor, range,
                     () -> control.watchGame(request, actor, world, store, backend, permit),
@@ -140,19 +142,27 @@ final class RetamingGameplay {
         var state = permit.state();
         var previous = state.session();
         var config = control.wildConfiguration(permit);
-        var rules = previous == null ? config.config().taming() : previous.snapshot().state().context().policy();
-        if (rules.minigameEnabled() && rules.reactionTimerEnabled()) return result("UNSUPPORTED_TAMING_MODE");
         boolean attach = previous != null && previous.snapshot().retryAt().isEmpty();
+        boolean retainedRetry = previous != null && previous.snapshot().state().outcome() == TamingResolver.Outcome.INTERRUPTED
+                && actor.getUuid().equals(previous.snapshot().actorId());
+        var founder = state.candidate().snapshot().candidate().founder();
+        var speciesPolicy = CanidTamingDifficulty.policy(config.config().taming(), founder);
+        var rules = attach || retainedRetry ? previous.snapshot().state().context().policy() : speciesPolicy;
+        if (rules.minigameEnabled() && rules.reactionTimerEnabled()) return result("UNSUPPORTED_TAMING_MODE");
         if (attach && !previous.snapshot().actorId().equals(actor.getUuid()))
             return challenge(attempt, permit, previous, range);
         if (!attach && previous != null && !previous.snapshot().canStartRetaming(clock.instant())) return result(retryStatus(previous));
         if (!startWildFocus(attempt, permit, range)) return result("CONTACT_UNAVAILABLE");
+        var liveRules = attach || previous == null ? null : speciesRules(control.rulesFor(permit), founder);
         var begin = attempt.backend.use(repo -> {
             if (attach) return repo.attachWild(request.npc(), actor.getUuid(), previous);
             if (previous != null) return repo.retryWild(request.operationId(), request.npc(), actor.getUuid(),
-                    UUID.randomUUID(), previous, clock.instant());
+                    UUID.randomUUID(), previous, clock.instant(), liveRules);
             var candidate = state.candidate().snapshot().candidate();
-            var resolver = config.tamingResolver(candidate.genome(), candidate.candidateId().toString());
+            var original = config.tamingResolver(candidate.genome(), candidate.candidateId().toString()).context();
+            var resolver = new TamingResolver(new TamingResolver.Context(original.configRevision(), original.algorithm(),
+                    original.rulesReference(), original.rulesSha256(), speciesPolicy, original.rules(), original.family(),
+                    original.contactSeed(), original.fearGainScale()));
             return repo.begin(request.operationId(), TamingSessionSnapshot.start(UUID.randomUUID(), candidate.candidateId(),
                     actor.getUuid(), resolver, clock.instant()));
         });
@@ -161,6 +171,11 @@ final class RetamingGameplay {
             if (attempt.ended) return result("CONTACT_ENDED");
             return saved.snapshot().state().outcome() == TamingResolver.Outcome.SUCCEEDED ? adopt(attempt) : result(status(saved));
         }, attempt.world);
+    }
+
+    private static RetamingRules speciesRules(RetamingRules rules, ContentId founder) {
+        return new RetamingRules(rules.revision(),
+                CanidTamingDifficulty.policy(rules.policy(), founder), rules.previous(), rules.previousVersion());
     }
 
     private boolean startWildFocus(Attempt attempt, NpcControlRuntime.GameAdmission permit, double range) {

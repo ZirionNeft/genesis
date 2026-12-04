@@ -145,8 +145,8 @@ class TamingRepositoryTest {
             var saved = await(repository.save(operation(), ACTOR, started.version(), interrupted));
             var deadline = saved.snapshot().retryAt().orElseThrow();
             assertInstanceOf(IllegalStateException.class, failed(repository.retryWild(operation(), NPC, ACTOR,
-                    UUID.randomUUID(), saved, deadline.minusNanos(1))));
-            var replacement = await(repository.retryWild(operation(), NPC, ACTOR, UUID.randomUUID(), saved, deadline));
+                    UUID.randomUUID(), saved, deadline.minusNanos(1), null)));
+            var replacement = await(repository.retryWild(operation(), NPC, ACTOR, UUID.randomUUID(), saved, deadline, null));
             assertEquals(snapshot.candidateId(), replacement.snapshot().candidateId());
             assertEquals(snapshot.state().context().contactSeed(), replacement.snapshot().state().context().contactSeed());
             assertEquals(saved.snapshot().retainedTrust(), replacement.snapshot().state().trust());
