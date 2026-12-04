@@ -571,12 +571,13 @@ public final class TamingRepository {
                                                     Instant now, RetamingRules live) {
         var state = before.state();
         var context = state.context();
-        if (live != null && state.outcome() == TamingResolver.Outcome.SUCCEEDED) {
+        // A fresh attempt follows the live rules (for example a longer turn limit); candidate, seed and algorithm stay.
+        boolean retry = state.outcome() == TamingResolver.Outcome.INTERRUPTED && actor.equals(before.actorId());
+        if (live != null && !retry) {
             context = new TamingResolver.Context(live.revision(), context.algorithm(), context.rulesReference(),
                     context.rulesSha256(), live.policy(), context.rules(), context.family(), context.contactSeed(), context.fearGainScale());
         }
-        if (state.outcome() == TamingResolver.Outcome.INTERRUPTED && actor.equals(before.actorId()))
-            return before.retry(next, now, context.policy().initialFear());
+        if (retry) return before.retry(next, now, context.policy().initialFear());
         return TamingSessionSnapshot.start(next, before.candidateId(), actor, new TamingResolver(context), now);
     }
 
@@ -631,7 +632,7 @@ public final class TamingRepository {
     }
 
     public CompletableFuture<StoredSession> retryWild(UUID operationId, NpcIdentity npc, UUID actor, UUID next,
-                                                       StoredSession previous, Instant now) {
+                                                       StoredSession previous, Instant now, RetamingRules live) {
         var before = previous.snapshot();
         if (before.retryAt().filter(deadline -> !now.isBefore(deadline)).isEmpty())
             return CompletableFuture.failedFuture(new IllegalStateException("Cooldown active"));
@@ -646,7 +647,7 @@ public final class TamingRepository {
                 return requiredCandidate(before.candidateId());
             }).thenCompose(candidate -> {
                 known(candidate.snapshot(), before);
-                var initial = nextRetamingSession(before, next, actor, now, null);
+                var initial = nextRetamingSession(before, next, actor, now, live);
                 var payload = candidate.encodeSession(initial);
                 return ledger.read(slotKey(before.candidateId())).thenCombine(ledger.read(sessionKey(before.sessionId())), (slotRow, previousRow) -> {
                     var slot = slotRow.orElseThrow();
