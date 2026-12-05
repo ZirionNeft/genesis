@@ -78,8 +78,9 @@ final class ReleasedWolfContact {
                 || live.values().stream().anyMatch(focus -> focus.world() == world && focus.actor() == actor)) return false;
         var marked = wild ? null : store.getComponent(target, MarkedEntitySupport.getComponentType());
         int slot = targetSlot(marked);
-        if (!wild && (!ControlRoleBinding.WOLF_BLACK.controlled().equals(entity.getRoleName())
+        if (!wild && (ControlRoleBinding.forControlled(entity.getRoleName()) == null
                 || slot < 0 || marked.getEntityTargets()[slot] != null || marked.isRebindSlot(slot))) return false;
+        if (wild && !control.prepareFoodContact(target)) return false;
         var lease = wild ? NativeWildFocus.install(entity, player) : null;
         if (wild && lease == null) return false;
         var focus = new Focus(npc, world, target, actor, player, marked, slot, entity.getRole(), lease, range,
@@ -89,7 +90,6 @@ final class ReleasedWolfContact {
             return false;
         }
         try {
-            if (wild) control.clearFoodCue(target);
             if (marked != null) marked.setMarkedEntity(slot, player); // This overload does not persist a rebind UUID.
             if (!maintained(focus, store, range)) {
                 reset(focus, "activation rejected");
@@ -152,7 +152,7 @@ final class ReleasedWolfContact {
     }
 
     private void provoke(Focus focus) {
-        if (reset(focus, ATTACKED)) PredatorFoodCue.provoke(focus.target(), focus.player(), focus.target().getStore());
+        if (reset(focus, ATTACKED)) control.provokeWildPredator(focus.target(), focus.player(), focus.target().getStore());
     }
 
     static int targetSlot(MarkedEntitySupport marked) {
@@ -176,9 +176,13 @@ final class ReleasedWolfContact {
     }
 
     static double distance(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player) {
+        return Math.sqrt(distanceSquared(store, target, player));
+    }
+
+    static double distanceSquared(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player) {
         var a = store.getComponent(target, TransformComponent.getComponentType());
         var b = store.getComponent(player, TransformComponent.getComponentType());
-        return a == null || b == null ? Double.NaN : a.getPosition().distance(b.getPosition());
+        return a == null || b == null ? Double.NaN : a.getPosition().distanceSquared(b.getPosition());
     }
 
     private static boolean maintained(Focus focus, Store<EntityStore> store, double range) {
@@ -193,9 +197,7 @@ final class ReleasedWolfContact {
     }
 
     private static boolean withinRange(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player, double range) {
-        var a = store.getComponent(target, TransformComponent.getComponentType());
-        var b = store.getComponent(player, TransformComponent.getComponentType());
-        return a != null && b != null && a.getPosition().distanceSquared(b.getPosition()) <= range * range;
+        return distanceSquared(store, target, player) <= range * range;
     }
 
     static boolean visible(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player) {
@@ -234,6 +236,7 @@ final class ReleasedWolfContact {
             var store = focus.target().getStore();
             control.offerFood().withdraw(focus.target(), store);
             ContactReactions.clearStatus(focus.target(), store);
+            PredatorFoodCue.clearSleepStatus(focus.target(), store);
             logger.atInfo().log("Genesis contact RESET (%s)", reason);
         } finally {
             focus.ended().accept(reason);

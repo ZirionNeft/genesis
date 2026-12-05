@@ -9,6 +9,7 @@ import com.hypixel.hytale.component.dependency.Order;
 import com.hypixel.hytale.component.dependency.SystemDependency;
 import com.hypixel.hytale.component.dependency.SystemGroupDependency;
 import com.hypixel.hytale.component.system.RefSystem;
+import com.hypixel.hytale.component.system.RefChangeSystem;
 import com.hypixel.hytale.component.system.HolderSystem;
 import com.hypixel.hytale.component.system.tick.TickingSystem;
 import com.hypixel.hytale.logger.HytaleLogger;
@@ -18,6 +19,7 @@ import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageEventSystem;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageModule;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.Universe;
@@ -53,6 +55,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     private final AtomicBoolean polling = new AtomicBoolean();
     private final Map<Ref<EntityStore>, Attachment> attachments = new ConcurrentHashMap<>();
     private final Queue<Runnable> hydration = new ConcurrentLinkedQueue<>();
+    private final Set<Ref<EntityStore>> confirmedDeaths = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private volatile boolean closed;
     private long cursor;
 
@@ -83,6 +86,58 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         plugin.getEntityStoreRegistry().registerSystem(new CaptureHolder());
         plugin.getEntityStoreRegistry().registerSystem(new BeforeRoleChanges());
         plugin.getEntityStoreRegistry().registerSystem(new BeforeLethalDamage());
+        plugin.getEntityStoreRegistry().registerSystem(new CandidateDeaths());
+    }
+
+    private final class CandidateDeaths extends RefChangeSystem<EntityStore, DeathComponent> {
+        @Override public ComponentType<EntityStore, DeathComponent> componentType() { return DeathComponent.getComponentType(); }
+
+        @Override public Query<EntityStore> getQuery() {
+            return Query.and(NPCEntity.getComponentType(), UUIDComponent.getComponentType());
+        }
+
+        @Override public void onComponentAdded(Ref<EntityStore> ref, DeathComponent death,
+                                               Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
+            confirmDeath(ref, store);
+        }
+
+        @Override public void onComponentSet(Ref<EntityStore> ref, DeathComponent previous, DeathComponent death,
+                                             Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
+            if (death != null) confirmDeath(ref, store);
+        }
+
+        @Override public void onComponentRemoved(Ref<EntityStore> ref, DeathComponent death,
+                                                 Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {}
+    }
+
+    private void confirmDeath(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (closed) return;
+        var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
+        if (uuid == null || !confirmedDeaths.add(ref)) return;
+        authority.forgetWildObservation(ref);
+        var worldId = store.getExternalData().getWorld().getWorldConfig().getUuid();
+        persistCandidateDeath(new NpcIdentity(NpcControlRuntime.PROVIDER, worldId, uuid.getUuid()));
+    }
+
+    /** The death read may precede the first observation's commit. Recheck after the observation completes. */
+    boolean observationTargetDied(NpcIdentity npc, Ref<EntityStore> ref) {
+        if (!confirmedDeaths.contains(ref)) return false;
+        persistCandidateDeath(npc);
+        return true;
+    }
+
+    private void persistCandidateDeath(NpcIdentity npc) {
+        if (closed) return;
+        var backend = storage.get();
+        if (backend == null) {
+            hydration.add(() -> persistCandidateDeath(npc));
+            return;
+        }
+        backend.ready().thenCompose(ignored -> backend.use(repo -> repo.closeDeadWildCandidate(npc)))
+                .exceptionally(failure -> {
+                    logger.atWarning().withCause(failure).log("Genesis could not close dead wild candidate %s", npc.entityId());
+                    return null;
+                });
     }
 
     private final class BeforeLethalDamage extends DamageEventSystem {
@@ -165,6 +220,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         var attachment = new Attachment(npc);
         attachments.put(ref, attachment);
         roles.added(identity, ref, reason, npc, store);
+        if (store.getComponent(ref, DeathComponent.getComponentType()) != null) confirmDeath(ref, store);
         if (storage.get() == null) {
             hydration.add(() -> hydrate(world, identity, ref, attachment));
         } else {
@@ -194,6 +250,8 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     }
 
     @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
+        authority.forgetWildObservation(ref);
+        if (store.getComponent(ref, DeathComponent.getComponentType()) != null) confirmDeath(ref, store);
         if (attachments.remove(ref) != null) {
             var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
             if (uuid != null) {
@@ -352,6 +410,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         worker.shutdownNow();
         roles.clear();
         hydration.clear();
+        confirmedDeaths.clear();
         attachments.clear();
     }
 }

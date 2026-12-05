@@ -32,10 +32,24 @@ class TamingLivePolicyTest {
     }
 
     private static TamingSessionSnapshot failed(TamingSessionSnapshot start) {
+        return failed(start, 96, TamingResolver.Outcome.TURN_LIMIT_FAILURE);
+    }
+
+    private static TamingSessionSnapshot failed(TamingSessionSnapshot start, int trust, TamingResolver.Outcome outcome) {
         var context = start.state().context();
-        return new TamingSessionSnapshot(SESSION, CANDIDATE, ACTOR, new TamingResolver.State(context, 96, 0, 6,
+        int fear = outcome == TamingResolver.Outcome.FEAR_FAILURE ? 100 : 0;
+        return new TamingSessionSnapshot(SESSION, CANDIDATE, ACTOR, new TamingResolver.State(context, trust, fear, 6,
                 Map.of(ActionId.PLAY_INVITE, 1, ActionId.SOFT_VOICE, 2, ActionId.GENTLE_APPROACH, 2, ActionId.GIVE_SPACE, 1),
-                TamingResolver.Outcome.TURN_LIMIT_FAILURE), CLOCK, Optional.of(DEADLINE), 96, Map.of());
+                outcome), CLOCK, Optional.of(DEADLINE), trust, Map.of());
+    }
+
+    @Test
+    void onlyATurnLimitWithAtLeastTwentyFiveTrustGrantsTenMinutesOfPeace() {
+        var start = session(TamingStoreFixtures.candidate());
+        assertEquals(Optional.empty(), start.truceUntil());
+        assertEquals(Optional.empty(), failed(start, 24, TamingResolver.Outcome.TURN_LIMIT_FAILURE).truceUntil());
+        assertEquals(Optional.of(CLOCK.plusSeconds(600)), failed(start, 25, TamingResolver.Outcome.TURN_LIMIT_FAILURE).truceUntil());
+        assertEquals(Optional.empty(), failed(start, 96, TamingResolver.Outcome.FEAR_FAILURE).truceUntil());
     }
 
     @Test

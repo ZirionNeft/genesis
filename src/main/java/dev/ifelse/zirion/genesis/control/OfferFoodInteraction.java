@@ -4,6 +4,9 @@ import com.hypixel.hytale.component.ArchetypeChunk;
 import com.hypixel.hytale.component.CommandBuffer;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
+import com.hypixel.hytale.component.dependency.Dependency;
+import com.hypixel.hytale.component.dependency.Order;
+import com.hypixel.hytale.component.dependency.SystemDependency;
 import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.component.system.EntityEventSystem;
 import com.hypixel.hytale.logger.HytaleLogger;
@@ -24,6 +27,8 @@ import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
@@ -68,8 +73,9 @@ final class OfferFoodInteraction {
     /** World thread. Shows the prompt to the selected food holder if the client tracks the animal. */
     void sync(Ref<EntityStore> target, Ref<EntityStore> player, boolean tired, Store<EntityStore> store) {
         var npc = store.getComponent(target, NPCEntity.getComponentType());
+        double range = control.contactRange();
         if (!player.isValid() || player.getStore() != store || npc == null || !PredatorFoodCue.acceptsMeat(npc.getRoleName())
-                || !(ReleasedWolfContact.distance(store, target, player) <= control.contactRange())
+                || !(ReleasedWolfContact.distanceSquared(store, target, player) <= range * range)
                 || control.heldFood(store, player, npc) == null
                 || store.getComponent(target, Interactable.getComponentType()) != null) {
             withdraw(target, store);
@@ -91,14 +97,6 @@ final class OfferFoodInteraction {
         shown.put(target, new Shown(player, new WeakReference<>(viewer), hint));
     }
 
-    private Shown prompt(Ref<EntityStore> target, Ref<EntityStore> player, Store<EntityStore> store) {
-        var current = shown.get(target);
-        if (current == null || current.player() != player) return null;
-        var viewer = store.getComponent(player, EntityViewer.getComponentType());
-        return viewer != null && viewer == current.viewer().get() && viewer.visible.contains(target)
-                && store.getComponent(target, Interactable.getComponentType()) == null ? current : null;
-    }
-
     boolean hasPrompt(Ref<EntityStore> target) {
         return shown.containsKey(target);
     }
@@ -118,14 +116,15 @@ final class OfferFoodInteraction {
         if (actor == null || !actor.isValid() || !actor.hasPermission(HytaleContactAuthorization.PERMISSION, false)
                 || !ReleasedWolfContact.canTarget(store, target, actor.getReference(), control.contactRange())
                 || control.heldFood(store, actor.getReference(), store.getComponent(target, NPCEntity.getComponentType())) == null) return;
-        var current = prompt(target, actor.getReference(), store);
-        if (current == null) return;
         var world = store.getExternalData().getWorld();
-        if (HINT_TIRED.equals(current.hint())) {
-            feedback.accept(actor, world, "TIRED");
+        var identity = store.getComponent(target, UUIDComponent.getComponentType());
+        if (!control.canOfferWildFood(target, actor)) {
+            withdraw(target, store);
+            logger.atInfo().log("Genesis food use denied entity=%s player=%s reason=OBSERVE_FIRST",
+                    identity == null ? null : identity.getUuid(), actor.getUuid());
+            feedback.accept(actor, world, "OBSERVE_FIRST");
             return;
         }
-        var identity = store.getComponent(target, UUIDComponent.getComponentType());
         game.actionFromInput(actor, world, store, ActionId.OFFER_FOOD, target).whenCompleteAsync((result, failure) -> {
             var description = RetamingGameCommand.describe(result, failure);
             logger.atInfo().log("Genesis food use result entity=%s player=%s result=%s",
@@ -139,6 +138,9 @@ final class OfferFoodInteraction {
         Use() { super(InteractionChainStartEvent.class); }
 
         @Override public Query<EntityStore> getQuery() { return PlayerRef.getComponentType(); }
+        @Override public Set<Dependency<EntityStore>> getDependencies() {
+            return Set.of(new SystemDependency<>(Order.AFTER, BushCamouflage.ActionStart.class));
+        }
 
         @Override public void handle(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
                                      CommandBuffer<EntityStore> buffer, InteractionChainStartEvent event) {
@@ -148,7 +150,8 @@ final class OfferFoodInteraction {
             var data = event.getChain().getChainData();
             if (data == null || data.blockPosition != null || data.entityId <= 0) return;
             var target = store.getExternalData().getRefFromNetworkId(data.entityId);
-            if (target == null || !target.isValid() || prompt(target, actor, store) == null
+            // The prompt is presentation only. The authoritative use key must still work if the hint was not rendered.
+            if (target == null || !target.isValid()
                     || !ReleasedWolfContact.canTarget(store, target, actor, control.contactRange())) return;
             var player = chunk.getComponent(index, PlayerRef.getComponentType());
             if (player == null || !player.hasPermission(HytaleContactAuthorization.PERMISSION, false)

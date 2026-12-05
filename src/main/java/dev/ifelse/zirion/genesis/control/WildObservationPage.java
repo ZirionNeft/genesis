@@ -64,12 +64,11 @@ final class WildObservationPage extends BasicCustomUIPage {
         builder.append("Genesis/WildObservation.ui");
         builder.set("#Title.Text", Message.translation(KEY + "title"));
         builder.set("#SpeciesLabel.Text", Message.translation(KEY + "species"));
-        String species = canid == ObservableCanid.FOX ? "fox" : "wolf";
-        builder.set("#Species.Text", Message.translation(KEY + species));
+        builder.set("#Species.Text", Message.translation(KEY + canid.cardKey()));
         builder.set("#FamilyLabel.Text", Message.translation(KEY + "family"));
         builder.set("#Family.Text", Message.translation(KEY + "canids"));
         builder.set("#TraitsLabel.Text", Message.translation(KEY + "traits"));
-        builder.set("#Traits.Text", Message.translation(KEY + (recognizable ? species + "Traits" : "unknownTraits")));
+        builder.set("#Traits.Text", Message.translation(KEY + (recognizable ? canid.traitsKey() : "unknownTraits")));
         builder.set("#CueLabel.Text", Message.translation(KEY + "cue"));
         builder.set("#CueIcon.Text", cue.symbol);
         builder.set("#Cue.Text", Message.translation(KEY + "cue." + cue.key));

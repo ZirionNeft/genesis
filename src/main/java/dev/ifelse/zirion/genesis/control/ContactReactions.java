@@ -13,6 +13,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.animations.NPCAnimationSlot;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
+import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.Band;
@@ -55,11 +56,7 @@ final class ContactReactions {
 
     static String animalAnimation(TamingResolver.Turn turn, String role) {
         if (turn.band() == Band.MISMATCH) return "Alerted";
-        return switch (turn.action()) {
-            case OFFER_FOOD, GENTLE_APPROACH -> "Fox".equals(role) ? "TiltHead" : "Track";
-            case PLAY_INVITE, GENTLE_TOUCH -> "Fox".equals(role) ? "TiltHead" : "Greet";
-            case SOFT_VOICE, GIVE_SPACE -> "Fox".equals(role) ? "TiltHead" : "Track";
-        };
+        return "Fox".equals(role) ? "TiltHead" : "Track";
     }
 
     static void show(TamingResolver.Turn turn, Ref<EntityStore> npc, Ref<EntityStore> player, Store<EntityStore> store) {
@@ -79,8 +76,9 @@ final class ContactReactions {
         var active = store.getComponent(npc, ActiveAnimationComponent.getComponentType());
         if (active == null || !model.getModel().getAnimationSetMap().containsKey(animation)) return;
         var previous = POSES.get(npc);
-        if (active.getActiveAnimations()[STATUS.ordinal()] != null && !ownsPose(entity, active, previous)) return;
-        entity.playAnimation(npc, STATUS, animation, true, store);
+        var current = active.getActiveAnimations()[STATUS.ordinal()];
+        if (current != null && !ownsPose(entity, active, previous) && !finishedWake(npc, entity, current, store)) return;
+        entity.playAnimation(npc, STATUS, animation, false, store);
         var pose = new Pose(entity.getRole(), animation);
         POSES.put(npc, pose);
         store.getExternalData().getWorld().scheduleAfter(() -> {
@@ -100,5 +98,12 @@ final class ContactReactions {
     private static boolean ownsPose(NPCEntity entity, ActiveAnimationComponent active, Pose pose) {
         return pose != null && entity != null && entity.getRole() == pose.role() && active != null
                 && pose.animation().equals(active.getActiveAnimations()[STATUS.ordinal()]);
+    }
+
+    private static boolean finishedWake(Ref<EntityStore> npc, NPCEntity entity, String animation, Store<EntityStore> store) {
+        if (!"Wake".equals(animation) || !PredatorFoodCue.acceptsMeat(entity.getRoleName())) return false;
+        var state = store.getComponent(npc, StateSupport.getComponentType());
+        var transition = state == null ? null : state.getStateTransitionController();
+        return transition != null && !transition.isRunningTransitionActions();
     }
 }

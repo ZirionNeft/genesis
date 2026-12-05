@@ -18,9 +18,8 @@ public final class TamingFoodRegistry {
         }
     }
 
-    private record Key(ContentId founder, String itemId) {}
-    private Map<Key, Food> foods = new HashMap<>();
-    private boolean frozen;
+    private final Map<ContentId, Map<String, Food>> registrations = new HashMap<>();
+    private volatile Map<ContentId, Map<String, Food>> foods;
 
     TamingFoodRegistry() {
         var eat = Set.of("Root_Secondary_Consume_Food_T1");
@@ -33,16 +32,23 @@ public final class TamingFoodRegistry {
 
     synchronized void register(Food food) {
         Objects.requireNonNull(food);
-        if (frozen || foods.putIfAbsent(new Key(food.founder(), food.itemId()), food) != null)
+        if (foods != null || registrations.computeIfAbsent(food.founder(), ignored -> new HashMap<>())
+                .putIfAbsent(food.itemId(), food) != null)
             throw new IllegalStateException("Taming food registration is closed or duplicated");
     }
 
     synchronized void freeze() {
-        foods = Map.copyOf(foods);
-        frozen = true;
+        if (foods != null) return;
+        var snapshot = new HashMap<ContentId, Map<String, Food>>();
+        registrations.forEach((founder, items) -> snapshot.put(founder, Map.copyOf(items)));
+        foods = Map.copyOf(snapshot);
+        registrations.clear();
     }
 
-    synchronized Food get(ContentId founder, String itemId) {
-        return frozen ? foods.get(new Key(founder, itemId)) : null;
+    Food get(ContentId founder, String itemId) {
+        var snapshot = foods;
+        if (snapshot == null || founder == null || itemId == null) return null;
+        var items = snapshot.get(founder);
+        return items == null ? null : items.get(itemId);
     }
 }

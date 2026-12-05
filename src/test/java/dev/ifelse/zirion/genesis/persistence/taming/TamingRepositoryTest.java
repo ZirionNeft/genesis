@@ -200,6 +200,72 @@ class TamingRepositoryTest {
         }
     }
 
+    @Test void confirmedDeathClosesOnlyAnExistingCandidateAndSurvivesReopen() throws Exception {
+        var ledger = create();
+        var operation = operation();
+        Row original;
+        try {
+            var repository = repo(ledger);
+            await(repository.closeDeadWildCandidate(NPC));
+            assertTrue(await(ledger.findNpc(NPC)).isEmpty());
+            await(repository.observe(operation, ACTOR, NPC, WOLF, TamingStoreFixtures::candidate));
+            original = await(ledger.findNpc(NPC)).orElseThrow();
+
+            await(CompletableFuture.allOf(repository.closeDeadWildCandidate(NPC), repository.closeDeadWildCandidate(NPC)));
+            var closed = await(ledger.findNpc(NPC)).orElseThrow();
+            assertEquals(original.version().revision() + 1, closed.version().revision());
+            assertEquals("genesis:closed_wild_candidate", closed.format().id().toString());
+            assertEquals(original.payload(), closed.payload());
+            assertEquals(original.npc(), closed.npc());
+        } finally {
+            close(ledger);
+        }
+
+        var reopened = reopen();
+        try {
+            var repository = repo(reopened);
+            assertTrue(await(repository.hasObserved(ACTOR, CANDIDATE)));
+            assertTrue(await(repository.findCandidate(NPC)).isEmpty());
+            assertTrue(await(repository.loadCandidate(CANDIDATE)).isEmpty());
+            assertTrue(await(repository.observedWildAttempt(NPC, ACTOR)).isEmpty());
+            assertInstanceOf(IllegalStateException.class, failed(repository.begin(operation(), session(candidate()))));
+            for (var observation : List.of(operation, operation())) {
+                var denied = assertInstanceOf(IllegalStateException.class, failed(repository.observe(observation, ACTOR, NPC, WOLF,
+                        () -> { throw new AssertionError("Closed candidate must not be rerolled"); })));
+                assertEquals("WILD_CANDIDATE_CLOSED", denied.getMessage());
+            }
+        } finally {
+            close(reopened);
+        }
+    }
+
+    @Test void deathAndAdoptionCompeteOnTheSameCandidateRevision() throws Exception {
+        var ledger = create();
+        try {
+            var repository = repo(ledger);
+            var saved = observe(repository);
+            var session = await(repository.begin(operation(), session(saved.snapshot())));
+            int step = 0;
+            for (var action : List.of(TamingRules.ActionId.OFFER_FOOD, TamingRules.ActionId.PLAY_INVITE,
+                    TamingRules.ActionId.SOFT_VOICE, TamingRules.ActionId.GENTLE_TOUCH)) {
+                session = await(repository.save(operation(), ACTOR, session.version(), turn(session.snapshot(), action, ++step)));
+            }
+            assertEquals(TamingResolver.Outcome.SUCCEEDED, session.snapshot().state().outcome());
+            var adoption = repository.commitAdoption(operation(), ACTOR, NPC, SESSION, session.version());
+            await(repository.closeDeadWildCandidate(NPC));
+            boolean adopted = await(adoption.handle((receipt, failure) -> receipt != null));
+            assertEquals(adopted, await(repository.loadNpcControlState(NPC)).isPresent());
+            assertEquals(adopted, await(repository.findCandidate(NPC)).isPresent());
+            if (!adopted) {
+                var denied = assertInstanceOf(IllegalStateException.class, failed(repository.commitAdoption(
+                        operation(), ACTOR, NPC, SESSION, session.version())));
+                assertEquals("WILD_CANDIDATE_CLOSED", denied.getMessage());
+            }
+        } finally {
+            close(ledger);
+        }
+    }
+
     @Test void wildScanOnlyRevealsStudiedPairsForThisViewerAndSubject() throws Exception {
         var ledger = create();
         try {
@@ -238,6 +304,17 @@ class TamingRepositoryTest {
             assertEquals(LedgerConflict.Reason.PRECONDITION_CHANGED, rejection.reason());
             assertEquals(nextStart, await(knowledge.nextScanStart(ACTOR)));
             assertEquals(partial.knownGenes(), await(knowledge.analysis(blueprint, access)).knownGenes());
+
+            var beforeDeath = await(repo(ledger).findCandidate(candidate.npc())).orElseThrow();
+            long progress = await(knowledge.wildProfiles(ACTOR, candidate.genome().familyId()));
+            await(repo(ledger).closeDeadWildCandidate(candidate.npc()));
+            assertTrue(await(repo(ledger).findCandidate(candidate.npc())).isEmpty());
+            var deniedOnDeath = assertInstanceOf(LedgerConflict.class, failed(knowledge.completeScan(operation(),
+                    blueprint, access, nextStart, nextStart.plus(policy.geneticScan().duration()),
+                    TamingRepository.wildScanPrecondition(beforeDeath))));
+            assertEquals(LedgerConflict.Reason.PRECONDITION_CHANGED, deniedOnDeath.reason());
+            assertEquals(partial.knownGenes(), await(knowledge.analysis(blueprint, access)).knownGenes());
+            assertEquals(progress, await(knowledge.wildProfiles(ACTOR, candidate.genome().familyId())));
         } finally {
             close(ledger);
         }
