@@ -1,0 +1,13 @@
+{
+  "ApplicationEffects": {
+    "ScreenEffect": "ScreenEffects/Genesis_Bush_Stealth.png",
+    "HorizontalSpeedMultiplier": 0.35,
+    "MovementEffects": {
+      "DisableSprint": true,
+      "DisableJump": true
+    }
+  },
+  "Duration": 1,
+  "OverlapBehavior": "Overwrite",
+  "Debuff": false
+}

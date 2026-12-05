@@ -1,0 +1,6 @@
+{
+  "RequireNewClick": true,
+  "Interactions": [
+    { "Type": "Simple", "RunTime": 0.01 }
+  ]
+}

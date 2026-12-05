@@ -1,0 +1,34 @@
+{
+  "TranslationProperties": {
+    "Name": "server.items.Genesis_Bushes.name",
+    "Description": "server.items.Genesis_Bushes.description"
+  },
+  "Quality": "Common",
+  "MaxStack": 1,
+  "PlayerAnimationsId": "Block",
+  "ItemSoundSetId": "ISS_Armor_Cloth",
+  "Categories": ["Items.Armors"],
+  "Icon": "Icons/ItemsGenerated/Genesis_Bushes.png",
+  "Model": "Items/Armors/Genesis/Bushes.blockymodel",
+  "Texture": "Items/Armors/Genesis/Bushes_Texture.png",
+  "Recipe": {
+    "Input": [
+      { "ItemId": "Ingredient_Fibre", "Quantity": 12 },
+      { "ItemId": "Ingredient_Stick", "Quantity": 4 }
+    ],
+    "BenchRequirement": [
+      { "Id": "Armor_Bench", "Type": "Crafting", "Categories": ["Armor_Chest"] }
+    ],
+    "TimeSeconds": 2
+  },
+  "Interactions": {
+    "Primary": { "Interactions": [{ "Type": "EquipItem" }] },
+    "Secondary": { "Interactions": [{ "Type": "EquipItem" }] }
+  },
+  "Armor": {
+    "ArmorSlot": "Chest",
+    "BaseDamageResistance": 0,
+    "CosmeticsToHide": ["Overtop", "Cape"]
+  },
+  "Tags": { "Type": ["Armor"] }
+}
