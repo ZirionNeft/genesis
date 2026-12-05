@@ -59,6 +59,17 @@ store/repulsion, затем вызывает addEntity(LOAD). Ветка catch �
 данные. RoleProbeMarker — сохранённое диагностическое свидетельство, не полный
 runtime snapshot, ownership или восстановитель. Его формат/ID не менялись.
 
+## Семантика clone/сериализации native API
+
+Native `Timers.clone()` создаёт компонент с тем же массивом изменяемых
+таймеров (shallow copy), а сериализация Holder значения таймеров не сохраняет.
+`ValueStore.clone()` создаёт пустые ячейки, `StateSupport.clone()` возвращает
+тот же объект. Поэтому ни clone, ни сериализация по умолчанию не являются
+независимым checkpoint памяти AI; лабораторный NativeTimerCheckpoint сохраняет
+значения семи полей отдельно (экспериментальный VarHandle-адаптер закрытых
+полей, SHA-256 пин точного JAR). Протокол, пределы и результаты —
+архив `docs/.local/stage-0-v07-timer-checkpoint.md`.
+
 ## Следствия для 0A/2A — проектный контракт, ещё не реализация
 
 - До расхода/commit нужны доверенные права/control/provenance, проверенный binding
@@ -80,7 +91,8 @@ runtime snapshot, ownership или восстановитель. Его форм
 и controlled adoption/release остаются TODO. Допуск RESTORATION_UNVERIFIED
 не снят; bare native storage по-прежнему NOT_QUALIFIED для auto.
 
-Позднее 25.10 [прогон полного NPC-пути](stage-0-v07-npc-failure-lab.md) подтвердил
+Позднее 25.10 прогон полного NPC-пути (архив
+`docs/.local/stage-0-v07-npc-failure-lab.md`) подтвердил
 два отказа и ограниченную реконструкцию source на той же Frozen Fox. Найдена
 дополнительная legacy world attachment после отказа Holder; полный runtime rollback
 не принят. Этот последующий результат не расширяет границы описанных выше ECS-тестов.

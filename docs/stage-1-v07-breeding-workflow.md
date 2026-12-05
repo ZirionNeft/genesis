@@ -95,6 +95,33 @@ SHA-256/GENS-контракт; RNG — Java Random LCG48, наследовани
 order v2. Существующая метка frailty оставлена для исторического прототипа;
 новый workflow её не вызывает. Это не поддержка генетической v1 или старого GEN1.
 
+## Кодек GenerationSeed (GENS)
+
+`GenerationSeed.SCHEME_VERSION=1`, алгоритм `genesis:generation_sha256_v1`.
+Байтовый codec — ровно 16 байт, big-endian: magic ASCII `GENS` (hex `47454e53`),
+scheme version i32 `1`, generation seed i64 (все 64 бита, включая знак).
+Другие magic/версии, усечённые и дополнительные байты отклоняются; формат не
+имеет альтернативных представлений одного seed.
+
+Получение потока: `digest = SHA-256(ASCII("genesis:rng\0") || encode(generationSeed) || ASCII(label))`,
+`streamSeed = signed_big_endian_i64(digest[0:8])`. Метки фиксированы и не зависят
+от enum ordinal, Java hashCode, порядка регистрации и расхода других потоков:
+
+| label | Потребитель |
+| --- | --- |
+| `attempt` | Новый `java.util.Random(streamSeed)`, один `nextDouble()` |
+| `inheritance` | `SeededAlleleRandom`, алгоритм наследования |
+| `mutation` | `SeededMutationRandom`, алгоритм мутации |
+| `frailty` | Только исторический прототип v1; новый workflow метку не вызывает |
+| `cosmetic` | Сам i64 streamSeed сохраняется как cosmetic seed |
+
+Java Random использует 48-битное состояние; SHA-256 учитывает все 64 бита
+исходного seed до создания каждого RNG. Повтор расчёта создаёт новые локальные
+RNG от тех же seed. Изменение алгоритма/меток/байтов требует новой версии без
+тихого fallback. Независимые Python-векторы (struct/hashlib/LCG):
+[generation-seed-v1-vector.properties](../src/test/resources/generation-seed-v1-vector.properties),
+генератор [generation_seed_vector.py](../src/test/python/generation_seed_vector.py).
+
 ## Проверки и следующие шаги
 
 25.10.2026: `build verifyPluginJar testGddCatalogValidator verifyGddCatalogs`

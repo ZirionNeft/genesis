@@ -34,7 +34,7 @@
 
 ## Роль прежнего стенда
 
-[NativeAiCheckpoint schema 12](stage-0-v07-binding-context.md) и
+NativeAiCheckpoint schema 12 (архив: `docs/.local/stage-0-v07-binding-context.md`) и
 NativeParameterPinsTest проверяют выбранные таймеры, переходы, flags/очереди,
 delays, motion wrappers, randomized, контекст и параметры/зависимости.
 Frozen Fox/Wolf_Black/Wolf_White прошли обычный возврат и два отказа add с
