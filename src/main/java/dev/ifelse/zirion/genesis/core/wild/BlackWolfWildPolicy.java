@@ -20,12 +20,17 @@ import java.util.Map;
 public final class BlackWolfWildPolicy {
     public static final ContentId FOUNDER = id("wolf");
     public static final String ROLE = "Wolf_Black";
+    public static final String WHITE_ROLE = "Wolf_White";
     private static final byte[] AFFINITY_DOMAIN = "wolf-black-affinity-v1".getBytes(StandardCharsets.UTF_8);
 
     private BlackWolfWildPolicy() {}
 
     public static WildDistributionPolicy create(CatalogBundle catalogs) {
         return canidProfile(catalogs, FOUNDER, "wolf_black_wild_distribution", pairs("dark ordinary", 70, 30, 0));
+    }
+
+    public static WildDistributionPolicy createWhite(CatalogBundle catalogs) {
+        return canidProfile(catalogs, FOUNDER, "wolf_white_wild_distribution", pairs("ordinary dark", 90, 10, 0));
     }
 
     static WildDistributionPolicy canidProfile(CatalogBundle catalogs, ContentId founder, String policyId, Distribution pigment) {

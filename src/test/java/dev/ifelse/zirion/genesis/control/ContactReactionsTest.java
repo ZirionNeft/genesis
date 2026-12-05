@@ -61,6 +61,7 @@ class ContactReactionsTest {
         var context = frightened();
         assertEquals("Track", ContactReactions.animalAnimation(turn(context, ActionId.SOFT_VOICE, Band.SAFE), "Wolf_Black"));
         assertEquals("TiltHead", ContactReactions.animalAnimation(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS), "Fox"));
+        assertEquals("Track", ContactReactions.animalAnimation(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS), "Wolf_Black"));
         assertEquals("Alerted", ContactReactions.animalAnimation(turn(context, ActionId.GENTLE_TOUCH, Band.MISMATCH), "Fox"));
     }
 }

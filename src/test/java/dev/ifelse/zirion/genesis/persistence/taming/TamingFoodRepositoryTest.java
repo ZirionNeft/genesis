@@ -96,6 +96,8 @@ class TamingFoodRepositoryTest {
             assertEquals(TamingRepository.PreparedFood.Recovery.REVIEW, pending.recoveryFor(Optional.of(UUID.randomUUID())));
             assertEquals(TamingRepository.PreparedFood.Recovery.COMMIT, pending.recoveryFor(Optional.of(prepared.debit().operation())));
 
+            await(repo.closeDeadWildCandidate(NPC));
+            assertTrue(await(repo.findCandidate(NPC)).isEmpty());
             var accepted = repo.recoverPaidFood(pending);
             var repeated = repo.recoverPaidFood(pending);
             assertEquals(prepared.next(), await(accepted).snapshot());

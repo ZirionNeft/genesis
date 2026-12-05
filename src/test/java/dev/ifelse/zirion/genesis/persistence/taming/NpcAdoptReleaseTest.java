@@ -40,6 +40,8 @@ class NpcAdoptReleaseTest {
         var duplicate = repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(ControlRoleBinding.WOLF_BLACK));
         var owned = await(first);
         assertEquals(owned, await(duplicate));
+        await(repo.closeDeadWildCandidate(NPC));
+        assertTrue(await(repo.findCandidate(NPC)).isPresent());
         assertEquals(1, await(ledger.pending(20)).size());
         await(ledger.closeAsync());
 
@@ -70,6 +72,8 @@ class NpcAdoptReleaseTest {
             assertEquals(NPC, tombstone.npc());
             assertEquals(released.version(), tombstone.version());
             assertTrue(tombstone.claim().isEmpty());
+            await(restored.closeDeadWildCandidate(NPC));
+            assertTrue(await(restored.findCandidate(NPC)).isPresent());
             assertTrue(tombstone.roleInstalled());
             assertEquals(Optional.of(ControlRoleBinding.WOLF_BLACK), tombstone.roleBinding());
             var events = await(restored.pendingControl(0, 1));

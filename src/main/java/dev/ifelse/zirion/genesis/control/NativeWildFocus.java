@@ -58,8 +58,10 @@ final class NativeWildFocus {
             var template = qualifyRole("Template_Predator", "5b626a65e6eeec59b188ac4129350e9395b81c6215390dfe64cb96359b5c8cbd");
             if (ROOT != null && template != null) {
                 var wolf = qualifyRole("Wolf_Black", "6d3f4e98dac9d6c480b441338cb2ba0043a4cc3af9eb7331ec8501802c0fdf42");
+                var white = qualifyRole("Wolf_White", "05f16879a61c2f7d91ed92efed41417298001062a8ab7ffb1ac8d85816452660");
                 var fox = qualifyRole("Fox", "e7e3118471eae6573ab8ca63be13febc43ac6ae808097a9571a0d52c07125d30");
                 if (wolf != null) roles.put("Wolf_Black", wolf);
+                if (white != null) roles.put("Wolf_White", white);
                 if (fox != null) roles.put("Fox", fox);
             }
             return new Bindings(roles, template);
@@ -100,6 +102,14 @@ final class NativeWildFocus {
     }
 
     static NativeWildFocus install(NPCEntity npc, Ref<EntityStore> actor) {
+        return install(npc, actor, true);
+    }
+
+    static NativeWildFocus offer(NPCEntity npc, Ref<EntityStore> actor) {
+        return install(npc, actor, false);
+    }
+
+    private static NativeWildFocus install(NPCEntity npc, Ref<EntityStore> actor, boolean contact) {
         if (ROOT == null || npc == null || actor == null || !actor.isValid() || !actor.getStore().isInThread()
                 || ObservableCanid.forRole(npc.getRoleName()).isEmpty()) return null;
         var role = npc.getRole();
@@ -114,7 +124,7 @@ final class NativeWildFocus {
         };
         var support = new BuilderSupport(null, null, null, asset.getBuilder(), new RoleStats());
         var ordinary = role.getRootInstruction();
-        var lease = new NativeWildFocus(role, ordinary, new LookInstruction(builder, support, actor, ordinary));
+        var lease = new NativeWildFocus(role, ordinary, new LookInstruction(builder, support, actor, ordinary, contact));
         lease.write(lease.focus);
         return lease;
     }
@@ -124,7 +134,7 @@ final class NativeWildFocus {
     }
 
     static boolean installed(NPCEntity npc) {
-        return npc.getRole() != null && npc.getRole().getRootInstruction() instanceof LookInstruction;
+        return npc.getRole() != null && npc.getRole().getRootInstruction() instanceof LookInstruction look && look.contact;
     }
 
     void reset() {
@@ -168,13 +178,16 @@ final class NativeWildFocus {
     private static final class LookInstruction extends Instruction implements HeadMotion, BodyMotion {
         private final Ref<EntityStore> actor;
         private final Instruction ordinary;
+        private final boolean contact;
         private MotionContextSupport motion;
         private boolean ended;
 
-        LookInstruction(BuilderInstruction builder, BuilderSupport support, Ref<EntityStore> actor, Instruction ordinary) {
+        LookInstruction(BuilderInstruction builder, BuilderSupport support, Ref<EntityStore> actor,
+                        Instruction ordinary, boolean contact) {
             super(builder, Sensor.NULL, Instruction.EMPTY_ARRAY, support);
             this.actor = actor;
             this.ordinary = ordinary;
+            this.contact = contact;
         }
 
         @Override public HeadMotion getHeadMotion() { return this; }
@@ -212,7 +225,7 @@ final class NativeWildFocus {
             if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z) && x * x + y * y + z * z > 1e-8) {
                 steering.setYaw(PhysicsMath.normalizeTurnAngle(PhysicsMath.headingFromDirection(x, z)));
                 if (steering == support.getRole().getHeadSteering()) steering.setPitch(PhysicsMath.pitchFromDirection(x, y, z));
-                steering.setRelativeTurnSpeed(1);
+                steering.setRelativeTurnSpeed(contact ? 1 : 0.5f);
             }
             return true;
         }

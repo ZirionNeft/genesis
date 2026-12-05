@@ -53,10 +53,9 @@ import java.util.function.Consumer;
 
 /** Opt-in observation creates a durable candidate and leaves all native components alone. */
 final class WildObservationCommand extends AbstractPlayerCommand {
-    private static final String BLACK_COAT = "NPC/Beast/Wolf/Models/Model_Textures/Black.png";
     static final String PERMISSION = "genesis.research.observe";
     private static final String SCAN_PERMISSION = "genesis.research.scan";
-    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black and Fox roles in 0.7.7.
+    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black, Wolf_White and Fox roles in 0.7.7.
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
@@ -244,10 +243,14 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     backend.use(repo -> repo.observe(request.operationId(), request.actorId(), request.npc(),
                             target.canid().founder(), () -> proposal(target)))
                             .whenCompleteAsync((saved, rejected) -> {
-                                if (rejected == null && saved.snapshot().extensions().isEmpty()) {
-                                    control.rememberWildObservation(backend, target.target(), target.actor().getReference());
+                                if (control.observationTargetDied(request.npc(), target.target())) {
+                                    finish(feedback, target, "interrupted");
+                                    return;
                                 }
                                 if (!active.remove(request.actorId(), target) || !valid(target)) return;
+                                if (rejected == null && saved.snapshot().extensions().isEmpty()) {
+                                    control.rememberWildObservation(backend, target.target(), request.actorId());
+                                }
                                 report(feedback, rejected == null ? "complete" : "denied");
                                 if (rejected == null) openCard(target);
                             }, target.world());
@@ -401,7 +404,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         var modelComponent = store.getComponent(observation.target(), ModelComponent.getComponentType());
         var model = modelComponent == null ? null : modelComponent.getModel();
         boolean recognizable = model != null && observation.canid().role().equals(model.getModelAssetId())
-                && (observation.canid() != ObservableCanid.BLACK_WOLF || BLACK_COAT.equals(model.getTexture()));
+                && (observation.canid().texture() == null || observation.canid().texture().equals(model.getTexture()));
         player.getPageManager().openCustomPage(playerRef, store,
                 new WildObservationPage(actor, observation.canid(), recognizable, cue(observation)));
     }

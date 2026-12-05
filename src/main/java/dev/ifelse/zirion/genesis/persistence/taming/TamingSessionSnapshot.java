@@ -70,4 +70,9 @@ public record TamingSessionSnapshot(UUID sessionId, UUID candidateId, UUID actor
         return state.outcome() == TamingResolver.Outcome.SUCCEEDED
                 || retryAt.filter(deadline -> !now.isBefore(deadline)).isPresent();
     }
+
+    public Optional<Instant> truceUntil() {
+        return state.outcome() == TamingResolver.Outcome.TURN_LIMIT_FAILURE && retainedTrust >= 25
+                ? Optional.of(updatedAt.plusSeconds(600)) : Optional.empty();
+    }
 }

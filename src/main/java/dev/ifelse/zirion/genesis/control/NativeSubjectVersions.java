@@ -26,7 +26,7 @@ import java.util.*;
 final class NativeSubjectVersions implements AutoCloseable {
     record Reading(Optional<StateVersion> version, Gate available, Gate unreserved) {}
     private record Baseline(NpcIdentity identity, NPCEntity npc, UUIDComponent uuid, EntityStatMap stats,
-                            Object role, ReservationFence reservation, StateVersion version) {}
+                            Object role, ReservationFence reservation, Reading reading) {}
 
     private static final Reading UNAVAILABLE = new Reading(Optional.empty(), Gate.BLOCKED, Gate.UNKNOWN);
     private static final Reading UNKNOWN = new Reading(Optional.empty(), Gate.UNKNOWN, Gate.UNKNOWN);
@@ -107,17 +107,17 @@ final class NativeSubjectVersions implements AutoCloseable {
             if (npc.isReserved()) return discard(ref, new Reading(Optional.empty(), Gate.PASS, Gate.BLOCKED));
 
             var reservations = field.get(npc);
-            var fence = ReservationFence.capture(reservations);
-            if (fence == null || !fence.current(reservations)) return discard(ref, UNKNOWN);
             var old = retained.get(ref);
             if (old != null && old.identity().equals(identity) && old.npc() == npc && old.uuid() == uuid
                     && old.stats() == stats && old.role() == role && old.reservation().current(reservations)) {
-                return clear(old.version());
+                return old.reading();
             }
-            var version = new StateVersion(epoch, revision = Math.incrementExact(revision));
+            var fence = ReservationFence.capture(reservations);
+            if (fence == null || !fence.current(reservations)) return discard(ref, UNKNOWN);
+            var reading = clear(new StateVersion(epoch, revision = Math.incrementExact(revision)));
             if (old == null && retained.size() >= 4096) retained.pollFirstEntry();
-            retained.put(ref, new Baseline(identity, npc, uuid, stats, role, fence, version));
-            return clear(version);
+            retained.put(ref, new Baseline(identity, npc, uuid, stats, role, fence, reading));
+            return reading;
         } catch (RuntimeException | IllegalAccessException failure) {
             return discard(ref, UNKNOWN);
         }

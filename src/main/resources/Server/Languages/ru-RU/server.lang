@@ -54,7 +54,8 @@ genesis.contactCheck.result = Проверка: игрок={actor}, право={
 genesis.retameContact.start = Начать краткий проверочный контакт с выпущенным волком Genesis
 genesis.retameContact.result = Повторный контакт Genesis: {result}.
 
-server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Приручённый волк
+server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Приручённый чёрный волк
+server.genesis.npcRoles.Genesis_Owned_Wolf_White.name = Приручённый белый волк
 server.genesis.npcRoles.Genesis_Owned_Fox.name = Приручённая лисица
 genesis.retaming.description = Повторное приручение выпущенного волка Genesis
 genesis.retaming.action = start, status, auto или название действия
@@ -112,7 +113,7 @@ genesis.observe.busy = Вы уже осматриваете животное.
 genesis.observe.denied = Сейчас это животное нельзя осмотреть.
 genesis.observe.unavailable = Осмотр временно недоступен. Попробуйте позже.
 genesis.observe.noTarget = Слишком далеко. Подойдите ближе к зверю.
-genesis.observe.unsupportedTarget = Сейчас можно осмотреть чёрного волка или лисицу.
+genesis.observe.unsupportedTarget = Сейчас можно осмотреть чёрного или белого волка, а также лисицу.
 genesis.observe.wildUnverified = Этот зверь сейчас недоступен для дикого осмотра.
 genesis.observe.combat = Зверь в бою. Подождите, пока он успокоится.
 genesis.observe.noticed = Животное насторожилось. Отойдите и начните осмотр, пока оно вас не заметило.
@@ -121,11 +122,13 @@ genesis.observe.complete = Осмотр завершён.
 genesis.observe.card.title = Полевое наблюдение
 genesis.observe.card.species = Вид
 genesis.observe.card.wolf = Чёрный волк
+genesis.observe.card.whiteWolf = Белый волк
 genesis.observe.card.fox = Лисица
 genesis.observe.card.family = Семейство
 genesis.observe.card.canids = Клыкастые
 genesis.observe.card.traits = Внешние признаки
 genesis.observe.card.wolfTraits = Тёмная шерсть, заострённые уши, пушистый хвост.
+genesis.observe.card.whiteWolfTraits = Светлая шерсть, заострённые уши, пушистый хвост.
 genesis.observe.card.foxTraits = Заострённые уши, узкая морда, пушистый хвост.
 genesis.observe.card.unknownTraits = Внешние признаки не удалось определить.
 genesis.observe.card.cue = Поведение на момент осмотра
@@ -156,3 +159,12 @@ genesis.code.title = Наследственный код GEN1
 genesis.code.copy = Выделите код в поле, чтобы скопировать его.
 
 genesis.taming.description = Приручить осмотренного дикого волка или лисицу
+
+items.Genesis_Bushes.name = Кусты
+items.Genesis_Bushes.description = При экипировке звери замечают вас ближе. В активной скрытности они теряют вас дальше четырёх блоков. Наденьте «Кусты» и нажмите E. Клавиша имеет низший приоритет: способность оружия или руны срабатывает раньше. Во время боя скрытность недоступна.
+genesis.stealth.equip = Наденьте «Кусты» в нагрудный слот.
+genesis.stealth.combat = Нельзя скрыться во время боя.
+genesis.stealth.busy = Завершите текущее действие, чтобы скрыться.
+genesis.stealth.unavailable = Сейчас скрытность недоступна.
+genesis.stealth.enter = Вы скрылись.
+genesis.stealth.exit = Вы вышли из скрытности.

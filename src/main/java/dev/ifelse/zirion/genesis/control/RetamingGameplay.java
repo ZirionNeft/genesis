@@ -102,6 +102,7 @@ final class RetamingGameplay {
     private CompletableFuture<String> start(PlayerRef actor, World world, Store<EntityStore> store, boolean wild,
                                             Ref<EntityStore> target, double range) {
         if (target == null || !target.isValid()) return result("NO_TARGET");
+        if (wild && !control.hasFreshWildObservation(target, actor.getUuid())) return result("OBSERVE_FIRST");
         var uuid = store.getComponent(target, UUIDComponent.getComponentType());
         var backend = storage.get();
         if (uuid == null || backend == null || backend.state() != StorageRuntime.State.READY) return result("TARGET_OR_STORAGE_UNAVAILABLE");
@@ -146,6 +147,8 @@ final class RetamingGameplay {
 
     private CompletableFuture<String> startWild(Attempt attempt, NpcControlRuntime.GameAdmission permit, double range) {
         var actor = attempt.actor;
+        // The asynchronous admission may finish after the observation has expired or the NPC has unloaded.
+        if (!control.hasFreshWildObservation(attempt.target, actor.getUuid())) return result("OBSERVE_FIRST");
         var request = attempt.request;
         var state = permit.state();
         var previous = state.session();
@@ -409,6 +412,8 @@ final class RetamingGameplay {
     /** The animal answers an accepted turn while its contact is still live; a cosmetic failure never ends the contact. */
     private CompletableFuture<String> accepted(Attempt attempt, TamingResolver.Turn turn, StoredSession receipt) {
         attempt.saved = receipt;
+        if (attempt.wild) receipt.snapshot().truceUntil().ifPresent(until ->
+                control.grantTamingTruce(attempt.request.npc(), attempt.actor, until));
         if (attempt.ended) return result("CONTACT_ENDED");
         if (attempt.wild) control.invalidateFoodCooldown(attempt.target);
         try {

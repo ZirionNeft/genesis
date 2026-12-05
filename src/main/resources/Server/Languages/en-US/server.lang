@@ -54,7 +54,8 @@ genesis.contactCheck.result = Preflight: player={actor}, permission={permission}
 genesis.retameContact.start = Start a short contact check with a released Genesis wolf
 genesis.retameContact.result = Genesis retaming contact: {result}.
 
-server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Tamed Wolf
+server.genesis.npcRoles.Genesis_Owned_Wolf_Black.name = Tamed Black Wolf
+server.genesis.npcRoles.Genesis_Owned_Wolf_White.name = Tamed White Wolf
 server.genesis.npcRoles.Genesis_Owned_Fox.name = Tamed Fox
 genesis.retaming.description = Tame a released Genesis wolf
 genesis.retaming.action = start, status, auto, or an action name
@@ -112,7 +113,7 @@ genesis.observe.busy = You are already observing an animal.
 genesis.observe.denied = This animal cannot be observed right now.
 genesis.observe.unavailable = Observation is temporarily unavailable. Try again later.
 genesis.observe.noTarget = Too far. Move closer to the animal.
-genesis.observe.unsupportedTarget = You can observe a black wolf or a fox.
+genesis.observe.unsupportedTarget = You can observe a black wolf, a white wolf or a fox.
 genesis.observe.wildUnverified = This animal is currently unavailable for wild observation.
 genesis.observe.combat = The animal is in combat. Wait for it to calm down.
 genesis.observe.noticed = The animal is on alert. Back away and start observing before it notices you.
@@ -121,11 +122,13 @@ genesis.observe.complete = Observation complete.
 genesis.observe.card.title = Field observation
 genesis.observe.card.species = Species
 genesis.observe.card.wolf = Black wolf
+genesis.observe.card.whiteWolf = White wolf
 genesis.observe.card.fox = Fox
 genesis.observe.card.family = Family
 genesis.observe.card.canids = Canids
 genesis.observe.card.traits = Visible traits
 genesis.observe.card.wolfTraits = Dark coat, pointed ears, bushy tail.
+genesis.observe.card.whiteWolfTraits = Pale coat, pointed ears, bushy tail.
 genesis.observe.card.foxTraits = Pointed ears, narrow muzzle, bushy tail.
 genesis.observe.card.unknownTraits = Appearance could not be identified.
 genesis.observe.card.cue = Behavior at the end of observation
@@ -156,3 +159,12 @@ genesis.code.title = GEN1 inheritance code
 genesis.code.copy = Select the code in the field to copy it.
 
 genesis.taming.description = Tame an observed wild wolf or fox
+
+items.Genesis_Bushes.name = Bushes
+items.Genesis_Bushes.description = Animals notice you at closer range while equipped. In active stealth they lose you beyond four blocks. Wear Bushes and press E. The key has the lowest priority: a weapon or rune ability resolves first. Stealth is unavailable during combat.
+genesis.stealth.equip = Equip Bushes in the chest slot.
+genesis.stealth.combat = You cannot enter stealth during combat.
+genesis.stealth.busy = Finish your current action before entering stealth.
+genesis.stealth.unavailable = Stealth is currently unavailable.
+genesis.stealth.enter = You entered stealth.
+genesis.stealth.exit = You left stealth.
