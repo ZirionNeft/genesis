@@ -9,7 +9,7 @@
 
 Основание — GDD v0.7 §§6/10 и
 [принятый контракт контакта](stage-0-v07-taming-contact.md). Исходные GDD/JSON
-не изменены. Детальный [NativeAiCheckpoint schema 12](stage-0-v07-binding-context.md)
+не изменены. Детальный NativeAiCheckpoint schema 12 — архив: `docs/.local/stage-0-v07-binding-context.md`
 остаётся диагностикой, его полное расширение не является условием приручения.
 
 ## Граница сброса и сохранности

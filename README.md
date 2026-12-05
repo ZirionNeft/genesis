@@ -2,43 +2,22 @@
 
 Мод для **Hytale 0.7.7**, Java 25. Разработчик — **Zirion**, издатель — **if-else.dev**.
 
-Цель — [GDD v0.8](specs/Genesis_GDD_RU_v0.8.md) и нормативные
-JSON рядом с ним. Реализованы серверный плагин/asset pack, технический стенд
-анатомии, чистый Core v0.7, config/loader, GEN1 и знания/паспорт. Генетический
-результат ещё не подключён к игровым приручению, Искрам, росту или сохранениям.
-[SQLite ledger](docs/stage-2a-sqlite-ledger.md) с CAS/журналом/outbox реализован как
-внутренняя основа; [кандидат и сессия приручения](docs/stage-2a-candidate-taming-storage.md)
-сохраняются и восстанавливаются после перезапуска процесса.
-[Resume ACTIVE](docs/stage-2a-taming-resume.md) заново проверяет права и исключает
-параллельное продолжение с сохранением seed/прогресса.
-[Учёт world-spawn и Player preflight](docs/stage-0-v08-native-wild-player.md) проверены
-на сервере с реальным клиентом; неизвестные owner/controller и версии прав сохраняют отказ.
-[Новая попытка после прерывания](docs/stage-2a-taming-retry.md) проверяет cooldown,
-сохраняет доверие и те же seed/геном; неизвестные права/тревога дают отказ. [SQLite lifecycle](docs/stage-2a-storage-bootstrap.md) подключён к запуску/остановке
-плагина с постоянной identity и защитой от пустого fallback. Для нового хранилища `auto` выбирает `native`.
-При первичной настройке можно указать `"provider": "sqlite"` или `"provider": "rocksdb"`.
-На существующей базе `auto` открывает закреплённый провайдер.
-[Настройка и проверка хранилища](docs/stage-2a-storage-bootstrap.md#выбор-и-защита-от-пустого-store).
-Для переноса существующей базы используйте [офлайн-мигратор для native, SQLite и RocksDB](docs/stage-2a-storage-bootstrap.md#перенос-между-провайдерами).
-Игровой coordinator
-и возобновление контакта ещё не подключены.
-Старый 12-локусный прототип v0.5 несовместим с v0.7.
+Цель — [GDD v0.8 (RU)](specs/Genesis_GDD_RU_v0.8.md) и нормативные JSON рядом
+с ним. Реализованы серверный плагин/asset pack, чистый Core v0.7, config/loader,
+GEN1, знания/паспорт и [SQLite ledger](docs/stage-2a-sqlite-ledger.md) с
+CAS/журналом/outbox: [кандидат и сессия приручения](docs/stage-2a-candidate-taming-storage.md)
+сохраняются и восстанавливаются после перезапуска процесса,
+[resume ACTIVE](docs/stage-2a-taming-resume.md) заново проверяет права, а
+[повторная попытка после прерывания](docs/stage-2a-taming-retry.md) сохраняет
+доверие и те же seed/геном. Для нового хранилища `auto` выбирает native; перенос
+существующей базы — офлайн-мигратор
+([подробности](docs/stage-2a-storage-bootstrap.md)). Генетический результат ещё
+не подключён к игровым приручению, Искрам, росту или сохранениям; игровой
+coordinator и возобновление контакта ещё не подключены.
 
-0A/D13 в работе: Frozen Fox и оба wolf fixture прошли серверные циклы роли,
-marker, restart и естественный UNLOAD/LOAD на 0.7.7 с равенством сериализованных
-данных; [протокол/границы](docs/stage-0-v08-lifecycle-077.md). Лабораторный checkpoint покрывает выбранную память AI;
-точное продолжение AI для приручения не требуется. Активный контакт/reset Fox и
-обоих Wolf проверен в ограниченном headless-сценарии с NPC-якорем.
-[Native world-spawn и Player preflight](docs/stage-0-v08-native-wild-player.md) проверены.
-[Внешний review и версии встроенных прав Hytale](docs/stage-0-v08-control-authority.md#внешнее-покрытие-и-версия-прав)
-готовы. [Версия живого NPC](docs/stage-0-v08-control-authority.md#версия-живого-npc)
-проверена на Fox и обоих Wolf. Реальное внешнее покрытие, binding/Ready и игровой
-допуск ещё открыты.
-D01 принят на клиенте 0.7.2;
-новые ассеты и клиентская приёмка 0.7.7 ещё нужны.
-
-[Игровой план](docs/implementation-plan.md) · [Технический бэклог](docs/technical-backlog.md) ·
-[Контракты v0.8](docs/gdd-v0.7-reconciliation.md) · [Правила работы](AGENTS.md).
+Текущее состояние работ — [игровой план](docs/implementation-plan.md) и
+[технический бэклог](docs/technical-backlog.md), контракты v0.8 — в
+[сверке](docs/gdd-v0.7-reconciliation.md), правила работы — [AGENTS.md](AGENTS.md).
 Подробные журналы/дампы хранятся локально в игнорируемых `docs/.local/` и `run/`.
 
 ## Сборка
@@ -121,56 +100,22 @@ Remote JVM Debug. `./gradlew stagePlugin` только подготавлива�
 
 Этап 0 — технический стенд сменной анатомии Клыкастых. Инструкция запуска,
 команды и результаты проверок: [docs/stage-0-anatomy.md](docs/stage-0-anatomy.md).
-Стенд подготовлен; клиентская приёмка и выбор способа визуализации ещё не завершены.
-
 Каждый самостоятельный объект хранится в отдельном проекте Blockbench
-в `art/models/<Name>/Genesis_<Name>.bbmodel`. Детали одного персонажа или предмета
-с общей иерархией и анимациями остаются в одном проекте.
-Экспортированные ресурсы размещаются в `src/main/resources/Common/`.
-Порядок работы и договорённость о путях: [art/models/README.md](art/models/README.md).
+в `art/models/<Name>/Genesis_<Name>.bbmodel`; порядок работы, экспорт и
+договорённость о путях: [art/models/README.md](art/models/README.md).
 
 ## Тестовый NPC
 
-`Genesis_TestNPC` — мирный манекен в бирюзовой рубашке с золотым знаком.
-Он стоит на месте, слегка покачивается и поворачивает голову в анимации Idle.
-Для демонстрации включены неуязвимость и отсутствие отбрасывания.
-Естественный спавн, бой, торговля и награды для него не настроены.
-
-1. Запустите сервер командой из раздела «Локальный сервер» и подключитесь
-   клиентом Hytale **0.7.7** по адресу `127.0.0.1:5520`.
-2. Для призыва нужны права оператора. В консоли сервера выполните
-   `/op add <имя игрока>`, когда игрок подключён. На уже настроенном dev-сервере
-   оператору повторно выдавать права не нужно.
-3. В игровом чате выполните:
-
-   ```text
-   /npc spawn Genesis_TestNPC
-   ```
-
-   Это ID NPC-роли; команда создаёт NPC рядом с игроком. Выполняйте её
-   на свободной ровной площадке. Для просмотра вариантов команды доступно
-   `/npc spawn Genesis_TestNPC --help`. Чтобы NPC появился лицом к игроку,
-   используйте `/npc spawn Genesis_TestNPC --facingRotation`.
-4. Проверьте лицо и одежду, Idle-анимацию, масштаб и столкновения.
-   Сам вызов NPC проверяйте из игрового чата: штатная команда требует игрока
-   в мире, даже если указать координаты из консоли сервера.
-
-Исходник: [Genesis_TestNPC.bbmodel](art/models/TestNPC/Genesis_TestNPC.bbmodel).
-Превью: [preview.png](art/models/TestNPC/preview.png).
-Модельный ассет — `Server/Models/Genesis/Genesis_TestNPC.json`,
-NPC-роль — `Server/NPC/Roles/Genesis/Genesis_TestNPC.json`.
-Ссылки в ModelAsset задаются относительно `Common/`; `Appearance` в роли
-содержит ID ModelAsset. Регистрация этих ассетов через Java не требуется.
+`Genesis_TestNPC` — демонстрационная Generic-роль: мирный манекен с Idle-анимацией,
+без естественного спавна, боя и наград. Создание модели, экспорт, подключение
+к игре и команда призыва (`/npc spawn Genesis_TestNPC`, требуется оператор) —
+в [art/models/README.md](art/models/README.md). Исходник:
+[Genesis_TestNPC.bbmodel](art/models/TestNPC/Genesis_TestNPC.bbmodel),
+[превью](art/models/TestNPC/preview.png).
 
 Основа рекомендаций: [официальное руководство по моделям Hytale](https://hytale.com/news/2025/12/an-introduction-to-making-models-for-hytale),
 [Hytale Models для Blockbench](https://github.com/JannisX11/blockbench-plugins/blob/master/plugins/hytale_plugin/about.md)
 и [текущая документация ModelAsset](https://docs.hytale.com/assets/models/).
-
-Проверено 13.10.2026: `clean build` и `verifyPluginJar` прошли успешно,
-сервер 0.7.0 загрузил Genesis asset pack, проверил новую Generic NPC-роль
-и восстановил авторизацию. В Blockbench проверены модель и превью; отдельно
-проверены все 60 UV-граней и соответствие анимационных целей узлам модели.
-Внешний вид и анимация на игровом клиенте пока требуют ручной проверки.
 
 Исследованные источники, история проверки API и правила разработки:
 [AGENTS.md](AGENTS.md).

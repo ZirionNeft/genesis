@@ -108,3 +108,19 @@ resolver не проверяет наличие игровых моделей и
 импорта/спавна. [Чистые знания/публичный паспорт/after_analysis](stage-1-v07-knowledge.md)
 добавлены следующим пакетом. Поддержка trusted v2 extensions, настоящие серверные
 permissions/действия, assets и store остаются открытыми задачами плана.
+
+## Живой core.code из прототипа v1
+
+`ReproductionResolver` (пакет `core.code`, без префикса v2) остаётся в коде и
+тестах. Контракт: ReproductionProfile — доверенное frozen-определение архетипа,
+связывающее family/rig/assetSet, immutable phenotype/morphology rules, планы
+внешности и обязательные extension key; изменение связи требует новой версии
+архетипа. Resolver хранит один immutable контекст ревизии и проверяет рецепт
+для IMPORT, SPAWN, BREED или MUTATE, возвращая Resolved/Rejected без создания
+NPC, событий, ресурсов или UUID. Режим **EXACT** требует точного совпадения
+всех пяти versioned references рецепта (иначе `VERSION_UNSUPPORTED`);
+**GENETIC_CURRENT** явно выбирает текущие профиль/ruleset тех же ID, создаёт
+evaluationGenome с текущей ссылкой ruleset и помечает `definitionsChanged`,
+не переписывая исходный код и cosmeticSeed. ID не переименовываются, неизвестный
+аллель не заменяется. Прототипный GEN1-транспорт v1 при этом не принимается
+(см. «Payload и канонизация»).
