@@ -76,10 +76,8 @@ Eligibility/adoption всех видов остаются UNVERIFIED.
 
 ## Проверено на 0.7.7
 
-`verifyDevelopment` PASS: **626 JUnit / 39 Python валидатора / 25 reference**,
-без ошибок и пропусков. Сюда входят build/verifyPluginJar, точный manifest codec,
-native checkpoint guards, core/admission/Before, catalog/raw-byte pins и replay.
-Отдельного перезапуска RNG или изменения чисел GDD нет.
+`verifyDevelopment` PASS: манифест, native checkpoint guards,
+core/admission/Before, пины каталогов и replay.
 
 На отдельном localhost-сервере с копией технического мира и новыми fixture:
 загрузка плагина/asset pack/NPC ролей PASS; `auth status` подтвердил offline-режим,

@@ -12,9 +12,9 @@
 | [Hybrid Graph v1](../specs/Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json) | 4×7 форм, 112 уникальных пар, исторический union roots |
 | [Expression Rules v2](../specs/Genesis_v0.7_Stage_10_Expression_Rules_v2.json) | Полные pairRules, founder weights, статы, utility, effective форма |
 | [Morphology Set v2](../specs/Genesis_GDD_v0.7_Morphology_Set_v2.json) | Семейные rig, 14 слотов, три возраста, явные bindings |
-| [Content Catalog v1](../specs/Genesis_GDD_v0.8_Content_Catalog_v1.json) | 28 форм, 21 мутация, 7 ролей, 5 заклинаний, 8 заданий |
+| [Content Catalog v1](../specs/Genesis_GDD_v0.8_Content_Catalog_v1.source.json) | 28 форм, 21 мутация, 7 ролей, 5 заклинаний, 8 заданий |
 | [Server Config](../specs/Genesis_GDD_v0.8_Server_Config.json) | Единый источник стартовых серверных значений |
-| [Gameplay Rules](../specs/Genesis_GDD_v0.8_Gameplay_Rules.json) | Нормативные действия, формулы, расходы, сигналы, условия/порядок выполнения |
+| [Gameplay Rules](../specs/Genesis_GDD_v0.8_Gameplay_Rules.source.json) | Нормативные действия, формулы, расходы, сигналы, условия/порядок выполнения |
 
 GDD v0.8 сохраняет генетические версии 2/2/2 и graph 1. Текущий пакет —
 семь JSON; подробные §§13–25/rules приоритетнее кратких разделов. Ниже готовность
@@ -35,7 +35,7 @@ GDD v0.8 сохраняет генетические версии 2/2/2 и graph
 | NPC/AI | [Матрица видов](stage-0-v07-species-probes.md), [контакт и обычный сброс поведения](stage-0-v07-taming-contact.md) | Frozen Fox/оба wolf fixture и диагностический checkpoint schema 12; active нормальный контакт/reset трёх профилей PASS; [world-spawn ledger/reload и Player preflight](stage-0-v08-native-wild-player.md) PASS; [версии встроенных прав и внешний review](stage-0-v08-control-authority.md#внешнее-покрытие-и-версия-прав) PASS; [версия живого NPC](stage-0-v08-control-authority.md#версия-живого-npc) PASS; реальное покрытие, binding/Ready и игровой допуск TODO |
 
 Старые canids_draft@1/@2, бинарный GEN1 и frailty/soft/strict не являются контрактом
-v0.8. Генетическая v1/migration provider не поддерживаются. Старые ID/байты
+v0.8. Миграция генетической v1 не поддерживается. Старые ID/байты
 нельзя переосмысливать как v2. D01 принят 16.10.2026 на 0.7.2 и не сертифицирует
 новые family/age bindings. Store, игровые приручение/Искры/рост/summon/death,
 роли/способности и стабильный Public API ещё требуют реализации.
@@ -54,9 +54,8 @@ Source fingerprints используют наблюдённое compact/sorted J
 это отдельный контракт от RFC8785/JCS payload GEN1. JSON с `vanillaRoleId=null`
 и `assetIntegrationValidatedInHytale=false` не доказывают поддержку NPC/ассетов.
 
-Проверка **17.11.2026**: `verifyDevelopment` PASS — 705 JUnit / 39 Python
-валидатора / 25 reference, без ошибок/пропусков. Reference-suite проверяет staged
-пакет с воспроизводимым ZIP, не требует архив в исходных specs.
+Проверка **17.11.2026**: `verifyDevelopment` PASS. Reference-suite проверяет
+staged пакет с воспроизводимым ZIP.
 [Контракт загрузки/replay v0.8](stage-1-v08-package.md). Полная игровая приёмка
 v0.8 открыта; ограниченный [серверный сценарий](stage-0-v08-active-contact-reset.md) проверен, реальный Player/клиент не проверены.
 
@@ -106,7 +105,8 @@ v0.8 открыта; ограниченный [серверный сценари
 игроку 10 минут перемирия с этим NPC. Исход попытки и общий кулдаун
 сохраняются по правилам §15.
 
-«Кусты» дают пассивное снижение обнаружения (при экипировке ≤ 8 блоков) и
+«Кусты» дают пассивное снижение дальности первичного обнаружения на 25%
+для квалифицированных волков и лисицы и
 активную скрытность: включение клавишей E (Ability2) с низшим приоритетом —
 руна в слоте способности или способность предмета в руке срабатывает первой;
 в бою включение запрещено по штатному таймеру Hytale; в активной скрытности

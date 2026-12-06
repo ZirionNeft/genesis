@@ -2,14 +2,21 @@
 
 **DONE 15.11.2026** для загрузки/проверок пакета и перехода порядка мутаций.
 Общий этап 1 остаётся IN_PROGRESS: игровые resolver-ы и runtime-интеграция ещё нужны.
-Нормативные файлы `specs/` не изменены.
+Сборочная форма v0.8 сохранена.
 
 ## Контракт загрузки
 
 `CatalogDocument` и Gradle упаковывают семь текущих JSON в `genesis/catalogs/v0.8/`:
 четыре прежних genetic registry, Content Catalog v0.8, Server Config v0.8 и
 Gameplay Rules v0.8. Имена genetic registry/их версии 2/2/2 и graph 1 сохранены.
-Тест сравнивает каждый ресурс JAR с исходными байтами.
+Тест сравнивает каждый ресурс JAR с байтами сборочного пакета.
+
+`materializeGddCatalogs` разворачивает `.source.json`: `$config#/…` берёт поле
+из Server Config, `$config-int#/…` сохраняет целочисленную запись совместимого
+значения, `$formNotes#/…` берёт общее примечание об эталоне формы. Сборочный
+`cueOverride` сохраняет legacy-форму; редактируется только `cueDraw`. Исходники
+остаются в `specs/`, развёрнутые JSON — в `build/gdd-catalogs/`. При переходе
+на источники все семь JSON совпали побайтово.
 
 `ServerConfig.gameplayRules` — обязательный typed pin: ID/version/file/SHA-256/
 authority. `CatalogBundle.gameplayRules` удерживает reference, digest, immutable
@@ -23,17 +30,17 @@ authority. `CatalogBundle.gameplayRules` удерживает reference, digest,
 Числа сравниваются как числа (`1` и `1.0` равны); boolean не является числом.
 Прежние проверки генетического контента остаются обязательными.
 
-Это не полный executable schema всех полей Rules. Исполняются mutation order и
-[чистый taming resolver](stage-1-v08-taming.md); scan/care/role остаются source для
-следующих resolver-ов. Загрузка не означает игровую интеграцию этих действий. Неподдержанные
-обязательные алгоритмы не исполняются по локализованным описаниям.
+Это не полный executable schema всех полей Rules: исполняются mutation order и
+[чистый taming resolver](stage-1-v08-taming.md); scan/care/role остаются source
+для следующих resolver-ов, неподдержанные обязательные алгоритмы не исполняются
+по локализованным описаниям.
 
 Операторский `genesis-config.json` по-прежнему полный, строго типизированный,
 без автослияния/перезаписи. Файл прежнего формата без `gameplayRules` отклоняется;
 оператор должен явно перенести настройки и актуальные pins. Config-only overrides
 применяются к будущим операциям, сохраняя прежний snapshot и закреплённые Rules.
 Изменение rules pin отклоняется `GAMEPLAY_RELOAD_DENIED`; registry и storage guards
-сохранены. Редактировать Rules посредством config reload нельзя.
+сохранены.
 
 ## Порядок мутаций и replay
 
@@ -56,16 +63,13 @@ store пока не реализованы. Старые геномы не пе�
 
 ## Проверка
 
-`./gradlew verifyDevelopment` PASS: 581 JUnit / 39 Python валидатора /
-25 reference, без ошибок/пропусков. Дополнительно проверены изменение raw-byte
+`./gradlew verifyDevelopment` PASS 15.11.2026. Дополнительно проверены изменение raw-byte
 hash даже пробелом, rehashed неверные версии/order/references/mirrors, неизменяемость
 source/order, отказ замены pin при reload, сохранность старого snapshot и границы RNG.
 
 `testGddGameplayReference` входит в `verifyDevelopment`. `packageGddReference`
-создаёт воспроизводимый архив в `build/gdd-package/`, `stageGddReference` собирает
-копию исходников и архив в `build/gdd-v0.8/`, затем запускается исходный suite.
-ZIP не требуется хранить в specs/Git. Прямой запуск suite из specs сохраняет
-его исходное требование локального ZIP; используйте Gradle-задачу.
+создаёт воспроизводимый архив в `build/gdd-package/`, `stageGddReference`
+готовит документы, развёрнутые JSON и архив в `build/gdd-v0.8/`.
 
-Сервер/клиент не запускались. Следующий шаг — квалификация игрового
-контакта/reset в 0A и durable сессии/операции 2A; чистый resolver §15 готов.
+Сервер/клиент не запускались. Далее — квалификация игрового контакта/reset в 0A
+и durable сессии/операции 2A; чистый resolver §15 готов.

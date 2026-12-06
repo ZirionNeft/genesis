@@ -1,8 +1,7 @@
 # Проверка спецификаций и плана v0.8
 
-Актуализировано **15.11.2026**. Источники: [RU](../specs/Genesis_GDD_RU_v0.8.md),
-[EN](../specs/Genesis_GDD_EN_v0.8.md), пять каталогов, Server Config и Gameplay Rules
-из `specs/`. [Текущий план](implementation-plan.md). Исходные спецификации не изменены.
+Аудит перехода от **15.11.2026**. Источники: [GDD RU](../specs/Genesis_GDD_RU_v0.8.md)
+и семь JSON. Текущие задачи и статусы — в [плане](implementation-plan.md).
 
 История планирования: аудит прежнего плана v0.7 (23.10) добавил этапы 0A
 (проверки API/ECS/store), 1V (производство визуального контента) и 2D
@@ -49,9 +48,8 @@ replay с v0.8. Неизвестные обязательные правила �
 
 ## Проверки и пределы
 
-`verifyDevelopment` **PASS 15.11.2026**: 581 JUnit / 39 Python валидатора /
-25 reference, без ошибок/пропусков. Каталоги valid=true, JAR содержит семь JSON
-с точными исходными байтами. Пример `example-170` отдельно воспроизводит серверную
+`verifyDevelopment` **PASS 15.11.2026**: каталоги valid=true, JAR содержит
+семь JSON. Пример `example-170` воспроизводит серверную
 цепочку сигналов hungry → curious → calm → calm и результат 100/4.
 
 Проверены raw-byte hash (включая whitespace), ID/version/references, mutation
@@ -61,9 +59,8 @@ order и численные/default mirrors. Rehashed неподдержанны
 с независимыми Fraction/LCG48-векторами и границами интервалов.
 
 [Контракт перехода](stage-1-v08-package.md) описывает область реализации.
-Reference-suite проверяет staged пакет, архив генерируется из specs. Прямой
-запуск suite из specs по-прежнему требует ZIP в том каталоге; рабочая команда —
-`./gradlew testGddGameplayReference`. Тест структуры разделов не доказывает полный
+Reference-suite работает на staged пакете: `./gradlew testGddGameplayReference`.
+Тест структуры разделов не доказывает полный
 смысловой паритет переводов. Чистый [taming resolver](stage-1-v08-taming.md) проверен на 1512 независимых
 векторах; остальные resolver-ы и игровая интеграция ещё TODO; ограниченный [active серверный сценарий](stage-0-v08-active-contact-reset.md) проверен,
 реальный Player/клиент ещё TODO. Полная приёмка — этап 4.

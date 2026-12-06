@@ -1,50 +1,46 @@
 # 0A: матрица видов и серверный прогон двух вариантов волка
 
 **16.11.2026, текущая цель Hytale 0.7.7. 0A IN_PROGRESS, D13 OPEN.**
-Серверные технические циклы Wolf_Black и Wolf_White — **PASS**.
+Серверные технические циклы Wolf_Black/Wolf_White — **PASS**.
 
 ## Матрица 12 исходных видов
 
 Основа — [инвентарь точного артефакта 0.7.7](stage-0-v07-vanilla-inventory-0.7.7.json)
-и живые свидетельства ниже/Fox (архив: `docs/.local/stage-0-v07-batch-probe.md`).
-Статический инвентарь содержит пути, хеши, прямые модели/клипы и их ограничения;
-его исторические поля UNVERIFIED не переписываются по результатам другого теста.
-Обозначение модели в таблице — ID, а не доказательство совместимости rig/клипов.
+и живые свидетельства ниже/Fox (архив: `docs/.local/stage-0-v07-batch-probe.md`);
+кандидаты Role ID и TameRoleChange — в [матрице аудита](stage-0-v07-api-audit.md).
+Модель — ID, не доказательство совместимости rig/клипов; исторические поля
+UNVERIFIED инвентаря не переписываются по результатам другого теста.
 
-| Вид GDD | Кандидаты Role ID | Model ID в инвентаре | Серверный технический цикл | Допуск к приручению |
-| --- | --- | --- | --- | --- |
-| genesis:wolf | Wolf_Black, Wolf_White | Wolf_Black, Wolf_White | [Frozen restart/unload/load PASS на 0.7.7](stage-0-v08-lifecycle-077.md); active контакт/reset PASS 16.11 на 0.7.7, [границы](stage-0-v08-active-contact-reset.md) | UNVERIFIED |
-| genesis:fox | Fox | Fox | [Frozen restart/unload/load PASS на 0.7.7](stage-0-v08-lifecycle-077.md); active контакт/reset PASS 16.11 на 0.7.7, [границы](stage-0-v08-active-contact-reset.md) | UNVERIFIED |
-| genesis:hyena | Hyena | Hyena | TODO | UNVERIFIED |
-| genesis:horse | Horse | Horse | TODO | UNVERIFIED |
-| genesis:deer | Deer_Doe, Deer_Stag | Deer_Doe, Model_Deer_Stag | TODO | UNVERIFIED |
-| genesis:antelope | Antelope | Antelope | TODO | UNVERIFIED |
-| genesis:bison | Bison | Bison | TODO | UNVERIFIED |
-| genesis:boar | Boar | Boar | TODO | UNVERIFIED |
-| genesis:mosshorn | Mosshorn, Mosshorn_Plain | Mosshorn, Mosshorn_Plain | TODO | UNVERIFIED |
-| genesis:raven | Raven | Raven | TODO | UNVERIFIED |
-| genesis:owl | Owl_Brown, Owl_Snow | Owl_Brown, Owl_Snow | TODO | UNVERIFIED |
-| genesis:hawk | Hawk | Hawk | TODO | UNVERIFIED |
+| Вид GDD | Model ID в инвентаре | Серверный технический цикл |
+| --- | --- | --- |
+| genesis:wolf | Wolf_Black, Wolf_White | PASS — см. Wolf/Fox ниже |
+| genesis:fox | Fox | PASS — см. Wolf/Fox ниже |
 
-Для **каждой** строки возрастные сигналы ванильного NPC ещё не подтверждены,
-начальный возраст Genesis — UNDECIDED; owner/primaryController/provenance и
-безопасное принятие — UNVERIFIED. Поэтому ни один вид этой матрицей не включён
-в игровой taming. Наличие Role ID не доказывает свободного controller.
-Отсутствие клиентского rig/clip-прогона и авторизации — причины недопуска
-даже для Wolf/Fox. Для остальных десяти видов дополнительно нет живого
-серверного прогона. Взрослый возраст нельзя предполагать по выбранной модели.
+Остальные десять видов — TODO: hyena (Hyena), horse (Horse), deer (Deer_Doe,
+Model_Deer_Stag), antelope (Antelope), bison (Bison), boar (Boar), mosshorn
+(Mosshorn, Mosshorn_Plain), raven (Raven), owl (Owl_Brown, Owl_Snow), hawk (Hawk).
 
-Серверные Frozen сценарии ниже сохранены как свидетельства 0.7.4;
-[повтор restart/unload/load на 0.7.7](stage-0-v08-lifecycle-077.md) принят отдельно,
-как и active контакт/reset и отказы authority/admission.
-[Переход и границы](hytale-0.7.7.md).
+Wolf/Fox: [Frozen restart/unload/load PASS на 0.7.7](stage-0-v08-lifecycle-077.md);
+active контакт/reset PASS 16.11 на 0.7.7, [границы](stage-0-v08-active-contact-reset.md).
+У остальных десяти нет живого прогона.
+
+Допуск каждой строки — UNVERIFIED (возрастные сигналы, начальный возраст
+UNDECIDED, owner/primaryController/provenance — по [аудиту](stage-0-v07-api-audit.md));
+ни один вид не включён в игровой taming. Наличие Role ID не доказывает
+свободного controller; взрослый возраст нельзя предполагать по модели.
+Отсутствие клиентского rig/clip-прогона и авторизации закрывает допуск даже
+для Wolf/Fox.
+
+Серверные Frozen сценарии ниже — свидетельства 0.7.4; [повтор
+restart/unload/load на 0.7.7](stage-0-v08-lifecycle-077.md), active контакт/reset
+и отказы authority/admission приняты отдельно; [переход и границы](hytale-0.7.7.md).
 
 ## Изменения стенда
 
 [RoleProbeProfile](../src/main/java/dev/ifelse/zirion/genesis/prototype/compatibility/RoleProbeProfile.java)
 задаёт закрытые пары source/alias/model и имена команд. Alias каждого волка —
-Variant своего исходного Role ID с пустым Modify. Переход остаётся с
-changeAppearance=false; смена rig, модели или поведения этим не проверяется.
+Variant исходного Role ID с пустым Modify; переход остаётся с
+changeAppearance=false, смена rig/модели/поведения не проверяется.
 
 | Профиль | Команда | Дополнительное Gradle property для UUID |
 | --- | --- | --- |
@@ -53,42 +49,41 @@ changeAppearance=false; смена rig, модели или поведения �
 | wolf_white | genesiswolfwhiteprobe | genesisCompatibilityWolfWhiteEntityId |
 
 Общие флаги — `genesisCompatibilityRoleProbe=true`, точный
-`genesisCompatibilityWorldId`; read-only probe включается отдельно как раньше.
-UUID опциональны по профилям; без UUID профиль не получает изменяющую команду.
-Все заданные UUID проверяются до регистрации: canonical UUID, разные между
-профилями. Ошибка одного не оставляет частично включённый набор команд.
+`genesisCompatibilityWorldId`; read-only probe — отдельно как раньше.
+UUID опциональны по профилям, без UUID профиль не получает изменяющую команду;
+все заданные UUID проверяются до регистрации (canonical, разные между
+профилями), ошибка одного не оставляет частично включённый набор команд.
 
 Формат/ID [RoleProbeMarker](../src/main/java/dev/ifelse/zirion/genesis/prototype/compatibility/RoleProbeMarker.java)
-**не менялся**. Профиль определяется по исходному RoleName в сохранённом baseline.
-Проверка допускает только соответствующую пару source/alias и сверяет профиль
-marker с командой. Snapshot лисицы нельзя использовать для перехода волка;
-другие поля NPC и чужие компоненты по-прежнему сравниваются целиком.
-
-Добавлены четыре JUnit: сохранность codec/snapshot для всех профилей и отказ
-чужим ролям; неизвестные/alias baseline; атомарная проверка конфигурации и
-запрет повторного UUID; точные Reference/Type/пустой Modify упакованных alias.
+**не менялся**. Профиль определяется по исходному RoleName baseline; проверка
+допускает только соответствующую пару source/alias и сверяет профиль marker
+с командой. Snapshot лисицы нельзя использовать для перехода волка; другие
+поля NPC и чужие компоненты сравниваются целиком. Добавлены четыре JUnit:
+codec/snapshot всех профилей и отказ чужим ролям; неизвестные/alias baseline;
+атомарная конфигурация и запрет повторного UUID; точные Reference/Type/пустой
+Modify упакованных alias.
 
 ## Подготовка новых fixture без клиента
 
-Отдельный флаг `-PgenesisCompatibilityCreateFixtures=true` регистрирует только
-консольную `genesisrolefixture <wolf_black|wolf_white> <x> <y> <z> --world <name>`.
-По умолчанию флаг false. Право — `genesis.prototype.compatibility.fixture.create`.
-Мир должен совпасть с явно заданным world UUID; координаты конечные, секция
-существует, генерация запрещена. Загрузка асинхронная с timeout 15 секунд,
-продолжение — в потоке мира, без join/future wait на tick.
+Отдельный флаг `-PgenesisCompatibilityCreateFixtures=true` (по умолчанию false)
+регистрирует только консольную `genesisrolefixture <wolf_black|wolf_white> <x> <y> <z> --world <name>`;
+право — `genesis.prototype.compatibility.fixture.create`. Мир должен совпасть с
+заданным world UUID; координаты конечные, секция существует, генерация
+запрещена. Загрузка асинхронная (timeout 15 секунд), продолжение — в потоке
+мира, без join/future wait на tick.
 
 Вызов нативного NPCPlugin.spawnEntity создаёт **новый** ванильный тестовый NPC
-со свежим UUID и случайным нативным масштабом ModelAsset. Frozen добавляется
-в Holder **до** SPAWN. Чужие/существующие животные не принимаются и не копируются;
-геном/кандидат/питомец/прогресс исследования не создаются. Это администраторская
-подготовка стенда, не игровое рождение или crash-safe транзакция Genesis.
+со свежим UUID и случайным нативным масштабом ModelAsset; Frozen добавляется
+в Holder **до** SPAWN. Чужие/существующие животные не принимаются и не
+копируются; геном/кандидат/питомец/прогресс исследования не создаются. Это
+администраторская подготовка стенда, не игровое рождение и не crash-safe
+транзакция Genesis.
 
-Применяется один attempt на профиль за процесс, резервируется до async-загрузки;
-настроенный профиль/Fox/повторный вызов отклоняются, включая повтор после ошибки.
-Автоспавна/автоповтора нет. После подготовки записать выданные UUID, сохранить
-мир и перезапустить **без флага создания**, с UUID в свойствах профилей.
-Повторная ручная подготовка в новом процессе не является механизмом восстановления.
-
+Один attempt на профиль за процесс (резерв до async-загрузки); настроенный
+профиль/Fox/повторный вызов, включая повтор после ошибки, отклоняются;
+автоспавна/автоповтора нет. После подготовки записать выданные
+UUID, сохранить мир и перезапустить **без флага создания**, с UUID в свойствах
+профилей; повторная ручная подготовка — не механизм восстановления.
 Wolf_White использует ModelAsset с Parent Wolf_Black; runtime разрешил его
 собственный ID. Клиентские текстуры/анимации/геометрия не принимались.
 Сравнение native stats проверяет их сохранность, а не применение статов GDD.
@@ -107,7 +102,7 @@ Fox неизменна. Создание fixture отдельно opt-in и вы
 контракт primaryController/provenance/прав и отказ чужому владельцу, другой
 AI/rig binding и полный snapshot/rollback при отказе add. Runtime AI/timers/
 messaging не восстанавливаются простым сравнением сериализованного Holder.
-Клиентская rig/clip-проверка и решение начального возраста остаются открыты.
-Остальные десять видов проверяются до их игрового включения. Store/CAS/outbox
-и crash recovery требуют этапа 2A; одинаковые данные после normal restart
-не доказывают эти гарантии. 0A/D13 не закрыты.
+Клиентская rig/clip-проверка и решение начального возраста открыты; остальные
+десять видов — до их игрового включения. Store/CAS/outbox и crash recovery —
+этап 2A; одинаковые данные после normal restart не доказывают этих гарантий.
+0A/D13 не закрыты.
