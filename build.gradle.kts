@@ -52,6 +52,18 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
 
+val pythonExecutable = providers.gradleProperty("pythonExecutable").getOrElse("python3")
+val generatedCatalogs = layout.buildDirectory.dir("gdd-catalogs")
+val materializeGddCatalogs = tasks.register<Exec>("materializeGddCatalogs") {
+    group = "build"
+    description = "Expands authoring JSON into the versioned GDD catalog files."
+    inputs.files(fileTree("specs") { include("*.json") })
+    inputs.file("tools/materialize_gdd.py")
+    outputs.dir(generatedCatalogs)
+    commandLine(pythonExecutable, "-B", "tools/materialize_gdd.py",
+        "--output", generatedCatalogs.get().asFile.absolutePath)
+}
+
 tasks.processResources {
     val metadata = mapOf(
         "modVersion" to modVersion,
@@ -60,10 +72,7 @@ tasks.processResources {
     )
     inputs.properties(metadata)
     filesMatching("manifest.json") { expand(metadata) }
-    from(layout.projectDirectory.dir("specs")) {
-        include("Genesis_GDD_v0.7_Gene_Schema_v2.json", "Genesis_GDD_v0.7_Morphology_Set_v2.json",
-            "Genesis_GDD_v0.8_Server_Config.json", "Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json",
-            "Genesis_GDD_v0.8_Content_Catalog_v1.json", "Genesis_v0.7_Stage_10_Expression_Rules_v2.json", "Genesis_GDD_v0.8_Gameplay_Rules.json")
+    from(materializeGddCatalogs) {
         into("genesis/catalogs/v0.8")
     }
 }
@@ -89,9 +98,8 @@ tasks.test {
     systemProperty("genesis.pluginJar", pluginJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("genesis.hytaleVersion", hytaleVersion)
     systemProperty("genesis.testRuntimeClasspath", sourceSets.test.get().runtimeClasspath.asPath)
-    val gddDirectory = layout.projectDirectory.dir("specs")
-    inputs.files(fileTree(gddDirectory) { include("*.json") })
-    systemProperty("genesis.gddDirectory", gddDirectory.asFile.absolutePath)
+    inputs.files(materializeGddCatalogs)
+    systemProperty("genesis.gddDirectory", generatedCatalogs.get().asFile.absolutePath)
 }
 
 val verifyPluginJar = tasks.register("verifyPluginJar") {
@@ -186,10 +194,7 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
 
 tasks.check { dependsOn(verifyPluginJar) }
 
-// Optional development audits: Python is not a build or runtime dependency of Genesis.
 // verifyGddCatalogs intentionally fails on inconsistent design sources, including known conflicts.
-val pythonExecutable = providers.gradleProperty("pythonExecutable").getOrElse("python3")
-
 tasks.register<Exec>("testGddCatalogValidator") {
     group = "verification"
     description = "Tests the read-only v0.8 design catalog validator (requires Python 3.10+)."
@@ -207,14 +212,16 @@ tasks.register<Exec>("verifyGddCatalogs") {
 
 // Build the supplied design archive outside the reference staging directory.
 val packageGddReference = tasks.register<Zip>("packageGddReference") {
-    from("specs") { include("*.json", "*.md", "*.py") }
+    from("specs") { include("*.md", "*.py") }
+    from(materializeGddCatalogs)
     destinationDirectory.set(layout.buildDirectory.dir("gdd-package"))
     archiveFileName.set("Genesis_GDD_v0.8_Package.zip")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
 val stageGddReference = tasks.register<Sync>("stageGddReference") {
-    from("specs") { include("*.json", "*.md", "*.py") }
+    from("specs") { include("*.md", "*.py") }
+    from(materializeGddCatalogs)
     from(packageGddReference.flatMap { it.archiveFile })
     into(layout.buildDirectory.dir("gdd-v0.8"))
 }

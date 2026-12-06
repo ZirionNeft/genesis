@@ -1,14 +1,14 @@
 # Genesis — Game & Technical Specification v0.8 (EN)
 
-**EN is a generated copy.** The single handwritten normative source is
-[Genesis_GDD_RU_v0.8.md](Genesis_GDD_RU_v0.8.md); the normative JSON catalogs
-in `specs/` apply alongside it. This file previously held a manual English
-translation of the same content (content-equivalence verified 16.11.2026,
-structure test passed); the full text is preserved in git history and the
-local archive.
+<!-- en-on-demand -->
 
-Generate the English version on demand from the RU source, then verify it
-against the RU sections, the JSON catalogs and the terminology of
-`Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json` (`name.en`): the
-structure test alone does not prove semantic parity of the translation.
-Normative game values and contracts live in RU v0.8 + the seven JSON files.
+The [Russian GDD](Genesis_GDD_RU_v0.8.md) and its JSON definitions are the
+normative sources. The previous English translation is available in Git history.
+
+For an English delivery, translate the current Russian GDD into the delivery
+directory. Preserve sections 1–25, IDs, formulas, numbers and examples; use
+`name.en` from the [hybrid graph](Genesis_v0.7_Stage_02_Initial_Hybrid_Graph_v1.json)
+and verify each section against the Russian source and the catalogs. Record the
+source Git revision. In a reference package containing the translation, replace
+this notice with the translated file; its headings and action IDs are checked by
+the reference suite. The translation remains a derived document.

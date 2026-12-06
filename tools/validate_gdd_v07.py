@@ -16,6 +16,8 @@ from pathlib import Path
 import re
 import sys
 
+from materialize_gdd import read_document
+
 
 FILES = {
     "schema": "Genesis_GDD_v0.7_Gene_Schema_v2.json",
@@ -520,17 +522,13 @@ def finite_float(value):
 def load_documents(directory):
     documents, issues = {}, []
     for key, filename in FILES.items():
-        path = directory / filename
         try:
-            with path.open("rb") as source:
-                raw = source.read(MAX_FILE_BYTES + 1)
-            if len(raw) > MAX_FILE_BYTES:
-                raise ValueError("Design document exceeds 2 MiB limit")
+            raw = read_document(directory, filename, MAX_FILE_BYTES)
             documents[key] = json.loads(raw.decode("utf-8"), object_pairs_hook=reject_duplicate_keys,
                                         parse_constant=reject_constant, parse_float=finite_float)
             # Reject unpaired surrogate escapes even in descriptive/unknown fields.
             json.dumps(documents[key], ensure_ascii=False, allow_nan=False).encode("utf-8")
-        except (OSError, ValueError, UnicodeError, RecursionError) as error:
+        except (OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as error:
             issues.append(Issue(filename + "#", "INPUT", str(error)))
     return documents, issues
 
@@ -542,8 +540,8 @@ def validate_directory(directory):
     report = Validator(documents).run()
     try:
         expected = Node(documents["config"], FILES["config"] + "#")["gameplayRules"]["sha256"].string()
-        actual = hashlib.sha256((Path(directory) / FILES["gameplay"]).read_bytes()).hexdigest()
-    except (InvalidDocument, OSError):
+        actual = hashlib.sha256(read_document(Path(directory), FILES["gameplay"], MAX_FILE_BYTES)).hexdigest()
+    except (InvalidDocument, OSError, ValueError, KeyError, TypeError):
         return report if not report.valid else Report((Issue(FILES["gameplay"] + "#", "INPUT", "Cannot verify gameplay digest"),), report.counts)
     if expected != actual:
         return Report(tuple(sorted((*report.issues, Issue(FILES["config"] + "#/gameplayRules/sha256",

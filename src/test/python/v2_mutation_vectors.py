@@ -3,10 +3,7 @@
 from fractions import Fraction
 import hashlib
 import json
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[3]
-SPECS = ROOT / "specs"
+from gdd_documents import ROOT, read
 
 
 class Random48:
@@ -31,11 +28,11 @@ class Random48:
 
 
 def generate(legacy=False):
-    content = json.loads((SPECS / "Genesis_GDD_v0.8_Content_Catalog_v1.json").read_text())
-    config = json.loads((SPECS / "Genesis_GDD_v0.8_Server_Config.json").read_text())
+    content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
+    config = read("Genesis_GDD_v0.8_Server_Config.json")
     definitions = sorted(content["mutations"], key=lambda row: row["id"])
     categories = (["cosmetic", "physiological", "behavioral", "magical"] if legacy else
-                  json.loads((SPECS / "Genesis_GDD_v0.8_Gameplay_Rules.json").read_text())["breeding"]["mutation"]["categoriesOrder"])
+                  read("Genesis_GDD_v0.8_Gameplay_Rules.json")["breeding"]["mutation"]["categoriesOrder"])
 
     def mutate(genome, seed, tier="base"):
         rng = Random48(seed)

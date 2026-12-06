@@ -1,4 +1,14 @@
 {
+  "$formNotes": {
+    "founder": {
+      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2",
+      "statsInterpretation": "founder reference stats: sole physiological baseline source"
+    },
+    "hybrid": {
+      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+    }
+  },
   "catalogVersion": "genesis:balance-content-v1",
   "authority": "design proposal; balance hypotheses pending Hytale integration and playtest",
   "units": {
@@ -43,8 +53,8 @@
         "ru": "+2 блока к радиусу перехвата угрозы",
         "en": "+2 blocks interception radius"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2",
-      "statsInterpretation": "founder reference stats: sole physiological baseline source"
+      "baseFormula": "$formNotes#/founder/baseFormula",
+      "statsInterpretation": "$formNotes#/founder/statsInterpretation"
     },
     {
       "familyId": "genesis:canids",
@@ -77,7 +87,7 @@
         "ru": "+3% скорость вне боя",
         "en": "+3% out-of-combat speed"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:canids",
@@ -110,7 +120,7 @@
         "ru": "−8% длительность ошеломления",
         "en": "−8% stagger duration"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:runners",
@@ -143,7 +153,7 @@
         "ru": "−8% расхода выносливости при езде",
         "en": "−8% mounted stamina drain"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:runners",
@@ -176,7 +186,7 @@
         "ru": "+2 блока обнаружения после 2 с без движения",
         "en": "+2 sense range after 2s stillness"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:runners",
@@ -208,7 +218,7 @@
         "ru": "+5% высота прыжка",
         "en": "+5% jump height"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:heavies",
@@ -241,7 +251,7 @@
         "ru": "−5% урона от первой атаки при перехвате",
         "en": "−5% first intercepted hit damage"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:heavies",
@@ -274,7 +284,7 @@
         "ru": "+4% скорость при преследовании цели",
         "en": "+4% speed while pursuing target"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:heavies",
@@ -308,7 +318,7 @@
         "ru": "+2 слота груза в подходящем rig",
         "en": "+2 cargo slots on suitable rig"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:avians",
@@ -340,7 +350,7 @@
         "ru": "+2 блока дистанции маркировки",
         "en": "+2 blocks mark distance"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:avians",
@@ -372,7 +382,7 @@
         "ru": "+3 блока ночного обнаружения",
         "en": "+3 blocks nighttime detection"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:avians",
@@ -404,7 +414,7 @@
         "ru": "+3% скорость полёта вне боя",
         "en": "+3% out-of-combat flight speed"
       },
-      "baseFormula": "immutable original founder species baseStats: sole sources used by expression v2"
+      "baseFormula": "$formNotes#/founder/baseFormula"
     },
     {
       "familyId": "genesis:canids",
@@ -433,13 +443,13 @@
         "wolf",
         "fox"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+2 блока поиска во время движения",
         "en": "+2 sense range while moving"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:canids",
@@ -468,13 +478,13 @@
         "wolf",
         "hyena"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "guard",
         "ru": "+5% снижение урона на 3 с после перехвата (CD 30 с)",
         "en": "+5% damage reduction for 3s after intercept (30s CD)"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:canids",
@@ -502,13 +512,13 @@
         "fox",
         "hyena"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "hunter",
         "ru": "−10% задержка смены цели",
         "en": "−10% retarget delay"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:canids",
@@ -538,13 +548,13 @@
         "fox",
         "hyena"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+1 блок радиуса поиска и −2% расход выносливости",
         "en": "+1 sense and −2% stamina drain"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:runners",
@@ -573,13 +583,13 @@
         "horse",
         "deer"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "mount",
         "ru": "−5% расхода выносливости на неровной местности",
         "en": "−5% rough-terrain stamina drain"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:runners",
@@ -607,13 +617,13 @@
         "horse",
         "antelope"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "mount",
         "ru": "+3% скорость на ровной дороге",
         "en": "+3% speed on level terrain"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:runners",
@@ -641,13 +651,13 @@
         "deer",
         "antelope"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+1 блок радиуса и +3% высота прыжка",
         "en": "+1 sense and +3% jump height"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:runners",
@@ -677,13 +687,13 @@
         "deer",
         "antelope"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "mount",
         "ru": "−4% расхода выносливости и +1 блок обзора",
         "en": "−4% mounted stamina drain and +1 sense"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:heavies",
@@ -712,13 +722,13 @@
         "bison",
         "boar"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "guard",
         "ru": "+5% сопротивление отбрасыванию",
         "en": "+5% knockback resistance"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:heavies",
@@ -747,13 +757,13 @@
         "bison",
         "mosshorn"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "hauler",
         "ru": "+1 слот груза и −3% расход при полном грузе",
         "en": "+1 cargo slot and −3% full-load stamina cost"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:heavies",
@@ -782,13 +792,13 @@
         "boar",
         "mosshorn"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "producer",
         "ru": "+5% скорость активного цикла производства",
         "en": "+5% active production-cycle speed"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:heavies",
@@ -818,13 +828,13 @@
         "boar",
         "mosshorn"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "hauler",
         "ru": "+1 слот груза и +3% сопротивление отбрасыванию",
         "en": "+1 cargo slot and +3% knockback resistance"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:avians",
@@ -852,13 +862,13 @@
         "raven",
         "owl"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+2 блока радиуса в сумерках",
         "en": "+2 sense radius at dusk"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:avians",
@@ -886,13 +896,13 @@
         "raven",
         "hawk"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+4% скорость разведывательного полёта",
         "en": "+4% scouting-flight speed"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:avians",
@@ -921,13 +931,13 @@
         "owl",
         "hawk"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "hunter",
         "ru": "−8% время подготовки пикирования",
         "en": "−8% dive preparation time"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     },
     {
       "familyId": "genesis:avians",
@@ -956,13 +966,13 @@
         "owl",
         "hawk"
       ],
-      "baseFormula": "neutral v2 preview only: founding species average weighted by six HERITAGE copies; not fixed by historical formId",
+      "baseFormula": "$formNotes#/hybrid/baseFormula",
       "signaturePassive": {
         "requiredRole": "scout",
         "ru": "+2 блока ночной разведки и −2% расход полёта",
         "en": "+2 nighttime scouting radius, −2% flight stamina cost"
       },
-      "statsInterpretation": "worked example for canonical equal founder mix, not the base stat input for a descendant"
+      "statsInterpretation": "$formNotes#/hybrid/statsInterpretation"
     }
   ],
   "genes": [
@@ -1645,40 +1655,21 @@
   "mutationRules": {
     "eligibleOnly": true,
     "maxMutationEventsPerChild": 1,
-    "categoryProbabilityByTier": {
-      "base": {
-        "cosmetic": 0.05,
-        "physiological": 0.045,
-        "behavioral": 0.025,
-        "magical": 0.06
-      },
-      "discovery": {
-        "cosmetic": 0.05,
-        "physiological": 0.045,
-        "behavioral": 0.025,
-        "magical": 0.12
-      },
-      "mastery": {
-        "cosmetic": 0.05,
-        "physiological": 0.045,
-        "behavioral": 0.025,
-        "magical": 0.22
-      }
-    },
+    "categoryProbabilityByTier": "$config#/genetics/mutation/probabilityByTier",
     "guarantee": {
       "tier": "mastery",
-      "maxEligibleSuccessesWithoutFirstMagicalMutation": 7,
+      "maxEligibleSuccessesWithoutFirstMagicalMutation": "$config#/genetics/mutation/arcaneFocus/firstDiscoveryGuaranteeEligibleSuccessfulBirths",
       "oncePerPlayerFamily": true,
       "condition": "post-inheritance ARCANA quiet/quiet, focused mastery breeding, first discovery not yet awarded"
     },
     "inheritanceAffectedByMinigame": false
   },
   "geneticStatMultipliersCap": {
-    "min": 0.75,
-    "max": 1.35
+    "min": "$config#/balance/geneticStatMultiplierMin",
+    "max": "$config#/balance/geneticStatMultiplierMax"
   },
-  "rolesMaxActiveLearned": 2,
-  "maxInnateActive": 1,
+  "rolesMaxActiveLearned": "$config#/progression/roleSkillSlots",
+  "maxInnateActive": "$config#/balance/maxInnateActiveSpells",
   "familyGeneDefinitions": {
     "HORN_FORM": {
       "families": [
@@ -1788,8 +1779,8 @@
     }
   ],
   "wildAffinityHypotheses": {
-    "ordinaryCandidateArcanaAwakeProbability": 0.03,
-    "affinityTaggedCandidateArcanaAwakeProbability": 0.12,
+    "ordinaryCandidateArcanaAwakeProbability": "$config#/genetics/wildArcana/ordinaryCandidateRate",
+    "affinityTaggedCandidateArcanaAwakeProbability": "$config#/genetics/wildArcana/affinityCandidateRate",
     "status": "assumption, not measured availability of vanilla NPCs; seed distribution pinned per candidate"
   },
   "onboarding": {
@@ -1800,11 +1791,11 @@
     "hideUnmetUnsupportedSteps": true
   },
   "lifeSparks": {
-    "initialCradleCapacity": 16,
-    "upgradedCradleCapacity": 48,
-    "dispersalRefundRate": 0,
-    "unknownTraitsDefault": "KEEP",
-    "noveltyResearchCredit": "one per distinct discovered expressed trait per player/family/ruleset; never per discarded duplicate"
+    "initialCradleCapacity": "$config#/lifeSparks/initialCradleCapacity",
+    "upgradedCradleCapacity": "$config#/lifeSparks/upgradedCradleCapacity",
+    "dispersalRefundRate": "$config#/lifeSparks/dispersalRefundRate",
+    "unknownTraitsDefault": "$config#/lifeSparks/unknownTraitsDefault",
+    "noveltyResearchCredit": "$config#/lifeSparks/noveltyResearchCredit"
   },
   "research": {
     "tier0": "base",
