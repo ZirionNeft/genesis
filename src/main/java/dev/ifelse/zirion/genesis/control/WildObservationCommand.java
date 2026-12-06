@@ -44,6 +44,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -61,35 +63,60 @@ final class WildObservationCommand extends AbstractPlayerCommand {
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
     private final SecureRandom seeds = new SecureRandom();
     private final Map<UUID, Target> active = new ConcurrentHashMap<>();
+    private record ProgressKey(UUID actor, NpcIdentity npc) {}
+    private record SavedProgress(double fraction, long updatedNanos) {}
+    private final Map<ProgressKey, SavedProgress> interrupted = new ConcurrentHashMap<>();
     private enum Action { OBSERVE, SCAN, CARD, FILTER, CODE, FAMILY }
 
     private record Target(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                           Request request, ObservableCanid canid, ConfigurationRuntime.Snapshot config,
                           StorageRuntime backend, boolean research) {}
 
-    // Progress accrues at two thirds speed for time spent observing a sleeping target.
+    // Fraction is accumulated only while actively observing; elapsed wall time between attempts is excluded.
     static final class Progress {
-        private final long durationNanos;
         private long lastSample;
         private double fraction;
         private int reported;
-        private boolean asleep;
+        private List<String> clues = List.of();
 
-        Progress(long started, long durationNanos, boolean asleep) {
+        Progress(long started) {
             this.lastSample = started;
-            this.durationNanos = durationNanos;
-            this.asleep = asleep;
         }
 
-        int update(long now, boolean sleeping) {
-            fraction += (double) (now - lastSample) / durationNanos * (asleep ? 2.0 / 3 : 1.0);
+        void resume(double saved, List<String> hints) {
+            fraction = Math.max(0, Math.min(saved, .999999));
+            reported = (int) Math.floor(fraction * 4);
+            clues = List.copyOf(hints);
+        }
+
+        int update(long now, double distance, double maxRange, WildObservationPage.Cue cue) {
+            double elapsed = Math.max(0, now - lastSample);
+            double seconds = observationSeconds(distance, maxRange) * observationFactor(cue);
+            fraction = Math.min(1, fraction + elapsed / TimeUnit.SECONDS.toNanos(1) / seconds);
             lastSample = now;
-            asleep = sleeping;
             int step = (int) Math.min(4, Math.floor(fraction * 4 + 1e-9));
             if (step <= reported) return 0;
             reported = step;
             return step * 25;
         }
+    }
+
+    static double observationSeconds(double distance, double maximumRange) {
+        if (!Double.isFinite(distance) || !Double.isFinite(maximumRange)) return 12;
+        double span = Math.max(1, maximumRange - 5);
+        return 2 + 10 * Math.max(0, Math.min(1, (distance - 5) / span));
+    }
+
+    static double observationFactor(WildObservationPage.Cue cue) {
+        return switch (cue) {
+            case RESTING -> .75;
+            case ALERT, SEARCHING, FLEEING, COMBAT -> 1.25;
+            default -> 1;
+        };
+    }
+
+    private static ProgressKey progressKey(Target target) {
+        return new ProgressKey(target.actor().getUuid(), target.request().npc());
     }
 
     WildObservationCommand(NpcControlRuntime control, Supplier<StorageRuntime> storage,
@@ -174,10 +201,6 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             report(feedback, "wildUnverified");
             return;
         }
-        if (cue(selection) == WildObservationPage.Cue.COMBAT) {
-            report(feedback, "combat");
-            return;
-        }
         if (!valid(selection)) {
             report(feedback, "denied");
             return;
@@ -198,10 +221,14 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             return;
         }
         if (!research) {
-            boolean sleeping = cue(selection) == WildObservationPage.Cue.RESTING;
-            report(feedback, sleeping ? "startedSleeping" : "started");
-            var rules = config.catalogs().gameplayRules().observation();
-            tick(feedback, selection, new Progress(System.nanoTime(), rules.duration().toNanos(), sleeping));
+            report(feedback, "started");
+            long now = System.nanoTime();
+            var saved = interrupted.remove(progressKey(selection));
+            var clues = new ArrayList<>(List.of("species", "traits", "behaviour"));
+            Collections.shuffle(clues);
+            var progress = new Progress(now);
+            progress.resume(saved == null ? 0 : saved.fraction(), clues);
+            tick(feedback, selection, progress);
             return;
         }
         prepareResearch(feedback, selection, action, filter);
@@ -219,12 +246,31 @@ final class WildObservationCommand extends AbstractPlayerCommand {
     private void tick(Consumer<Message> feedback, Target target, Progress progress) {
         if (!current(target)) return;
         if (!valid(target)) {
+            if (progress.fraction > 0) {
+                if (interrupted.size() >= 4096) interrupted.entrySet().stream()
+                        .min(Map.Entry.comparingByValue((a, b) -> Long.compare(a.updatedNanos(), b.updatedNanos())))
+                        .ifPresent(entry -> interrupted.remove(entry.getKey(), entry.getValue()));
+                interrupted.put(progressKey(target), new SavedProgress(progress.fraction, System.nanoTime()));
+            }
             finish(feedback, target, "interrupted");
             return;
         }
-        int percent = progress.update(System.nanoTime(), cue(target) == WildObservationPage.Cue.RESTING);
+        double distance = ReleasedWolfContact.distance(target.store(), target.target(), target.actor().getReference());
+        int percent = progress.update(System.nanoTime(), distance, wildRange(target.config().catalogs().gameplayRules()),
+                cue(target));
         if (percent > 0 && percent < 100) {
-            feedback.accept(Message.translation("server.genesis.observe.progress").param("percent", percent));
+            String clue = progress.clues.get(percent / 25 - 1);
+            var model = target.store().getComponent(target.target(), ModelComponent.getComponentType());
+            boolean recognizable = model != null && model.getModel() != null
+                    && target.canid().role().equals(model.getModel().getModelAssetId())
+                    && (target.canid().texture() == null || target.canid().texture().equals(model.getModel().getTexture()));
+            String value = switch (clue) {
+                case "species" -> target.canid().cardKey();
+                case "traits" -> recognizable ? target.canid().traitsKey() : "unknownTraits";
+                default -> "cue." + cue(target).key;
+            };
+            feedback.accept(Message.translation("server.genesis.observe.clue." + clue)
+                    .param("value", Message.translation("server.genesis.observe.card." + value)));
         }
         if (percent < 100) {
             target.world().scheduleAfter(() -> tick(feedback, target, progress), 250, TimeUnit.MILLISECONDS);
@@ -432,7 +478,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                 && store.getComponent(actor.getReference(), DeathComponent.getComponentType()) == null
                 && target.equals(observation.world().getEntityStore().getRefFromUUID(request.npc().entityId()))
                 && eligibleWild(observation)
-                && eligible(cue(observation))
+                && eligibleForObservation(observation)
                 && ReleasedWolfContact.distance(store, target, actor.getReference()) <= range
                 && target.equals(TargetUtil.getTargetEntity(actor.getReference(), range, store));
     }
@@ -444,6 +490,23 @@ final class WildObservationCommand extends AbstractPlayerCommand {
 
     static boolean eligible(WildObservationPage.Cue cue) {
         return cue != WildObservationPage.Cue.COMBAT && cue != WildObservationPage.Cue.UNKNOWN;
+    }
+
+    private static boolean eligibleForObservation(Target observation) {
+        var cue = cue(observation);
+        if (cue == WildObservationPage.Cue.UNKNOWN) return false;
+        if (observation.research()) return eligible(cue);
+        var marked = observation.store().getComponent(observation.target(), MarkedEntitySupport.getComponentType());
+        if (marked == null) return false;
+        var locked = marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
+        if (locked != null && (!locked.isValid() || locked.getStore() != observation.store())) return false;
+        return observationTargetAllowed(cue, locked != null,
+                locked != null && locked.equals(observation.actor().getReference()));
+    }
+
+    static boolean observationTargetAllowed(WildObservationPage.Cue cue, boolean hasTarget, boolean targetsObserver) {
+        if (cue == WildObservationPage.Cue.UNKNOWN || targetsObserver) return false;
+        return cue != WildObservationPage.Cue.COMBAT || hasTarget;
     }
 
     static boolean unnoticed(WildObservationPage.Cue cue, Ref<EntityStore> observer,
@@ -471,5 +534,5 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         feedback.accept(Message.translation("server.genesis.observe." + result));
     }
 
-    void close() { active.clear(); }
+    void close() { active.clear(); interrupted.clear(); }
 }

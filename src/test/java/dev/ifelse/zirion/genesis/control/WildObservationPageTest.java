@@ -73,23 +73,24 @@ class WildObservationPageTest {
     }
 
     @Test
-    void sleepingObservationTakesHalfAgainAsLongAndEmitsMonotonicMilestones() {
-        var awake = new WildObservationCommand.Progress(0, 8_000, false);
-        assertEquals(25, awake.update(2_000, false));
-        assertEquals(0, awake.update(3_000, false));
-        assertEquals(50, awake.update(4_000, false));
-        assertEquals(100, awake.update(8_000, false));
-
-        var asleep = new WildObservationCommand.Progress(0, 8_000, true);
-        assertEquals(25, asleep.update(3_000, true));
-        assertEquals(50, asleep.update(8_000, true));
-        assertEquals(75, asleep.update(9_000, true));
-        assertEquals(100, asleep.update(12_000, true));
-
-        var mixed = new WildObservationCommand.Progress(0, 8_000, false);
-        assertEquals(50, mixed.update(4_000, true));
-        assertEquals(75, mixed.update(7_000, true));
-        assertEquals(100, mixed.update(10_000, false));
+    void distanceBasedObservationHasClampedBoundsAndRetainsProgress() {
+        assertEquals(2.0, WildObservationCommand.observationSeconds(0, 25));
+        assertEquals(2.0, WildObservationCommand.observationSeconds(5, 25));
+        assertEquals(7.0, WildObservationCommand.observationSeconds(15, 25));
+        assertEquals(12.0, WildObservationCommand.observationSeconds(25, 25));
+        assertEquals(12.0, WildObservationCommand.observationSeconds(100, 25));
+        var progress = new WildObservationCommand.Progress(0);
+        progress.resume(.5, List.of("species", "traits", "behaviour"));
+        assertEquals(75, progress.update(500_000_000L, 5, 25, Cue.CALM));
+        assertEquals(100, progress.update(1_000_000_000L, 5, 25, Cue.CALM));
+        assertEquals(.75, WildObservationCommand.observationFactor(Cue.RESTING));
+        assertEquals(1.25, WildObservationCommand.observationFactor(Cue.ALERT));
+        assertEquals(1.25, WildObservationCommand.observationFactor(Cue.COMBAT));
+        assertEquals(1.0, WildObservationCommand.observationFactor(Cue.CALM));
+        assertTrue(WildObservationCommand.observationTargetAllowed(Cue.COMBAT, true, false));
+        assertFalse(WildObservationCommand.observationTargetAllowed(Cue.COMBAT, true, true));
+        assertFalse(WildObservationCommand.observationTargetAllowed(Cue.COMBAT, false, false));
+        assertFalse(WildObservationCommand.observationTargetAllowed(Cue.UNKNOWN, true, false));
     }
 
     @Test

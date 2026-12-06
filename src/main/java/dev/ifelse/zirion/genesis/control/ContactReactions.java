@@ -40,7 +40,7 @@ final class ContactReactions {
     static String particle(TamingResolver.Turn turn) {
         return switch (turn.band()) {
             case SUCCESS -> "Hearts";
-            case SAFE -> "Question_Subtle";
+            case SAFE -> null;
             case MISMATCH -> "Alerted";
         };
     }
@@ -69,7 +69,8 @@ final class ContactReactions {
         var model = store.getComponent(npc, ModelComponent.getComponentType());
         var transform = store.getComponent(npc, TransformComponent.getComponentType());
         if (entity == null || entity.getRoleName() == null || model == null || model.getModel() == null || transform == null) return;
-        ParticleUtil.spawnParticleEffect(particle(turn), new Vector3d(transform.getPosition())
+        var reaction = particle(turn);
+        if (reaction != null) ParticleUtil.spawnParticleEffect(reaction, new Vector3d(transform.getPosition())
                 .add(0, model.getModel().getEyeHeight() + 0.3, 0), store);
         if (turn.after().outcome() != TamingResolver.Outcome.ACTIVE || !PredatorFoodCue.idle(npc, store)) return;
         var animation = animalAnimation(turn, entity.getRoleName());
