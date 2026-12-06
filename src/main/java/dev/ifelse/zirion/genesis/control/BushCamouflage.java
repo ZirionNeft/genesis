@@ -16,12 +16,18 @@ import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
 import com.hypixel.hytale.protocol.InteractionType;
 import com.hypixel.hytale.protocol.ItemArmorSlot;
+import com.hypixel.hytale.protocol.MovementStates;
+import com.hypixel.hytale.protocol.MovementStatesUpdate;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.asset.type.entityeffect.config.EntityEffect;
 import com.hypixel.hytale.server.core.asset.type.entityeffect.config.RemovalBehavior;
 import com.hypixel.hytale.server.core.entity.damage.DamageDataComponent;
 import com.hypixel.hytale.server.core.entity.effect.EffectControllerComponent;
 import com.hypixel.hytale.server.core.entity.entities.Player;
+import com.hypixel.hytale.server.core.entity.entities.player.hud.CustomUIHud;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesSystems;
+import com.hypixel.hytale.server.core.modules.entity.tracker.EntityTrackerSystems;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.modules.interaction.Interactions;
 import com.hypixel.hytale.server.core.modules.time.TimeResource;
@@ -36,6 +42,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.NotificationUtil;
+import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -48,19 +55,23 @@ final class BushCamouflage implements AutoCloseable {
     private static final String ITEM = "Genesis_Bushes";
     private static final String HOTKEY = "Root_Genesis_Bush_Stealth";
     private static final String EFFECT = "Genesis_Bush_Stealth";
-    private static final double PASSIVE_RANGE_SQUARED = 8 * 8;
+    private static final String HINT = "genesis:bush_stealth_hint";
     private static final double ACTIVE_RANGE_SQUARED = 4 * 4;
 
     // Presence means equipped. The value indicates whether the active mode was explicitly entered.
     private final Map<Store<EntityStore>, Map<Ref<EntityStore>, Boolean>> wearers = new ConcurrentHashMap<>();
+    private final Set<Ref<EntityStore>> displayedCrouching = ConcurrentHashMap.newKeySet();
+    private final NativeBushDetection detection;
     private volatile boolean closed;
 
     BushCamouflage(JavaPlugin plugin) {
         var registry = plugin.getEntityStoreRegistry();
         registry.registerSystem(new EquipmentTick());
+        registry.registerSystem(new CrouchAppearance());
         registry.registerSystem(new PlayerRemoval());
         registry.registerSystem(new ActionStart());
         registry.registerSystem(new DamageTaken());
+        detection = new NativeBushDetection(plugin, this);
     }
 
     /** Native E falls through to this root only when no item or rune ability owns the key. */
@@ -142,21 +153,51 @@ final class BushCamouflage implements AutoCloseable {
         }
     }
 
+    private static void syncHint(Store<EntityStore> store, Ref<EntityStore> ref, boolean show) {
+        var player = store.getComponent(ref, Player.getComponentType());
+        var actor = store.getComponent(ref, PlayerRef.getComponentType());
+        if (player == null || actor == null) return;
+        var huds = player.getHudManager();
+        var current = huds.getCustomHud(HINT);
+        if (show && current == null) huds.addCustomHud(actor, new StealthHint(actor));
+        else if (!show && current instanceof StealthHint) huds.removeCustomHud(actor, HINT);
+    }
+
+    private static final class StealthHint extends CustomUIHud {
+        StealthHint(PlayerRef player) { super(player, HINT); }
+        @Override protected void build(UICommandBuilder builder) {
+            builder.append("Genesis/BushStealthHint.ui");
+            builder.set("#Hint.Text", Message.translation("server.genesis.stealth.hint"));
+        }
+    }
+
+    static boolean showHint(boolean equipped, boolean free, String current) {
+        return equipped && free && (current == null || HOTKEY.equals(current));
+    }
+
     boolean hasWearers(Store<EntityStore> store) {
         return !closed && wearers.containsKey(store);
     }
 
-    boolean conceals(Store<EntityStore> store, Ref<EntityStore> npc, Ref<EntityStore> actor, boolean detected) {
-        if (closed || actor == null || !actor.isValid() || actor.getStore() != store) return false;
-        var players = wearers.get(store);
-        var active = players == null ? null : players.get(actor);
-        if (active == null || !equipped(store, actor)) return false;
-        return hiddenAt(active, detected, ReleasedWolfContact.distanceSquared(store, npc, actor));
+    boolean hasActiveWearers(Store<EntityStore> store) {
+        var players = closed ? null : wearers.get(store);
+        return players != null && players.containsValue(true);
     }
 
-    static boolean hiddenAt(boolean active, boolean detected, double distanceSquared) {
-        if (!Double.isFinite(distanceSquared)) return false;
-        return active ? distanceSquared > ACTIVE_RANGE_SQUARED : !detected && distanceSquared > PASSIVE_RANGE_SQUARED;
+    boolean wearsBush(Store<EntityStore> store, Ref<EntityStore> actor) {
+        var players = closed ? null : wearers.get(store);
+        return players != null && players.containsKey(actor) && equipped(store, actor);
+    }
+
+    boolean concealsActively(Store<EntityStore> store, Ref<EntityStore> npc, Ref<EntityStore> actor) {
+        if (closed || actor == null || !actor.isValid() || actor.getStore() != store) return false;
+        var players = wearers.get(store);
+        return players != null && Boolean.TRUE.equals(players.get(actor)) && equipped(store, actor)
+                && outsideActiveRange(ReleasedWolfContact.distanceSquared(store, npc, actor));
+    }
+
+    static boolean outsideActiveRange(double distanceSquared) {
+        return Double.isFinite(distanceSquared) && distanceSquared > ACTIVE_RANGE_SQUARED;
     }
 
     static boolean breaksStealth(InteractionType type) {
@@ -205,11 +246,48 @@ final class BushCamouflage implements AutoCloseable {
         });
     }
 
+    /** Override only observer packets; never modify the owner's movement, collision or input state. */
+    private final class CrouchAppearance extends EntityTickingSystem<EntityStore> {
+        @Override public Query<EntityStore> getQuery() {
+            return Query.and(PlayerRef.getComponentType(), MovementStatesComponent.getComponentType(),
+                    EntityTrackerSystems.Visible.getComponentType());
+        }
+        @Override public SystemGroup<EntityStore> getGroup() { return EntityTrackerSystems.QUEUE_UPDATE_GROUP; }
+        @Override public Set<Dependency<EntityStore>> getDependencies() {
+            return Set.of(new SystemDependency<>(Order.AFTER, MovementStatesSystems.TickingSystem.class));
+        }
+        @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
+
+        @Override public void tick(float dt, int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
+                                   CommandBuffer<EntityStore> buffer) {
+            var ref = chunk.getReferenceTo(index);
+            var players = wearers.get(store);
+            boolean active = !closed && players != null && Boolean.TRUE.equals(players.get(ref));
+            boolean wasShown = displayedCrouching.contains(ref);
+            if (!active && !wasShown) return;
+            var original = chunk.getComponent(index, MovementStatesComponent.getComponentType()).getMovementStates();
+            if (original == null) return;
+            var state = new MovementStates(original);
+            if (active) {
+                state.crouching = true;
+                state.sprinting = false;
+                displayedCrouching.add(ref);
+            } else {
+                displayedCrouching.remove(ref);
+            }
+            var update = new MovementStatesUpdate(state);
+            var visible = chunk.getComponent(index, EntityTrackerSystems.Visible.getComponentType());
+            visible.visibleTo.forEach((viewer, target) -> {
+                if (!ref.equals(viewer)) target.queueUpdate(ref, update);
+            });
+        }
+    }
+
     private static void notify(PlayerRef actor, String key) {
         NotificationUtil.sendNotification(actor.getPacketHandler(), Message.translation("server.genesis.stealth." + key));
     }
 
-    private final class EquipmentTick extends EntityTickingSystem<EntityStore> {
+    final class EquipmentTick extends EntityTickingSystem<EntityStore> {
         @Override public Query<EntityStore> getQuery() { return PlayerRef.getComponentType(); }
         @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
 
@@ -231,6 +309,7 @@ final class BushCamouflage implements AutoCloseable {
             var interactions = store.getComponent(ref, Interactions.getComponentType());
             var current = interactions == null ? null : interactions.getInteractionId(InteractionType.Ability2);
             boolean free = equipped && hotkeyFree(store, ref);
+            syncHint(store, ref, showHint(equipped, free, current));
             if (free && current == null || !free && HOTKEY.equals(current))
                 buffer.run(world -> syncHotkey(world, ref, equipped));
         }
@@ -244,7 +323,9 @@ final class BushCamouflage implements AutoCloseable {
         @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store,
                                              CommandBuffer<EntityStore> buffer) {
             exit(store, ref, null);
+            syncHint(store, ref, false);
             remove(store, ref);
+            displayedCrouching.remove(ref);
         }
     }
 
@@ -280,18 +361,29 @@ final class BushCamouflage implements AutoCloseable {
             if (closed || damage.isCancelled() || !Float.isFinite(damage.getAmount()) || damage.getAmount() <= 0) return;
             var players = wearers.get(store);
             var ref = chunk.getReferenceTo(index);
-            if (players != null && Boolean.TRUE.equals(players.get(ref)))
-                exit(store, ref, chunk.getComponent(index, PlayerRef.getComponentType()));
+            if (players != null && Boolean.TRUE.equals(players.get(ref))) {
+                var actor = chunk.getComponent(index, PlayerRef.getComponentType());
+                // Damage can be dispatched synchronously by ActiveEntityEffect.tick while
+                // LivingEntityEffectSystem is iterating this same player's active-effects map.
+                // Mutating that map here corrupts the iterator; defer until the command buffer flush.
+                buffer.run(world -> {
+                    if (ref.isValid() && ref.getStore() == world) exit(world, ref, actor);
+                });
+            }
         }
     }
 
     @Override public void close() {
         closed = true;
+        detection.close();
         wearers.forEach((store, players) -> {
             var world = store.getExternalData().getWorld();
             Runnable clear = () -> {
                 players.forEach((player, active) -> {
-                    if (active && player.isValid()) exit(store, player, null);
+                    if (player.isValid()) {
+                        if (active) exit(store, player, null);
+                        syncHint(store, player, false);
+                    }
                 });
                 wearers.remove(store, players);
             };

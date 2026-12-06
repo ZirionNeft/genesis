@@ -23,7 +23,6 @@ import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
 import com.hypixel.hytale.server.core.modules.interaction.event.InteractionChainStartEvent;
 import com.hypixel.hytale.server.core.permissions.PermissionsModule;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
-import com.hypixel.hytale.server.core.universe.world.ParticleUtil;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
@@ -59,7 +58,6 @@ import java.util.function.Supplier;
 /** Coordinates temporary canid attention and player-specific reactions around the native behaviour tick. */
 final class PredatorFoodCue {
     private static final Field ATTITUDE_CACHE = qualifyCache();
-    private static final long QUESTION_NANOS = Duration.ofSeconds(3).toNanos();
     private static final long CLAIM_NANOS = Duration.ofMillis(500).toNanos();
     private static final long TIRED_REFRESH_NANOS = Duration.ofSeconds(3).toNanos();
     private static final long WAKE_RETRY_NANOS = Duration.ofSeconds(2).toNanos();
@@ -75,7 +73,6 @@ final class PredatorFoodCue {
     private final Map<Ref<EntityStore>, List<Cue>> masks = new ConcurrentHashMap<>();
     private final Map<Ref<EntityStore>, FoodFocus> focuses = new ConcurrentHashMap<>();
     private final Map<Ref<EntityStore>, Signal> signalled = new WeakHashMap<>();
-    private final Map<Ref<EntityStore>, Long> questionShownAt = new WeakHashMap<>();
     private final Map<Ref<EntityStore>, Long> wakeAttempted = new WeakHashMap<>();
     private final Map<Ref<EntityStore>, Claim> claims = new WeakHashMap<>();
     private final Map<Ref<EntityStore>, Tiredness> tiredness = new WeakHashMap<>();
@@ -306,10 +303,6 @@ final class PredatorFoodCue {
                 forget(target);
                 return;
             }
-            var from = store.getComponent(target, TransformComponent.getComponentType());
-            if (from != null && !focus.transitioning() && firstSignal(target, cue.player(), System.nanoTime()))
-                ParticleUtil.spawnParticleEffect("Question",
-                        new Vector3d(from.getPosition()).add(0, eyeHeight(target, store) + 0.3, 0), store);
         }
     }
 
@@ -352,8 +345,8 @@ final class PredatorFoodCue {
     }
 
     private void applyVisibility(int index, ArchetypeChunk<EntityStore> chunk, Ref<EntityStore> target, Store<EntityStore> store) {
-        boolean hasWearers = camouflage.hasWearers(store);
-        if (truces.isEmpty() && !hasWearers) return;
+        boolean hasActiveWearers = camouflage.hasActiveWearers(store);
+        if (truces.isEmpty() && !hasActiveWearers) return;
         var npc = chunk.getComponent(index, NPCEntity.getComponentType());
         if (!camouflageRole(npc.getRoleName()) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) return;
         var state = store.getComponent(target, StateSupport.getComponentType());
@@ -366,16 +359,19 @@ final class PredatorFoodCue {
         if (attitudes == null) return;
         var identity = truces.isEmpty() ? null : identity(target, store);
         var peace = identity == null ? null : truces.get(identity);
-        if (peace == null && !hasWearers) return;
+        if (peace == null && !hasActiveWearers) return;
         List<Cue> changed = null;
         for (var player : store.getExternalData().getWorld().getPlayerRefs()) {
             var ref = player.getReference();
             if (ref == null || !ref.isValid() || ref.getStore() != store) continue;
             boolean remembered = support.getOverriddenAttitude(ref) != null;
             boolean truce = !remembered && peace != null && inTruce(peace.get(player.getUuid()));
-            boolean conceal = hasWearers && camouflage.conceals(store, target, ref, ref == locked || remembered);
+            boolean conceal = hasActiveWearers && camouflage.concealsActively(store, target, ref);
             if (!truce && !conceal) continue;
-            if (ref == locked && pursuing(behaviour)) returnToIdle(target, npc, state, marked, store);
+            if (ref == locked && pursuing(behaviour)) {
+                if (conceal) returnHomeAfterConcealment(target, npc, state, marked, store);
+                else returnToIdle(target, npc, state, marked, store);
+            }
             int playerIndex = ref.getIndex();
             if (attitudes.get(playerIndex) == Attitude.FRIENDLY) continue;
             var previous = attitudes.put(playerIndex, Attitude.FRIENDLY);
@@ -387,14 +383,14 @@ final class PredatorFoodCue {
 
     /** A flock signal or a direct target sensor can lock on without consulting the attitude cache. */
     private void clearCamouflagedTarget(Ref<EntityStore> target, NPCEntity npc, Store<EntityStore> store) {
-        if (!camouflage.hasWearers(store) || !camouflageRole(npc.getRoleName())
+        if (!camouflage.hasActiveWearers(store) || !camouflageRole(npc.getRoleName())
                 || store.getComponent(target, DeathComponent.getComponentType()) != null) return;
         var marked = store.getComponent(target, MarkedEntitySupport.getComponentType());
         var locked = marked == null ? null : marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
-        if (!camouflage.conceals(store, target, locked, true)) return;
+        if (!camouflage.concealsActively(store, target, locked)) return;
         var state = store.getComponent(target, StateSupport.getComponentType());
         if (state != null && pursuing(WildObservationPage.Cue.fromNativeState(state.getStateName())))
-            returnToIdle(target, npc, state, marked, store);
+            returnHomeAfterConcealment(target, npc, state, marked, store);
     }
 
     private static boolean pursuing(WildObservationPage.Cue behaviour) {
@@ -410,6 +406,16 @@ final class PredatorFoodCue {
 
     private static void returnToIdle(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
                                      MarkedEntitySupport marked, Store<EntityStore> store) {
+        stopPursuit(target, npc, state, marked, store, "Idle");
+    }
+
+    private static void returnHomeAfterConcealment(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
+                                                   MarkedEntitySupport marked, Store<EntityStore> store) {
+        stopPursuit(target, npc, state, marked, store, "ReturnHome");
+    }
+
+    private static void stopPursuit(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
+                                    MarkedEntitySupport marked, Store<EntityStore> store, String nextState) {
         var interactions = store.getComponent(target, InteractionModule.get().getInteractionManagerComponent());
         if (interactions != null) {
             for (var chain : interactions.getChains().values()) {
@@ -417,7 +423,7 @@ final class PredatorFoodCue {
             }
         }
         marked.setMarkedEntity(MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
-        state.setState(target, "Idle", "Default", store);
+        state.setState(target, nextState, "Default", store);
     }
 
     void grantTruce(NpcIdentity npc, UUID actor, Instant until) {
@@ -507,7 +513,7 @@ final class PredatorFoodCue {
             var marked = store.getComponent(target, MarkedEntitySupport.getComponentType());
             var locked = marked == null ? null : marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
             var support = chunk.getComponent(index, WorldSupport.getComponentType());
-            if (camouflage.conceals(store, target, locked, true)
+            if (camouflage.concealsActively(store, target, locked)
                     || truce(target, playerAt(locked, store), store) && support.getOverriddenAttitude(locked) == null) {
                 event.setCancelled(true);
                 return;
@@ -621,27 +627,12 @@ final class PredatorFoodCue {
         if (sleepStatus(current)) entity.playAnimation(target, STATUS, null, store);
     }
 
-    private static float eyeHeight(Ref<EntityStore> ref, Store<EntityStore> store) {
-        var model = store.getComponent(ref, ModelComponent.getComponentType());
-        return model == null || model.getModel() == null ? 0 : model.getModel().getEyeHeight();
-    }
-
     private synchronized Signal signal(Ref<EntityStore> npc, Ref<EntityStore> player) {
         var existing = signalled.get(npc);
         if (existing != null && existing.player() == player) return existing;
         var signal = new Signal(player, new FoodPressure(), false);
         signalled.put(npc, signal);
         return signal;
-    }
-
-    private synchronized boolean firstSignal(Ref<EntityStore> npc, Ref<EntityStore> player, long now) {
-        var signal = signal(npc, player);
-        if (signal.announced()) return false;
-        signalled.put(npc, new Signal(player, signal.pressure(), true));
-        var lastQuestion = questionShownAt.get(npc);
-        if (lastQuestion != null && now - lastQuestion < QUESTION_NANOS) return false;
-        questionShownAt.put(npc, now);
-        return true;
     }
 
     private void forget(Ref<EntityStore> npc) {

@@ -5,10 +5,11 @@
   },
   "Quality": "Common",
   "MaxStack": 1,
+  "MaxDurability": 50,
   "PlayerAnimationsId": "Block",
   "ItemSoundSetId": "ISS_Armor_Cloth",
   "Categories": ["Items.Armors"],
-  "Icon": "Icons/ItemsGenerated/Genesis_Bushes.png",
+  "Icon": "Icons/Items/Genesis_Bushes.png",
   "Model": "Items/Armors/Genesis/Bushes.blockymodel",
   "Texture": "Items/Armors/Genesis/Bushes_Texture.png",
   "Recipe": {
@@ -28,6 +29,19 @@
   "Armor": {
     "ArmorSlot": "Chest",
     "BaseDamageResistance": 0,
+    "DamageResistance": {
+      "Projectile": [
+        { "Amount": 0.2, "CalculationType": "Percent" }
+      ]
+    },
+    "StatModifiers": {
+      "Genesis_DetectionRange": [
+        { "Amount": -25, "CalculationType": "Additive" }
+      ],
+      "Stamina": [
+        { "Amount": 1, "CalculationType": "Additive" }
+      ]
+    },
     "CosmeticsToHide": ["Overtop", "Cape"]
   },
   "Tags": { "Type": ["Armor"] }
