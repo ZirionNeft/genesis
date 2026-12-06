@@ -14,6 +14,11 @@ class BushCamouflageTest {
         assertFalse(BushCamouflage.hotkey(InteractionType.Ability3, "Root_Genesis_Bush_Stealth"));
         assertFalse(BushCamouflage.hotkey(InteractionType.Ability2, "Root_Weapon_Sword_Signature_Vortexstrike"));
         assertFalse(BushCamouflage.hotkey(InteractionType.Ability2, "Root_Genesis_Bush_Stealth_Old"));
+        assertTrue(BushCamouflage.showHint(true, true, null));
+        assertTrue(BushCamouflage.showHint(true, true, "Root_Genesis_Bush_Stealth"));
+        assertFalse(BushCamouflage.showHint(false, true, null));
+        assertFalse(BushCamouflage.showHint(true, false, "Root_Genesis_Bush_Stealth"));
+        assertFalse(BushCamouflage.showHint(true, true, "Root_Ability_Enrage"));
     }
 
     @Test void combatBlocksActivationUntilTheNativeOutOfCombatDelayExpires() {
@@ -35,15 +40,13 @@ class BushCamouflageTest {
     }
 
     @Test void activeCamouflageHidesAlreadyDetectedPlayersUntilFourBlocks() {
-        assertTrue(BushCamouflage.hiddenAt(true, true, 16.01));
-        assertFalse(BushCamouflage.hiddenAt(true, true, 16));
-        assertTrue(BushCamouflage.hiddenAt(false, false, 64.01));
-        assertFalse(BushCamouflage.hiddenAt(false, false, 64));
-        assertFalse(BushCamouflage.hiddenAt(false, true, 100));
-        assertFalse(BushCamouflage.hiddenAt(true, false, Double.POSITIVE_INFINITY));
+        assertTrue(BushCamouflage.outsideActiveRange(16.01));
+        assertFalse(BushCamouflage.outsideActiveRange(16));
+        assertFalse(BushCamouflage.outsideActiveRange(Double.POSITIVE_INFINITY));
         assertTrue(PredatorFoodCue.isPredatorStrike("Wolf_White", "Root_NPC_Wolf_Attack"));
         assertTrue(PredatorFoodCue.camouflageRole("Fox"));
         assertFalse(PredatorFoodCue.camouflageRole("Wolf_Trork_Hunter"));
         assertTrue(PredatorFoodCue.acceptsMeat("Wolf_White"));
     }
+
 }

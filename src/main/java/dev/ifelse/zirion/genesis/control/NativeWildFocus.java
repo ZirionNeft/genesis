@@ -137,6 +137,11 @@ final class NativeWildFocus {
         return npc.getRole() != null && npc.getRole().getRootInstruction() instanceof LookInstruction look && look.contact;
     }
 
+    static Instruction ordinaryRoot(Role role) {
+        var root = role.getRootInstruction();
+        return root instanceof LookInstruction look ? look.ordinary : root;
+    }
+
     void reset() {
         focus.end();
         if (current()) {
