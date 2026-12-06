@@ -4,10 +4,9 @@ from fractions import Fraction
 import hashlib
 import itertools
 import json
-from pathlib import Path
 import struct
 
-ROOT = Path(__file__).resolve().parents[3] / "specs"
+from gdd_documents import read
 
 
 def text(value):
@@ -52,8 +51,6 @@ def pick(table, value):
 
 
 def generate():
-    def read(name):
-        return json.loads((ROOT / name).read_text(encoding="utf-8"))
     schema = read("Genesis_GDD_v0.7_Gene_Schema_v2.json")
     content = read("Genesis_GDD_v0.8_Content_Catalog_v1.json")
     config = read("Genesis_GDD_v0.8_Server_Config.json")

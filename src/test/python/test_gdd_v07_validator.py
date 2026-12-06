@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -12,10 +11,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SPEC = importlib.util.spec_from_file_location("genesis_gdd_validator", ROOT / "tools/validate_gdd_v07.py")
-audit = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = audit
-SPEC.loader.exec_module(audit)
+sys.path.insert(0, str(ROOT / "tools"))
+import validate_gdd_v07 as audit
+from materialize_gdd import read_document
 
 
 def refresh_fingerprints(documents):
@@ -56,16 +54,15 @@ class CatalogValidationTest(unittest.TestCase):
         return report
 
     def test_real_package_passes_without_rewriting_sources(self):
-        before = {key: hashlib.sha256((audit.DEFAULT_DIRECTORY / name).read_bytes()).hexdigest()
-                  for key, name in audit.FILES.items()}
+        sources = sorted(audit.DEFAULT_DIRECTORY.glob("*.json"))
+        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
         report = audit.validate_directory(audit.DEFAULT_DIRECTORY)
         self.assertTrue(report.valid, report.issues)
         self.assertFalse(report.issues)
         self.assertEqual(report.counts["forms"], 28)
         self.assertEqual(report.counts["pairs"], 112)
         self.assertEqual(report.counts["expressionPairs"], 111)
-        self.assertEqual(before, {key: hashlib.sha256((audit.DEFAULT_DIRECTORY / name).read_bytes()).hexdigest()
-                                  for key, name in audit.FILES.items()})
+        self.assertEqual(before, {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources})
 
     def test_coherent_in_memory_fixture_passes(self):
         self.assertTrue(self.report().valid)
@@ -207,7 +204,7 @@ class InputAndCliTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
         for filename in audit.FILES.values():
-            (self.directory / filename).write_bytes((audit.DEFAULT_DIRECTORY / filename).read_bytes())
+            (self.directory / filename).write_bytes(read_document(audit.DEFAULT_DIRECTORY, filename))
 
     def write_schema(self, raw):
         (self.directory / audit.FILES["schema"]).write_bytes(raw.encode("utf-8"))

@@ -11,17 +11,17 @@
     "genesisCode": "GEN1"
   },
   "taming": {
-    "initialTrust": 20,
-    "initialFear": 15,
-    "successTrust": 100,
-    "successFearBelow": 80,
-    "panicFearAt": 80,
-    "failureFearAt": 100,
-    "maxTurns": 6,
+    "initialTrust": "$config#/taming/initialTrust",
+    "initialFear": "$config#/taming/initialFear",
+    "successTrust": "$config#/taming/trustThreshold",
+    "successFearBelow": "$config#/taming/criticalFearThreshold",
+    "panicFearAt": "$config#/taming/criticalFearThreshold",
+    "failureFearAt": "$config#/taming/failureFearThreshold",
+    "maxTurns": "$config#/taming/maxContactRounds",
     "observationRangeBlocks": 16,
     "contactRangeBlocks": 6,
     "contactMaxDistanceForTouch": 2.5,
-    "onInterruptTrustRetention": 0.6,
+    "onInterruptTrustRetention": "$config#/taming/retainedTrustOnInterrupt",
     "retryCooldownSeconds": 180,
     "minDifferentActionsForSuccess": 3,
     "fearGainScaleSource": "expressionRules v2 genes.TEMPER pairRules[*].utility.fearGainScale",
@@ -64,7 +64,7 @@
       ]
     },
     "cueDraw": "if fear>=80 frightened; else if fear>=50 wary; else if trust>=65 calm; else SHA256(utf8(contactSeed + \":tameCue:\" + turnIndex)) first unsigned 32 bits mod family cueDeck length; turnIndex starts 0; seed fixed for candidate/contact; all inputs server controlled",
-    "cueOverride": "fear>=80 frightened; else fear>=50 wary; else trust>=65 calm; else next deterministic species/world-seed cue; all cues revealed visibly before choice",
+    "cueOverride": "$cueDraw",
     "actions": [
       {
         "id": "offer_food",
@@ -363,14 +363,14 @@
     "familyTiers": {
       "base": {
         "steps": [],
-        "magicRate": 0.06
+        "magicRate": "$config#/genetics/mutation/probabilityByTier/base/magical"
       },
       "discovery": {
         "steps": [
           "analyze 2 distinct wild genotype profiles in family",
           "complete 1 distinct research route"
         ],
-        "magicRate": 0.12
+        "magicRate": "$config#/genetics/mutation/probabilityByTier/discovery/magical"
       },
       "mastery": {
         "steps": [
@@ -378,7 +378,7 @@
           "complete 2 different advanced family challenges",
           "perform 1 genetic comparison"
         ],
-        "magicRate": 0.22
+        "magicRate": "$config#/genetics/mutation/probabilityByTier/mastery/magical"
       }
     },
     "codeVisibility": "always or after_analysis from genesisCode.visibility; public passport never encodes undisclosed variants"
@@ -413,10 +413,10 @@
       "safeSpace": "navigable enclosure without active hostile NPC within 12 blocks and no lethal hazard"
     },
     "environmentMultiplier": "clamp(0.8 + 0.003 * environmentScore, 0.8, 1.1)",
-    "baseSameForm": 0.9,
-    "baseDifferentFormSameFamily": 0.7,
+    "baseSameForm": "$config#/breeding/baseSameFormSuccess",
+    "baseDifferentFormSameFamily": "$config#/breeding/baseSameFamilySuccess",
     "manualBonus": "1 + 0.15 * harmonyScore/100",
-    "maxSuccess": 0.95,
+    "maxSuccess": "$config#/breeding/maxSuccessProbability",
     "harmony": {
       "rounds": [
         {
@@ -450,8 +450,8 @@
         "wrong": 0
       },
       "final": "roundHalfUp(sum(roundScore)/3)",
-      "highScoreThreshold": 80,
-      "highScoreCooldownReduction": 0.1,
+      "highScoreThreshold": "$config#/breeding/manualScoreBonusThreshold",
+      "highScoreCooldownReduction": "$config#/breeding/manualCooldownReduction",
       "noReactionTimer": true,
       "disconnect": "same operation resumes for 120s; timeout uses score 0; outcome cannot reroll"
     },
@@ -474,8 +474,8 @@
     "sparkFilter": "unknown variants => KEEP, never auto-dispersed; auto mode explicitly opted in; no material refund"
   },
   "sparks": {
-    "defaultCapacity": 16,
-    "expandedCapacity": 48,
+    "defaultCapacity": "$config#/lifeSparks/initialCradleCapacity",
+    "expandedCapacity": "$config#/lifeSparks/upgradedCradleCapacity",
     "operations": [
       "inspect",
       "compare",
@@ -556,30 +556,25 @@
     "careBondAndMilestones": "only first distinct care action per stage awards bond and a milestone; repeated actions restore needs after cooldown but award no bond",
     "sameCareCooldownMinutes": 3,
     "stageMinutes": {
-      "infant": 15,
-      "juvenile": 45
+      "infant": "$config#/growth/infantDurationMinutes",
+      "juvenile": "$config#/growth/juvenileDurationMinutes"
     },
     "stageMilestoneBonus": "0.05 for each distinct care milestone, cap 0.25",
-    "maxOfflineMinutes": 240,
+    "maxOfflineMinutes": "$config#/growth/maxOfflineProgressMinutes",
     "offlineHasNoXp": true,
     "recoverMissedLessons": true,
-    "neglectDeath": false,
+    "neglectDeath": "$config#/growth/allowNeglectDeath",
     "stageTransition": "single durable transition, same creatureId, replace ECS projection after commit; infant stationary -> juvenile NPC -> adult role eligible"
   },
   "xp": {
-    "maxLevel": 30,
+    "maxLevel": "$config#/experience/maxLevel",
     "nextLevelFormula": "80+18*(level-1)+3*max(0,level-10)^2",
     "totalXpTo30": 17038,
     "firstCompletionMissionsSource": "contentCatalog.trainingMissions",
     "missionXpTotal": 535,
     "preCompanionMissionXp": "first-trail award is a single pending account credit and is claimed once by the first eligible juvenile; it cannot duplicate or accrue by replaying the pre-tame mission",
-    "repeatWindowMinutes": 20,
-    "repeatMultipliers": [
-      1.0,
-      0.4,
-      0.1,
-      0.0
-    ],
+    "repeatWindowMinutes": "$config#/experience/repetitiveActionWindowMinutes",
+    "repeatMultipliers": "$config#/experience/noveltyMultipliers",
     "repeatableActions": {
       "safeTraining": 15,
       "meaningfulScouting": 18,
@@ -596,10 +591,10 @@
       "spamCommand": 0
     },
     "veteran": {
-      "minLevel": 25,
-      "minBond": 75,
+      "minLevel": "$config#/progression/veteranMinLevel",
+      "minBond": "$config#/progression/veteranMinBond",
       "needsDistinctAchievements": 3,
-      "mentorXpBonusMax": 0.1
+      "mentorXpBonusMax": "$config#/progression/mentorXpBonusMax"
     }
   },
   "roles": {
@@ -610,7 +605,7 @@
       20,
       28
     ],
-    "activeRoleAbilitySlots": 2,
+    "activeRoleAbilitySlots": "$config#/progression/roleSkillSlots",
     "retraining": "change primary role at rest/safe location, 10 minute cooldown; preserve general XP and history, incompatible equipment retained in storage",
     "retrainingCooldownMinutes": 10,
     "roleAbilityStaminaCostsByUnlockLevel": {
@@ -669,9 +664,9 @@
     "magic": "genetics grants potential, age/training allows activation; one active innate spell, effect/cost/CD from contentCatalog.magicSpells"
   },
   "lifecycle": {
-    "summonCombatAllowedDefault": false,
-    "combatExitGraceSeconds": 10,
-    "dismissCombatAllowedDefault": true,
+    "summonCombatAllowedDefault": "$config#/companionLifecycle/summon/allowInCombat",
+    "combatExitGraceSeconds": "$config#/companionLifecycle/summon/combatExitGraceSeconds",
+    "dismissCombatAllowedDefault": "$config#/companionLifecycle/dismiss/allowInCombat",
     "summonSteps": [
       "permission and owner check",
       "alive/reserve state",
@@ -692,23 +687,23 @@
       "revival_station",
       "permadeath"
     ],
-    "default": "instant",
-    "maxRevivesDefault": null,
+    "default": "$config#/companionLifecycle/deathPolicy",
+    "maxRevivesDefault": "$config#/companionLifecycle/maxRevives",
     "revivalChargeCost": 0,
     "reviveCountOn": "successful revival only",
     "stationRecovery": {
-      "hpFraction": 0.6,
-      "staminaFraction": 0.5,
-      "temporaryStatMultiplier": 0.9,
-      "durationSeconds": 180,
-      "abilityLockSeconds": 30
+      "hpFraction": "$config#/companionLifecycle/revival/stationHealthFraction",
+      "staminaFraction": "$config#/companionLifecycle/revival/stationStaminaFraction",
+      "temporaryStatMultiplier": "$config#/companionLifecycle/revival/stationRecovery/temporaryStatMultiplier",
+      "durationSeconds": "$config#/companionLifecycle/revival/stationRecovery/penaltyDurationSeconds",
+      "abilityLockSeconds": "$config#/companionLifecycle/revival/stationRecovery/abilityLockSeconds"
     },
     "instantRecovery": {
-      "hpFraction": 1,
-      "staminaFraction": 1,
-      "temporaryStatMultiplier": 1,
-      "durationSeconds": 0,
-      "abilityLockSeconds": 0
+      "hpFraction": "$config-int#/companionLifecycle/revival/instantHealthFraction",
+      "staminaFraction": "$config-int#/companionLifecycle/revival/instantStaminaFraction",
+      "temporaryStatMultiplier": "$config-int#/companionLifecycle/revival/instantRecovery/temporaryStatMultiplier",
+      "durationSeconds": "$config#/companionLifecycle/revival/instantRecovery/penaltyDurationSeconds",
+      "abilityLockSeconds": "$config#/companionLifecycle/revival/instantRecovery/abilityLockSeconds"
     },
     "recoverPreserves": [
       "genome",

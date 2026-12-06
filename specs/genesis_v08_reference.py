@@ -7,8 +7,22 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-RULES = json.loads((ROOT / 'Genesis_GDD_v0.8_Gameplay_Rules.json').read_text(encoding='utf-8'))
-CONFIG = json.loads((ROOT / 'Genesis_GDD_v0.8_Server_Config.json').read_text(encoding='utf-8'))
+
+if (ROOT / 'Genesis_GDD_v0.8_Gameplay_Rules.source.json').is_file():
+    # Repository checkout; distributed reference packages contain the expanded JSON.
+    import sys
+    sys.path.insert(0, str(ROOT.parent / 'tools'))
+    from materialize_gdd import read_document
+
+    def catalog_bytes(filename):
+        return read_document(ROOT, filename)
+else:
+    def catalog_bytes(filename):
+        return (ROOT / filename).read_bytes()
+
+
+RULES = json.loads(catalog_bytes('Genesis_GDD_v0.8_Gameplay_Rules.json'))
+CONFIG = json.loads(catalog_bytes('Genesis_GDD_v0.8_Server_Config.json'))
 
 
 def clamp(value, lower=0, upper=100):

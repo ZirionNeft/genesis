@@ -3,15 +3,9 @@
 from fractions import Fraction
 import hashlib
 import json
-from pathlib import Path
 import struct
 
-
-ROOT = Path(__file__).resolve().parents[3] / "specs"
-
-
-def read(name):
-    return json.loads((ROOT / name).read_text(encoding="utf-8"))
+from gdd_documents import read
 
 
 def stream_seed(seed, label):

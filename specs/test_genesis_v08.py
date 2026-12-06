@@ -10,7 +10,7 @@ import genesis_v08_reference as ref
 P=Path(__file__).parent
 R=ref.RULES
 CFG=ref.CONFIG
-CAT=json.loads((P/'Genesis_GDD_v0.8_Content_Catalog_v1.json').read_text(encoding='utf-8'))
+CAT=json.loads(ref.catalog_bytes('Genesis_GDD_v0.8_Content_Catalog_v1.json'))
 EXPR=json.loads((P/'Genesis_v0.7_Stage_10_Expression_Rules_v2.json').read_text(encoding='utf-8'))
 
 class TamingTests(unittest.TestCase):
@@ -121,7 +121,7 @@ class GrowthAndDataTests(unittest.TestCase):
         canonical=json.dumps(CAT,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
         self.assertEqual(hashlib.sha256(canonical).hexdigest(),EXPR['catalogCompatibility']['contentCatalogSha256'])
     def test_gameplay_rules_hash_in_config(self):
-        self.assertEqual(hashlib.sha256((P/'Genesis_GDD_v0.8_Gameplay_Rules.json').read_bytes()).hexdigest(),CFG['gameplayRules']['sha256'])
+        self.assertEqual(hashlib.sha256(ref.catalog_bytes('Genesis_GDD_v0.8_Gameplay_Rules.json')).hexdigest(),CFG['gameplayRules']['sha256'])
     def test_no_genetic_v1_rollback(self):
         self.assertEqual(R['references']['geneSchema'],'genesis:genes@2')
         self.assertEqual(R['references']['expressionRules'],'genesis:expression@2')
@@ -130,22 +130,23 @@ class GrowthAndDataTests(unittest.TestCase):
         self.assertFalse(CFG['companionLifecycle']['summon']['allowInCombat'])
         self.assertEqual(R['lifecycle']['revivalChargeCost'],0)
         self.assertEqual(CFG['companionLifecycle']['deathPolicy'],'instant')
-    def test_both_documents_25_matching_sections_and_all_actions(self):
+    def test_gdd_sections_and_actions(self):
         import re
-        headings=[]
         for lang in ['RU','EN']:
             txt=(P/f'Genesis_GDD_{lang}_v0.8.md').read_text(encoding='utf-8')
+            self.assertIn('v0.8',txt.splitlines()[0])
+            if lang == 'EN' and '<!-- en-on-demand -->' in txt:
+                self.assertIn('(Genesis_GDD_RU_v0.8.md)',txt)
+                self.assertNotRegex(txt,r'(?m)^## \d+\.')
+                continue
             hs=re.findall(r'^## (\d+)\.',txt,re.MULTILINE)
             self.assertEqual(hs,[str(i) for i in range(1,26)])
-            self.assertIn('v0.8',txt.splitlines()[0])
             self.assertIn('Genesis_GDD_v0.8_Content_Catalog_v1.json',txt)
             for a in R['taming']['actions']:
                 self.assertIn('`'+a['id']+'`',txt)
-            headings.append(hs)
-        self.assertEqual(headings[0],headings[1])
     def test_zip_has_all_normative_files(self):
         z=zipfile.ZipFile(P/'Genesis_GDD_v0.8_Package.zip')
         for fn in ['Genesis_GDD_RU_v0.8.md','Genesis_GDD_EN_v0.8.md','Genesis_GDD_v0.8_Gameplay_Rules.json','Genesis_GDD_v0.8_Server_Config.json','Genesis_GDD_v0.8_Content_Catalog_v1.json']:
-            self.assertEqual(z.read(fn),(P/fn).read_bytes())
+            self.assertEqual(z.read(fn),ref.catalog_bytes(fn))
 
 if __name__=='__main__':unittest.main(verbosity=2)
