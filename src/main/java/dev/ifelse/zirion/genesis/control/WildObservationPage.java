@@ -23,7 +23,7 @@ final class WildObservationPage extends BasicCustomUIPage {
         RETURNING("returning", "↶"),
         UNKNOWN("unknown", "?");
 
-        private final String key;
+        final String key;
         private final String symbol;
 
         Cue(String key, String symbol) {

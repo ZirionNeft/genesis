@@ -10,6 +10,7 @@ class TamingEmotesTest {
         assertEquals("tired", TamingEmotes.messageKey("TIRED INTERRUPTED RETRY_AT 2026-12-04T00:00:00Z"));
         assertEquals("tired", TamingEmotes.messageKey("TIRED FEAR_FAILURE RETRY_AT 2026-12-04T00:00:00Z"));
         assertEquals("tired", TamingEmotes.messageKey("TIRED"));
+        assertEquals("unverified", TamingEmotes.messageKey("ADMISSION_DENIED details"));
     }
 
     @Test void finishedAndRefusedInputsKeepTheirOwnMessage() {

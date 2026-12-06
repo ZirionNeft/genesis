@@ -125,6 +125,7 @@ final class TamingEmotes implements AutoCloseable {
             case "FEAR_FAILURE", "INTERRUPTED" -> "interrupted";
             case "TURN_LIMIT_FAILURE" -> "turnLimit";
             case "TIRED" -> "tired";
+            case "ADMISSION_DENIED", "STATE_CHANGED", "TARGET_OR_STORAGE_UNAVAILABLE" -> "unverified";
             default -> "unavailable";
         };
     }

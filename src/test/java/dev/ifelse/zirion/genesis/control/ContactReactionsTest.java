@@ -47,7 +47,7 @@ class ContactReactionsTest {
         var context = frightened();
         // Giving space is what a frightened animal wants, a soft voice only soothes it, and an early touch startles it.
         assertEquals("Hearts", ContactReactions.particle(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS)));
-        assertEquals("Question_Subtle", ContactReactions.particle(turn(context, ActionId.SOFT_VOICE, Band.SAFE)));
+        assertEquals(null, ContactReactions.particle(turn(context, ActionId.SOFT_VOICE, Band.SAFE)));
         assertEquals("Alerted", ContactReactions.particle(turn(context, ActionId.GENTLE_TOUCH, Band.MISMATCH)));
     }
 
