@@ -11,7 +11,7 @@
 работает поверх [StateLedger/SQLite](stage-2a-sqlite-ledger.md). Это внутренний
 серверный API; геном, seed и temperament scale не являются публичным паспортом
 или клиентскими входами. Codec/replay выполняются через заданный background executor,
-SQL — через worker ledger. Не делать get/join на tick.
+SQL — через worker ledger.
 
 | Запись | Содержимое и ограничения |
 | --- | --- |
@@ -24,8 +24,8 @@ SQL — через worker ledger. Не делать get/join на tick.
 чтении не подставляются. Декодер повторно проверяет bundle/registries, политику и
 wild replay, затем сравнивает восстановленные геном и форму с сохранёнными.
 Seed не заменяется новым; replay служит проверкой прежнего результата.
-Каждый кандидат содержит собственный архив документов; общая дедупликация архивов
-может быть добавлена только с явным переходом формата, здесь она не реализована.
+Каждый кандидат содержит собственный архив документов; дедупликация архивов
+потребовала бы явного перехода формата.
 
 Сессия сохраняет фактические policy/config revision и генетический fearGainScale.
 Rules восстанавливаются из закреплённого архива кандидата с проверкой reference/hash,
@@ -58,7 +58,7 @@ revision увеличивается при изменении сессии, не
 
 Это сохранение **доверенных серверных снимков**, а не полная валидация игрового хода:
 численный ход производит TamingResolver, настоящие Facts/Before/ресурсы проверяет
-[coordinator возобновления](stage-2a-taming-resume.md); игровые ресурсы/ECS ещё TODO. Сохранённый food turn не является доказательством списания еды.
+[coordinator возобновления](stage-2a-taming-resume.md). Сохранённый food turn не является доказательством списания еды.
 Репозиторий не выполняет игровые эффекты и не отправляет adopt в outbox.
 
 Повтор operationId возвращает первоначальный receipt даже после дальнейших ходов.
@@ -68,7 +68,7 @@ updatedAt/retryAt не входят в retry identity: повтор записи
 или scope не маскируется под повтор.
 
 Прерывание хранит текущий fear/counters, тот же contactSeed, retainedTrust по resolver
-и deadline по сохранённым Rules. Кривая охлаждения не придумана. `loadSession` и
+и deadline по сохранённым Rules. `loadSession` и
 `currentSession` возвращают `requiresFreshAdmission=true` даже для ACTIVE/SUCCEEDED:
 чтение записи не возобновляет AI и не создаёт питомца. После terminal state слот
 переключается только [явным retry INTERRUPTED](stage-2a-taming-retry.md) после
@@ -96,16 +96,14 @@ extensions и отказ зависимым операциям, неизвест
 Числа хода в тесте относятся к нормативному примеру; Facts синтетические,
 игрок/еда/NPC не участвуют. Этот процессный тест не является Hytale server restart сценарием;
 [Отдельный server restart с plugin lifecycle](stage-2a-storage-bootstrap.md) также проверен.
-Оба сценария не подтверждают crash в середине игрового контакта. Аварийные JVM-тесты атомарного
-SQL commit остаются в базовом ledger suite. Базы/логи процессов — в build/tmp,
+Оба сценария не подтверждают crash в середине игрового контакта. Базы/логи процессов — в build/tmp,
 пользовательские данные не изменены.
 
 ## Следующая работа
 
-Bootstrap и [resume ACTIVE с новым admission/lease](stage-2a-taming-resume.md) готовы.
-Retry INTERRUPTED с cooldown/retainedTrust и прежними seed/геномом готов.
-Далее: durable knowledge по игрокам; повторы после FAILED и native fear/cooling; предметные резервы/debit; world-thread coordinator,
-outbox consumer и reconciliation. Для игрового контакта по-прежнему нужны доверенные
-native/external источники, полные версии subject/прав и настоящий Player.
-При восстановлении сохранённый seed/снимок не считается доказательством этих прав.
+Bootstrap, [resume ACTIVE](stage-2a-taming-resume.md) и [retry INTERRUPTED](stage-2a-taming-retry.md) готовы.
+Далее: durable knowledge по игрокам, native fear/cooling, предметные резервы/debit, world-thread coordinator,
+outbox consumer и reconciliation. Для игрового контакта нужны доверенные
+native/external источники, полные версии subject/прав и настоящий Player;
+сохранённый seed/снимок не считается доказательством этих прав.
 [Текущий план](implementation-plan.md).

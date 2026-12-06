@@ -93,9 +93,8 @@ native-адаптер. PostgreSQL и миграция с backup остаются
 чужой manifest/module-info и подписи dependency не заменяют manifest Genesis.
 Упаковка воспроизводима, дубликаты файлов отклоняются.
 
-Основание поведения — [SQLite transactions](https://www.sqlite.org/lang_transaction.html),
-[PRAGMA](https://www.sqlite.org/pragma.html) и [официальный Xerial driver](https://github.com/xerial/sqlite-jdbc).
-Документация библиотек дополняется реальными тестами ниже; она не заменяет игровую приёмку.
+Основание поведения — официальная документация SQLite (transactions/PRAGMA) и Xerial
+driver; она дополняется реальными тестами ниже и не заменяет игровую приёмку.
 
 ## Проверки и границы
 
@@ -122,9 +121,7 @@ SQL/JNI исполнены на текущем macOS; присутствие Win
 в игнорируемом build/tmp и run; пользовательские миры и базы не изменены.
 
 Это проверка provider primitives и восстановления после **аварии процесса**, не тест
-отключения питания/поломки диска. Результаты native-адаптера зафиксированы
-отдельно в контракте запуска хранилища.
+отключения питания/поломки диска.
 Полный игровой store, права/Before перед commit, собственные записи provenance/control,
 knowledge, предметные резервы и ECS fencing остаются TODO.
-Wild replay/taming snapshots сохраняются отдельным типизированным репозиторием.
 [Технический бэклог](technical-backlog.md) сохраняет 2A IN_PROGRESS и закрытый игровой допуск.

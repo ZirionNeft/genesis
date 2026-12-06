@@ -6,17 +6,13 @@ crash recovery и квалификация store этим результатом
 
 ## Результат
 
-| Профиль | Штатный save/stop/start | Естественный UNLOAD/LOAD | Marker/operation/snapshot | Возврат source и очистка | Чтение после очистки с диска |
-| --- | --- | --- | --- | --- | --- |
-| Fox | PASS | PASS | PASS | PASS | PASS |
-| Wolf_Black | PASS | PASS | PASS | PASS | PASS |
-| Wolf_White | PASS | PASS | PASS | PASS | PASS |
+Fox, Wolf_Black и Wolf_White: PASS для save/stop/start, естественного
+UNLOAD/LOAD, marker/operation/snapshot, возврата source и чтения с диска после очистки.
 
 Проверены точные артефакты [перехода 0.7.7](hytale-0.7.7.md): JDK 25,
 server JAR SHA-256 `6f87420b524162d27dc7cd734e5575850e5dbf5eb94b659f17d6cac4df932d4d`
 и Assets.zip той же установленной release-пары. Runtime plugin JAR совпал с build.
-Все процессы завершены штатной stop с exit 0. `verifyDevelopment` PASS:
-**626 JUnit / 39 Python валидатора / 25 reference**, без ошибок/пропусков.
+Все процессы завершены штатной stop с exit 0; `verifyDevelopment` PASS.
 
 Изолированный localhost-сервер без игроков использовал отдельную копию технического
 мира. Fox взята из копии прежнего тестового мира; два волка подготовлены штатной
@@ -87,14 +83,14 @@ genesiswolfwhiteprobe load --world <lab-world> --sectionX <X> --sectionY <Y> --s
 entity dump --entity <profile-uuid> --world <lab-world>
 ```
 
-Последовательность: status/dump baseline → begin/dump armed → enter → дождаться
-ADD LOAD нужной alias → verify/dump entered → `world save --world <lab-world>
---confirm` и дождаться Finished saving world → stop/start → verify/dump restarted.
-Дождаться native section UNLOAD всех трёх, вызвать status без load для каждого,
-затем load/verify/dump reloaded. Далее return → дождаться исходной роли →
-verify/dump returned → finish/dump final → admission/dump → save/stop/start →
-status/dump cleanrestart. Каждый dump должен быть после своего свежего запроса;
-`not found` запрещает использовать предыдущий снимок из журнала.
+1. `status`/dump baseline → `begin`/dump armed → `enter`, дождаться ADD LOAD
+   alias → `verify`/dump entered.
+2. `world save --world <lab-world> --confirm` → `Finished saving world` →
+   stop/start → `verify`/dump restarted. После section UNLOAD всех трёх проверить
+   `status` без загрузки; затем `load`/`verify`/dump reloaded.
+3. `return` → дождаться source → `verify`/dump returned → `finish`/dump final →
+   `admission`/dump → save/stop/start → `status`/dump cleanrestart.
+   Каждый dump свежий; при `not found` прежний снимок не используется.
 
 Критерии равенства: entered=restarted=reloaded; armed=returned;
 baseline=final=afteradmission=cleanrestart. Marker сравнивается целиком и отсутствует
@@ -102,8 +98,6 @@ baseline=final=afteradmission=cleanrestart. Marker сравнивается це
 Дамп не накатывать обратно. Подробные журналы, scope, снимки и машинный audit
 сохранены локально в игнорируемом `run/genesis-lifecycle-077-lab/`.
 
-Остаются открытыми настоящий Player/клиент, источники vanilla wild/внешних прав,
-полные subject/permission revisions, активные damage/death/failures, unload во время
-контакта и crash/lease/outbox/reconciliation. Native Ready не выдан, bare native store
-NOT_QUALIFIED. Нормальный restart сериализованных NPC не доказывает транзакционность
-сохранений Genesis. Ближайшие проверки — в [техническом бэклоге](technical-backlog.md).
+Серверный результат ограничен записями из раздела «Результат»; native Ready
+не выдан, bare native store NOT_QUALIFIED.
+[Дальнейшие проверки и статус](technical-backlog.md).

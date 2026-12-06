@@ -22,7 +22,8 @@ coordinator и возобновление контакта ещё не подк�
 
 ## Сборка
 
-Нужен **JDK 25**. Используйте включённый Gradle Wrapper 9.6.0:
+Нужны **JDK 25** и **Python 3.10+** (сборка разворачивает JSON из `specs/`).
+Используйте включённый Gradle Wrapper 9.6.0:
 
 ```sh
 ./gradlew clean build
@@ -36,11 +37,12 @@ Blockbench в JAR. Полная проверка ядра, native codec, кат�
 ./gradlew verifyDevelopment --console=plain
 ```
 
-Нужен Python 3.10+; путь можно задать через `-PpythonExecutable=/path/to/python3`.
+Путь к Python можно задать через `-PpythonExecutable=/path/to/python3`.
 Проверки включают независимые GEN1/генетические векторы, native guards и
 reference-suite v0.8 (`testGddGameplayReference`) на воспроизводимом пакете в build;
 автоматизированной приёмки полного игрового цикла пока нет. Последний
-зафиксированный результат — в плане.
+зафиксированный результат — в техническом бэклоге. `./gradlew materializeGddCatalogs`
+готовит семь JSON в `build/gdd-catalogs/`; редактируйте исходники в `specs/`.
 
 Версии мода и API закреплены в `gradle.properties`. Серверный API загружается
 из [официального Maven-репозитория](https://maven.hytale.com/release/com/hypixel/hytale/Server/maven-metadata.xml)

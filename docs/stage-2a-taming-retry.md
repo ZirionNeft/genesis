@@ -38,7 +38,7 @@ ACTIVE продолжается через [resume](stage-2a-taming-resume.md); 
 [SessionResumeCoordinator.retry](../src/main/java/dev/ifelse/zirion/genesis/persistence/taming/SessionResumeCoordinator.java)
 проверяет права, provenance/owner/controller, доступность, конфигурацию и Before
 до резервирования; после каждой SQL-границы admission выполняется снова.
-Все сборы фактов идут на executor мира; диск и ожидание Before не блокируют его.
+Диск и ожидание Before не блокируют executor мира.
 
 1. CAS резервирует текущую прерванную попытку как PENDING. Доверие, старый deadline,
    State и session slot пока не меняются; новая сессия ещё не создаётся.
@@ -86,8 +86,6 @@ Before veto/timeout, изменение/отсутствие/версию тре
 и после активации. Последний процесс проверяет точные старый и новый снимки, полный
 candidate BLOB, отказ неизвестным правам/повторному retry и свежий resume новой сессии.
 Базы/логи — в build/tmp; это проверка механизма SQL/process crash, не Hytale Player/ECS.
-Новый серверный/клиентский контакт в этой работе не принимался.
 
 Следующее: квалифицированные native fear/cooling и права, повторы после обычного
-поражения, disconnect/отмена, кормовые резервы/debit и согласование контроля того же NPC
-со store. [План](implementation-plan.md).
+поражения, disconnect/отмена. [План](implementation-plan.md).
