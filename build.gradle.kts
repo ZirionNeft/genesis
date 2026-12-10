@@ -3,6 +3,7 @@ import java.util.jar.JarFile
 
 plugins {
     id("java")
+    id("pmd")
 }
 
 group = "dev.ifelse.zirion"
@@ -45,11 +46,23 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("com.hypixel.hytale:Server:$hytaleVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    pmdAux(files(javaToolchains.launcherFor(java.toolchain).map {
+        it.metadata.installationPath.file("lib/jrt-fs.jar")
+    }))
+}
+
+pmd {
+    toolVersion = "7.30.0"
+    ruleSets = emptyList()
+    ruleSetFiles = files("config/pmd/genesis.xml")
+    isIgnoreFailures = !providers.gradleProperty("lintStrict").map(String::toBooleanStrict).getOrElse(false)
 }
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release.set(25)
+    options.compilerArgs.add("-Xlint:deprecation,removal")
 }
 
 val pythonExecutable = providers.gradleProperty("pythonExecutable").getOrElse("python3")
