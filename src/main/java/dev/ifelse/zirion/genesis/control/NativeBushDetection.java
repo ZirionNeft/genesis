@@ -13,22 +13,25 @@ import com.hypixel.hytale.component.dependency.SystemDependency;
 import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
-import com.hypixel.hytale.server.core.asset.type.attitude.Attitude;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.components.messaging.BeaconSupport;
 import com.hypixel.hytale.server.npc.corecomponents.IEntityFilter;
 import com.hypixel.hytale.server.npc.corecomponents.ISensorEntityCollector;
+import com.hypixel.hytale.server.npc.corecomponents.SensorBase;
 import com.hypixel.hytale.server.npc.corecomponents.SensorWithEntityFilters;
+import com.hypixel.hytale.server.npc.corecomponents.entity.SensorBeacon;
 import com.hypixel.hytale.server.npc.corecomponents.entity.SensorEntity;
 import com.hypixel.hytale.server.npc.corecomponents.entity.SensorEntityBase;
 import com.hypixel.hytale.server.npc.corecomponents.entity.SensorPlayer;
-import com.hypixel.hytale.server.npc.corecomponents.entity.filters.EntityFilterAttitude;
+import com.hypixel.hytale.server.npc.corecomponents.entity.SensorTarget;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorAnd;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorMany;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorOr;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.instructions.Instruction;
 import com.hypixel.hytale.server.npc.instructions.Sensor;
+import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.systems.RoleSystems;
 
 import java.lang.reflect.Field;
@@ -36,7 +39,6 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
@@ -59,7 +61,7 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
         this.plugin = plugin;
         this.camouflage = camouflage;
         if (FIELDS == null) {
-            plugin.getLogger().atWarning().log("Genesis passive camouflage unavailable: native NPC sensor pins did not match");
+            plugin.getLogger().atWarning().log("Genesis camouflage sensor filters unavailable: native NPC sensor pins did not match");
             return;
         }
         plugin.getEntityStoreRegistry().registerSystem(this);
@@ -95,7 +97,8 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
 
         var patches = new ArrayList<Patch>();
         try {
-            bindTree(root, camouflage, patches);
+            bindTree(root, camouflage, patches, store.getComponent(ref, BeaconSupport.getComponentType()),
+                    store.getComponent(ref, MarkedEntitySupport.getComponentType()));
         } catch (IllegalAccessException | RuntimeException failure) {
             patches.forEach(Patch::restore);
             patches.clear();
@@ -103,12 +106,13 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
         }
         worldBindings.put(ref, new Binding(root, patches));
         if (reportBindings && !patches.isEmpty() && reportedRoles.add(npc.getRoleName())) {
-            plugin.getLogger().atInfo().log("Genesis passive camouflage bound %s: %s sensors",
+            plugin.getLogger().atInfo().log("Genesis camouflage bound %s: %s sensors",
                     npc.getRoleName(), patches.size());
         }
     }
 
-    private static void bindTree(Instruction root, BushCamouflage camouflage, List<Patch> patches)
+    private static void bindTree(Instruction root, BushCamouflage camouflage, List<Patch> patches,
+                                 BeaconSupport beacons, MarkedEntitySupport marked)
             throws IllegalAccessException {
         // Instruction#getComponent mixes actions, motions and children; use the pinned child array.
         Set<Instruction> instructions = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -118,54 +122,114 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
         while (!pending.isEmpty()) {
             var instruction = pending.removeLast();
             if (!instructions.add(instruction)) continue;
-            bindSensor(instruction.getSensor(), camouflage, sensors, patches);
+            var sensor = instruction.getSensor();
+            var replacement = bindSensor(sensor, camouflage, sensors, patches, beacons, marked);
+            if (replacement != sensor) {
+                FIELDS.instructionSensor().set(instruction, replacement);
+                patches.add(new InstructionSensorPatch(instruction, sensor, replacement));
+            }
             Collections.addAll(pending, (Instruction[]) FIELDS.children().get(instruction));
         }
     }
 
-    private static void bindSensor(Sensor sensor, BushCamouflage camouflage, Set<Sensor> visited, List<Patch> patches)
+    private static Sensor bindSensor(Sensor sensor, BushCamouflage camouflage, Set<Sensor> visited,
+                                     List<Patch> patches, BeaconSupport beacons, MarkedEntitySupport marked)
             throws IllegalAccessException {
-        if (sensor == null || !visited.add(sensor)) return;
-        if (sensor.getClass() == SensorAnd.class || sensor.getClass() == SensorOr.class) {
-            var children = (SensorMany) sensor;
-            for (int i = 0; i < children.componentCount(); i++)
-                bindSensor((Sensor) children.getComponent(i), camouflage, visited, patches);
-            return;
+        if (sensor != null && sensor.getClass() == SensorBeacon.class && beacons != null) {
+            int message = FIELDS.beaconMessage().getInt(sensor);
+            double range = FIELDS.beaconRange().getDouble(sensor);
+            if (beacons.getMessageSlots() != null && message >= 0 && message < beacons.getMessageSlots().length
+                    && "Flock_Attack".equals(beacons.getMessageTextForIndex(message)) && range > 0 && Double.isFinite(range)) {
+                return new BushFlockSensor((SensorBeacon) sensor, new BushDetectionFilter(camouflage, range, false),
+                        message, FIELDS.beaconConsume().getBoolean(sensor), FIELDS.once().getBoolean(sensor));
+            }
         }
-        // Target sensors, inverted conditions and custom sensor subclasses are not acquisition hooks.
+        if (sensor == null || !visited.add(sensor)) return sensor;
+        if (sensor.getClass() == SensorAnd.class || sensor.getClass() == SensorOr.class) {
+            var children = (Sensor[]) FIELDS.sensorChildren().get(sensor);
+            for (int i = 0; i < children.length; i++) {
+                var child = children[i];
+                var replacement = bindSensor(child, camouflage, visited, patches, beacons, marked);
+                if (replacement != child) {
+                    children[i] = replacement;
+                    patches.add(new NestedSensorPatch(children, i, child, replacement));
+                }
+            }
+            return sensor;
+        }
+        if (sensor instanceof SensorTarget target && sensor.getClass() == SensorTarget.class) {
+            bindTrackingFilter(target, FIELDS.targetSlot().getInt(target), camouflage, patches);
+            return sensor;
+        }
+        // Inverted conditions and custom sensor subclasses are not acquisition hooks.
         if (!(sensor.getClass() == SensorPlayer.class
-                || sensor.getClass() == SensorEntity.class && ((SensorEntity) sensor).isGetPlayers())) return;
+                || sensor.getClass() == SensorEntity.class && ((SensorEntity) sensor).isGetPlayers())) return sensor;
         var entitySensor = (SensorEntityBase) sensor;
-        if (FIELDS.onlyLocked().getBoolean(entitySensor)) return;
+        if (FIELDS.onlyLocked().getBoolean(entitySensor)) {
+            bindTrackingFilter(entitySensor, FIELDS.lockedTargetSlot().getInt(entitySensor), camouflage, patches);
+            return sensor;
+        }
 
-        var filters = (IEntityFilter[]) FIELDS.filters().get(entitySensor);
         var collector = FIELDS.collector().get(entitySensor);
         if (!(collector != null && collector.getClass() == CombatTargetCollector.class)
-                && !(collector == ISensorEntityCollector.DEFAULT && FIELDS.lockOn().getBoolean(entitySensor)
-                && hostileOnly(filters))) return;
+                && !(collector == ISensorEntityCollector.DEFAULT && acquiresDefaultTarget(entitySensor, marked))) return sensor;
 
         double range = FIELDS.range().getDouble(entitySensor);
-        if (range <= 0 || !Double.isFinite(range)) return;
-        for (var existing : filters) if (existing instanceof BushDetectionFilter) return;
+        if (range <= 0 || !Double.isFinite(range)) return sensor;
         var filter = new BushDetectionFilter(camouflage, range, FIELDS.projected().getBoolean(entitySensor));
+        addFilter(entitySensor, filter, patches);
+        return sensor;
+    }
+
+    private static void bindTrackingFilter(SensorWithEntityFilters sensor, int slot,
+                                           BushCamouflage camouflage, List<Patch> patches) throws IllegalAccessException {
+        if (slot >= 0) addFilter(sensor, new BushDetectionFilter(camouflage, slot), patches);
+    }
+
+    private static boolean acquiresDefaultTarget(SensorEntityBase sensor, MarkedEntitySupport marked)
+            throws IllegalAccessException {
+        if (marked == null || !FIELDS.lockOn().getBoolean(sensor) || FIELDS.lockRebind().getBoolean(sensor)) return false;
+        int slot = FIELDS.lockedTargetSlot().getInt(sensor);
+        return slot >= 0 && slot < marked.getMarkedEntitySlotCount()
+                && MarkedEntitySupport.DEFAULT_TARGET_SLOT.equals(marked.getSlotName(slot));
+    }
+
+    private static void addFilter(SensorWithEntityFilters sensor, BushDetectionFilter filter, List<Patch> patches)
+            throws IllegalAccessException {
+        var filters = (IEntityFilter[]) FIELDS.filters().get(sensor);
+        for (var existing : filters) if (existing instanceof BushDetectionFilter) return;
         var replacement = Arrays.copyOf(filters, filters.length + 1);
-        filter.setContext(entitySensor, filters.length);
+        filter.setContext(sensor, filters.length);
         replacement[filters.length] = filter;
-        FIELDS.filters().set(entitySensor, replacement);
-        patches.add(new Patch(entitySensor, filters, replacement, filter));
+        FIELDS.filters().set(sensor, replacement);
+        patches.add(new FilterPatch(sensor, filters, replacement, filter));
     }
 
-    private static boolean hostileOnly(IEntityFilter[] filters) throws IllegalAccessException {
-        for (var filter : filters) {
-            if (filter.getClass() == EntityFilterAttitude.class
-                    && EnumSet.of(Attitude.HOSTILE).equals(FIELDS.attitudes().get(filter))) return true;
+    private interface Patch {
+        void restore();
+    }
+
+    private record InstructionSensorPatch(Instruction instruction, Sensor original, Sensor replacement) implements Patch {
+        @Override public void restore() {
+            try {
+                if (FIELDS.instructionSensor().get(instruction) == replacement) {
+                    FIELDS.instructionSensor().set(instruction, original);
+                }
+            } catch (IllegalAccessException failure) {
+                throw new IllegalStateException("Pinned NPC instruction sensor became inaccessible", failure);
+            }
         }
-        return false;
     }
 
-    private record Patch(SensorEntityBase sensor, IEntityFilter[] original, IEntityFilter[] replacement,
-                         BushDetectionFilter added) {
-        void restore() {
+    private record NestedSensorPatch(Sensor[] children, int index, Sensor original, Sensor replacement) implements Patch {
+        @Override public void restore() {
+            if (children[index] == replacement) children[index] = original;
+        }
+    }
+
+    private record FilterPatch(SensorWithEntityFilters sensor, IEntityFilter[] original, IEntityFilter[] replacement,
+                               BushDetectionFilter added) implements Patch {
+        @Override public void restore() {
             try {
                 var current = (IEntityFilter[]) FIELDS.filters().get(sensor);
                 if (current == replacement) {
@@ -221,7 +285,8 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
     }
 
     private record Fields(Field children, Field filters, Field range, Field projected, Field collector,
-                          Field onlyLocked, Field lockOn, Field attitudes) {
+                          Field onlyLocked, Field lockOn, Field lockRebind, Field lockedTargetSlot, Field targetSlot, Field instructionSensor,
+                          Field sensorChildren, Field beaconMessage, Field beaconRange, Field beaconConsume, Field once) {
         static Fields open() {
             try {
                 if (!pinned(Instruction.class, "26942dfda03058ec77e3ff00aa169bdff02e8607768d9e2771a21b0fe0d515cd")
@@ -232,12 +297,19 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
                         || !pinned(SensorEntityBase.class, "8c7136f341184581d5fa1d364bc4d635e4be3a4ebe256763d030aa66a73fad37")
                         || !pinned(SensorEntity.class, "ed0b1f9a7d81e89ba3d810321a933bb62a0323cf9106e30c9b80e7a0736a2e31")
                         || !pinned(SensorPlayer.class, "f078c586ae1ffa2ec922ac0db123b0240d9a31f91a8ee0dcf4f9453173fc1409")
-                        || !pinned(CombatTargetCollector.class, "03f1966e27f6332933171447045d11be74b13dbe9be69a061f4029c18bfbbf28")
-                        || !pinned(EntityFilterAttitude.class, "95de6cfa6ac1bf6396804c02316bb3cc4bdff4779fd0173f0edba87827d62e18")) return null;
+                        || !pinned(SensorTarget.class, "cf37a32ca4048f78fe942603a2faa97b598cddc652860f72231e4cf231a5a84a")
+                        || !pinned(SensorBeacon.class, "4d0d93f634c9ecb1747e9c4ae4a9456f57fa37849c75f9aa52fb65d2d804edd0")
+                        || !pinned(SensorBase.class, "566e96742261612568c227abfccd74512c8d6fcafff169211beb738e0c22c6e6")
+                        || !pinned(CombatTargetCollector.class, "03f1966e27f6332933171447045d11be74b13dbe9be69a061f4029c18bfbbf28")) return null;
                 return new Fields(field(Instruction.class, "instructionList"), field(SensorWithEntityFilters.class, "filters"),
                         field(SensorEntityBase.class, "range"), field(SensorEntityBase.class, "useProjectedDistance"),
                         field(SensorEntityBase.class, "collector"), field(SensorEntityBase.class, "onlyLockedTarget"),
-                        field(SensorEntityBase.class, "lockOnTarget"), field(EntityFilterAttitude.class, "attitudes"));
+                        field(SensorEntityBase.class, "lockOnTarget"), field(SensorEntityBase.class, "lockRebind"),
+                        field(SensorEntityBase.class, "lockedTargetSlot"),
+                        field(SensorTarget.class, "targetSlot"), field(Instruction.class, "sensor"),
+                        field(SensorMany.class, "sensors"), field(SensorBeacon.class, "messageIndex"),
+                        field(SensorBeacon.class, "range"), field(SensorBeacon.class, "consume"),
+                        field(SensorBase.class, "once"));
             } catch (Exception | LinkageError unavailable) {
                 return null;
             }

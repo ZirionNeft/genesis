@@ -68,7 +68,6 @@ final class PredatorFoodCue {
     private final OfferFoodInteraction offerFood;
     private final ReleasedWolfContact contact;
     private final HytaleLogger logger;
-    private final BushCamouflage camouflage;
     private final Map<Ref<EntityStore>, Cue> pending = new ConcurrentHashMap<>();
     private final Map<Ref<EntityStore>, List<Cue>> masks = new ConcurrentHashMap<>();
     private final Map<Ref<EntityStore>, FoodFocus> focuses = new ConcurrentHashMap<>();
@@ -103,19 +102,18 @@ final class PredatorFoodCue {
     private record Signal(Ref<EntityStore> player, FoodPressure pressure, boolean announced) {}
 
     private PredatorFoodCue(NpcControlRuntime control, Supplier<StorageRuntime> storage, OfferFoodInteraction offerFood,
-                            ReleasedWolfContact contact, HytaleLogger logger, BushCamouflage camouflage) {
+                            ReleasedWolfContact contact, HytaleLogger logger) {
         this.control = control;
         this.storage = storage;
         this.offerFood = offerFood;
         this.contact = contact;
         this.logger = logger;
-        this.camouflage = camouflage;
     }
 
     static PredatorFoodCue install(JavaPlugin plugin, NpcControlRuntime control, ReleasedWolfContact contact,
-                                   Supplier<StorageRuntime> storage, OfferFoodInteraction offerFood, BushCamouflage camouflage) {
+                                   Supplier<StorageRuntime> storage, OfferFoodInteraction offerFood) {
         if (ATTITUDE_CACHE == null) return null;
-        var cue = new PredatorFoodCue(control, storage, offerFood, contact, plugin.getLogger(), camouflage);
+        var cue = new PredatorFoodCue(control, storage, offerFood, contact, plugin.getLogger());
         plugin.getEntityStoreRegistry().registerSystem(cue.new BeforeBehaviour());
         plugin.getEntityStoreRegistry().registerSystem(cue.new AfterBehaviour());
         plugin.getEntityStoreRegistry().registerSystem(cue.new Eating(contact));
@@ -135,7 +133,7 @@ final class PredatorFoodCue {
             var target = chunk.getReferenceTo(index);
             restoreMasks(target);
             var hint = cue(index, chunk, store);
-            applyVisibility(index, chunk, target, store);
+            applyTruce(index, chunk, target, store);
             if (offerFood.hasPrompt(target) || hint.holder() != null && withinPromptRange(store, target, hint.holder())) {
                 buffer.run(worldStore -> {
                     var holder = hint.holder();
@@ -293,7 +291,6 @@ final class PredatorFoodCue {
             var target = chunk.getReferenceTo(index);
             restoreMasks(target);
             var cue = pending.remove(target);
-            clearCamouflagedTarget(target, chunk.getComponent(index, NPCEntity.getComponentType()), store);
             if (cue == null) return;
             cue.restore();
             var focus = focuses.get(target);
@@ -344,11 +341,10 @@ final class PredatorFoodCue {
         return ref != null && ref.isValid() && ref.getStore() == store ? store.getComponent(ref, PlayerRef.getComponentType()) : null;
     }
 
-    private void applyVisibility(int index, ArchetypeChunk<EntityStore> chunk, Ref<EntityStore> target, Store<EntityStore> store) {
-        boolean hasActiveWearers = camouflage.hasActiveWearers(store);
-        if (truces.isEmpty() && !hasActiveWearers) return;
+    private void applyTruce(int index, ArchetypeChunk<EntityStore> chunk, Ref<EntityStore> target, Store<EntityStore> store) {
+        if (truces.isEmpty()) return;
         var npc = chunk.getComponent(index, NPCEntity.getComponentType());
-        if (!camouflageRole(npc.getRoleName()) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) return;
+        if (!acceptsMeat(npc.getRoleName()) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) return;
         var state = store.getComponent(target, StateSupport.getComponentType());
         if (state == null) return;
         var behaviour = WildObservationPage.Cue.fromNativeState(state.getStateName());
@@ -357,21 +353,15 @@ final class PredatorFoodCue {
         var support = chunk.getComponent(index, WorldSupport.getComponentType());
         var attitudes = cache(support);
         if (attitudes == null) return;
-        var identity = truces.isEmpty() ? null : identity(target, store);
+        var identity = identity(target, store);
         var peace = identity == null ? null : truces.get(identity);
-        if (peace == null && !hasActiveWearers) return;
+        if (peace == null) return;
         List<Cue> changed = null;
         for (var player : store.getExternalData().getWorld().getPlayerRefs()) {
             var ref = player.getReference();
             if (ref == null || !ref.isValid() || ref.getStore() != store) continue;
-            boolean remembered = support.getOverriddenAttitude(ref) != null;
-            boolean truce = !remembered && peace != null && inTruce(peace.get(player.getUuid()));
-            boolean conceal = hasActiveWearers && camouflage.concealsActively(store, target, ref);
-            if (!truce && !conceal) continue;
-            if (ref == locked && pursuing(behaviour)) {
-                if (conceal) returnHomeAfterConcealment(target, npc, state, marked, store);
-                else returnToIdle(target, npc, state, marked, store);
-            }
+            if (support.getOverriddenAttitude(ref) != null || !inTruce(peace.get(player.getUuid()))) continue;
+            if (ref == locked && pursuing(behaviour)) returnToIdle(target, npc, state, marked, store);
             int playerIndex = ref.getIndex();
             if (attitudes.get(playerIndex) == Attitude.FRIENDLY) continue;
             var previous = attitudes.put(playerIndex, Attitude.FRIENDLY);
@@ -379,18 +369,6 @@ final class PredatorFoodCue {
             changed.add(new Cue(ref, attitudes, playerIndex, previous, false));
         }
         if (changed != null) masks.put(target, changed);
-    }
-
-    /** A flock signal or a direct target sensor can lock on without consulting the attitude cache. */
-    private void clearCamouflagedTarget(Ref<EntityStore> target, NPCEntity npc, Store<EntityStore> store) {
-        if (!camouflage.hasActiveWearers(store) || !camouflageRole(npc.getRoleName())
-                || store.getComponent(target, DeathComponent.getComponentType()) != null) return;
-        var marked = store.getComponent(target, MarkedEntitySupport.getComponentType());
-        var locked = marked == null ? null : marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
-        if (!camouflage.concealsActively(store, target, locked)) return;
-        var state = store.getComponent(target, StateSupport.getComponentType());
-        if (state != null && pursuing(WildObservationPage.Cue.fromNativeState(state.getStateName())))
-            returnHomeAfterConcealment(target, npc, state, marked, store);
     }
 
     private static boolean pursuing(WildObservationPage.Cue behaviour) {
@@ -406,16 +384,6 @@ final class PredatorFoodCue {
 
     private static void returnToIdle(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
                                      MarkedEntitySupport marked, Store<EntityStore> store) {
-        stopPursuit(target, npc, state, marked, store, "Idle");
-    }
-
-    private static void returnHomeAfterConcealment(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
-                                                   MarkedEntitySupport marked, Store<EntityStore> store) {
-        stopPursuit(target, npc, state, marked, store, "ReturnHome");
-    }
-
-    private static void stopPursuit(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
-                                    MarkedEntitySupport marked, Store<EntityStore> store, String nextState) {
         var interactions = store.getComponent(target, InteractionModule.get().getInteractionManagerComponent());
         if (interactions != null) {
             for (var chain : interactions.getChains().values()) {
@@ -423,7 +391,7 @@ final class PredatorFoodCue {
             }
         }
         marked.setMarkedEntity(MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
-        state.setState(target, nextState, "Default", store);
+        state.setState(target, "Idle", "Default", store);
     }
 
     void grantTruce(NpcIdentity npc, UUID actor, Instant until) {
@@ -513,8 +481,7 @@ final class PredatorFoodCue {
             var marked = store.getComponent(target, MarkedEntitySupport.getComponentType());
             var locked = marked == null ? null : marked.getMarkedEntityRef(MarkedEntitySupport.DEFAULT_TARGET_SLOT);
             var support = chunk.getComponent(index, WorldSupport.getComponentType());
-            if (camouflage.concealsActively(store, target, locked)
-                    || truce(target, playerAt(locked, store), store) && support.getOverriddenAttitude(locked) == null) {
+            if (truce(target, playerAt(locked, store), store) && support.getOverriddenAttitude(locked) == null) {
                 event.setCancelled(true);
                 return;
             }
@@ -547,10 +514,6 @@ final class PredatorFoodCue {
     static boolean isPredatorStrike(String role, String root) {
         return (wildWolf(role) && "Root_NPC_Wolf_Attack".equals(root))
                 || ("Fox".equals(role) && "Root_NPC_Fox_Attack".equals(root));
-    }
-
-    static boolean camouflageRole(String role) {
-        return wildWolf(role) || "Fox".equals(role);
     }
 
     private static boolean wildWolf(String role) {

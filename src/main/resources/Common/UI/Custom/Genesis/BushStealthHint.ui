@@ -1,6 +1,6 @@
 Group {
   Anchor: (Right: 20, Bottom: 145, Width: 160, Height: 32);
-  LayoutMode: Left;
+  LayoutMode: Right;
 
   Group {
     Anchor: (MinWidth: 32, Height: 28, Right: 8);

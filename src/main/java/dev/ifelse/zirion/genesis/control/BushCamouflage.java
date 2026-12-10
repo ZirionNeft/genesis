@@ -14,6 +14,7 @@ import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.component.system.EntityEventSystem;
 import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
+import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.protocol.InteractionType;
 import com.hypixel.hytale.protocol.ItemArmorSlot;
 import com.hypixel.hytale.protocol.MovementStates;
@@ -71,19 +72,24 @@ final class BushCamouflage implements AutoCloseable {
         registry.registerSystem(new PlayerRemoval());
         registry.registerSystem(new ActionStart());
         registry.registerSystem(new DamageTaken());
+        var pursuit = new NativeBushPursuit(this);
+        registry.registerSystem(pursuit.new BeforeBehaviour());
+        registry.registerSystem(pursuit.new AfterBehaviour());
         detection = new NativeBushDetection(plugin, this);
     }
 
     /** Native E falls through to this root only when no item or rune ability owns the key. */
     void toggleFromHotkey(PlayerRef actor, Ref<EntityStore> ref, Store<EntityStore> store) {
         if (closed || !ref.isValid() || actor.getReference() != ref || !equipped(store, ref)) return;
+        var player = store.getComponent(ref, Player.getComponentType());
+        if (player == null || player.getGameMode() != GameMode.Adventure) return;
         if (!hotkeyFree(store, ref)) return;
         var players = wearers.get(store);
         if (players != null && Boolean.TRUE.equals(players.get(ref))) {
             exit(store, ref, actor);
             return;
         }
-        if (inCombat(store, ref)) {
+        if (inCombat(store, ref) || NativeBushPursuit.isCombatTarget(store, ref)) {
             notify(actor, "combat");
             return;
         }
@@ -141,10 +147,10 @@ final class BushCamouflage implements AutoCloseable {
                 && held.getItem().getInteractions().get(InteractionType.Ability2) == null;
     }
 
-    private static void syncHotkey(Store<EntityStore> store, Ref<EntityStore> ref, boolean equipped) {
+    private static void syncHotkey(Store<EntityStore> store, Ref<EntityStore> ref, boolean equipped, boolean adventure) {
         var interactions = store.getComponent(ref, Interactions.getComponentType());
         var current = interactions == null ? null : interactions.getInteractionId(InteractionType.Ability2);
-        boolean free = equipped && hotkeyFree(store, ref);
+        boolean free = equipped && adventure && hotkeyFree(store, ref);
         if (free && current == null) {
             var component = interactions == null ? store.ensureAndGetComponent(ref, Interactions.getComponentType()) : interactions;
             component.setInteractionId(InteractionType.Ability2, HOTKEY);
@@ -175,6 +181,11 @@ final class BushCamouflage implements AutoCloseable {
         return equipped && free && (current == null || HOTKEY.equals(current));
     }
 
+    /** Creative mode owns the ability keys for builder tools and does not render this binding. */
+    static boolean hintAllowed(GameMode mode) {
+        return mode == GameMode.Adventure;
+    }
+
     boolean hasWearers(Store<EntityStore> store) {
         return !closed && wearers.containsKey(store);
     }
@@ -184,16 +195,23 @@ final class BushCamouflage implements AutoCloseable {
         return players != null && players.containsValue(true);
     }
 
-    boolean wearsBush(Store<EntityStore> store, Ref<EntityStore> actor) {
-        var players = closed ? null : wearers.get(store);
-        return players != null && players.containsKey(actor) && equipped(store, actor);
+    /** Null when unequipped, false for passive camouflage, true for active stealth. */
+    Boolean mode(Store<EntityStore> store, Ref<EntityStore> actor) {
+        if (closed || actor == null || !actor.isValid() || actor.getStore() != store) return null;
+        var players = wearers.get(store);
+        var active = players == null ? null : players.get(actor);
+        return active != null && equipped(store, actor) ? active : null;
     }
 
     boolean concealsActively(Store<EntityStore> store, Ref<EntityStore> npc, Ref<EntityStore> actor) {
-        if (closed || actor == null || !actor.isValid() || actor.getStore() != store) return false;
-        var players = wearers.get(store);
-        return players != null && Boolean.TRUE.equals(players.get(actor)) && equipped(store, actor)
+        return Boolean.TRUE.equals(mode(store, actor))
                 && outsideActiveRange(ReleasedWolfContact.distanceSquared(store, npc, actor));
+    }
+
+    void leaveStealthForCombat(Store<EntityStore> store, Ref<EntityStore> actor) {
+        if (Boolean.TRUE.equals(mode(store, actor))) {
+            exit(store, actor, store.getComponent(actor, PlayerRef.getComponentType()));
+        }
     }
 
     static boolean outsideActiveRange(double distanceSquared) {
@@ -308,10 +326,13 @@ final class BushCamouflage implements AutoCloseable {
             }
             var interactions = store.getComponent(ref, Interactions.getComponentType());
             var current = interactions == null ? null : interactions.getInteractionId(InteractionType.Ability2);
-            boolean free = equipped && hotkeyFree(store, ref);
+            // Creative mode owns the ability keys for builder tools and does not render this binding.
+            var player = store.getComponent(ref, Player.getComponentType());
+            boolean adventure = player != null && hintAllowed(player.getGameMode());
+            boolean free = equipped && adventure && hotkeyFree(store, ref);
             syncHint(store, ref, showHint(equipped, free, current));
             if (free && current == null || !free && HOTKEY.equals(current))
-                buffer.run(world -> syncHotkey(world, ref, equipped));
+                buffer.run(world -> syncHotkey(world, ref, equipped, adventure));
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.protocol.InteractionType;
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +20,11 @@ class BushCamouflageTest {
         assertFalse(BushCamouflage.showHint(false, true, null));
         assertFalse(BushCamouflage.showHint(true, false, "Root_Genesis_Bush_Stealth"));
         assertFalse(BushCamouflage.showHint(true, true, "Root_Ability_Enrage"));
+    }
+
+    @Test void theAbilityKeyHintIsOnlyOfferedInAdventure() {
+        assertTrue(BushCamouflage.hintAllowed(GameMode.Adventure));
+        assertFalse(BushCamouflage.hintAllowed(GameMode.Creative));
     }
 
     @Test void combatBlocksActivationUntilTheNativeOutOfCombatDelayExpires() {
@@ -44,8 +50,9 @@ class BushCamouflageTest {
         assertFalse(BushCamouflage.outsideActiveRange(16));
         assertFalse(BushCamouflage.outsideActiveRange(Double.POSITIVE_INFINITY));
         assertTrue(PredatorFoodCue.isPredatorStrike("Wolf_White", "Root_NPC_Wolf_Attack"));
-        assertTrue(PredatorFoodCue.camouflageRole("Fox"));
-        assertFalse(PredatorFoodCue.camouflageRole("Wolf_Trork_Hunter"));
+        assertTrue(NativeBushPursuit.pursuitSlot("LockedTarget", 3, -1));
+        assertTrue(NativeBushPursuit.pursuitSlot("CombatActionTarget", 2, 2));
+        assertFalse(NativeBushPursuit.pursuitSlot("Owner", 3, 2));
         assertTrue(PredatorFoodCue.acceptsMeat("Wolf_White"));
     }
 
