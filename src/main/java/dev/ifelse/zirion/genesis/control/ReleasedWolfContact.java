@@ -107,11 +107,15 @@ final class ReleasedWolfContact {
     private void tick(Focus focus, Store<EntityStore> store, double range) {
         if (live.get(focus.npc()) != focus) return;
         try {
-            if (System.nanoTime() - focus.started() >= focus.limitNanos()) reset(focus, "timeout");
-            else if (!maintained(focus, store, range)) reset(focus, "state changed");
-            else if (focus.attention() != null && focus.attention().lost(facing(store, focus), System.nanoTime()))
+            if (System.nanoTime() - focus.started() >= focus.limitNanos()) {
+                reset(focus, "timeout");
+            } else if (!maintained(focus, store, range)) {
+                reset(focus, "state changed");
+            } else if (focus.attention() != null && focus.attention().lost(facing(store, focus), System.nanoTime())) {
                 reset(focus, "player looked away");
-            else control.scheduleOnWorld(focus.world(), () -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
+            } else {
+                control.scheduleOnWorld(focus.world(), () -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
+            }
         } catch (RuntimeException failure) {
             reset(focus, "check error");
             logger.atWarning().withCause(failure).log("Genesis retaming contact check failed");
@@ -120,7 +124,9 @@ final class ReleasedWolfContact {
 
     /** The player of a wild taming contact with this animal, or null. World thread. */
     Ref<EntityStore> wildPlayer(Ref<EntityStore> target) {
-        for (var focus : live.values()) if (focus.wild() != null && focus.target().equals(target)) return focus.player();
+        for (var focus : live.values()) {
+            if (focus.wild() != null && focus.target().equals(target)) return focus.player();
+        }
         return null;
     }
 
@@ -135,10 +141,14 @@ final class ReleasedWolfContact {
         var focus = live.get(npc);
         if (focus == null || focus.attention() == null || focus.target() != target) return;
         if (focus.player() == attacker) {
-            if (focus.wild() != null) provoke(focus);
-            else reset(focus, ATTACKED);
+            if (focus.wild() != null) {
+                provoke(focus);
+            } else {
+                reset(focus, ATTACKED);
+            }
+        } else if (focus.wild() != null) {
+            reset(focus, "NPC damaged");
         }
-        else if (focus.wild() != null) reset(focus, "NPC damaged");
     }
 
     void eating(Ref<EntityStore> player, String item, String root, Store<EntityStore> store) {
@@ -217,8 +227,11 @@ final class ReleasedWolfContact {
 
     void shutdown() {
         for (var focus : live.values()) {
-            if (focus.target().getStore().isInThread()) reset(focus, "shutdown");
-            else if (focus.world().isAlive()) focus.world().execute(() -> reset(focus, "shutdown"));
+            if (focus.target().getStore().isInThread()) {
+                reset(focus, "shutdown");
+            } else if (focus.world().isAlive()) {
+                focus.world().execute(() -> reset(focus, "shutdown"));
+            }
         }
     }
 
@@ -231,8 +244,11 @@ final class ReleasedWolfContact {
     private boolean reset(Focus focus, String reason) {
         if (!live.remove(focus.npc(), focus)) return false;
         try {
-            if (focus.wild() != null) focus.wild().reset();
-            else if (stillMarked(focus)) focus.marked().clearMarkedEntity(focus.slot());
+            if (focus.wild() != null) {
+                focus.wild().reset();
+            } else if (stillMarked(focus)) {
+                focus.marked().clearMarkedEntity(focus.slot());
+            }
             var store = focus.target().getStore();
             control.offerFood().withdraw(focus.target(), store);
             ContactReactions.clearStatus(focus.target(), store);

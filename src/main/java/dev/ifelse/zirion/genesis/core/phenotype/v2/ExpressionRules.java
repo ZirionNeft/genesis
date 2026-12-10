@@ -89,7 +89,9 @@ public record ExpressionRules(References references, Policy policy, Map<ContentI
                 GeneRules rules = genes.get(definition.id());
                 if (rules == null || !rules.families().contains(schema.familyId())) throw new IllegalArgumentException("Missing family gene rules");
                 var expectedPairs = new HashSet<AllelePair>();
-                for (ContentId a : definition.variants()) for (ContentId b : definition.variants()) expectedPairs.add(new AllelePair(a, b));
+                for (ContentId a : definition.variants()) {
+                    for (ContentId b : definition.variants()) expectedPairs.add(new AllelePair(a, b));
+                }
                 if (!rules.pairs().keySet().equals(expectedPairs)) throw new IllegalArgumentException("Incomplete gene pair rules");
             }
         }
@@ -99,10 +101,14 @@ public record ExpressionRules(References references, Policy policy, Map<ContentI
         for (var entry : genes.entrySet()) {
             GeneRules rules = entry.getValue();
             var applicable = new HashSet<ContentId>();
-            for (FamilyGeneSchema schema : schemas.values()) if (schema.genes().containsKey(entry.getKey())) applicable.add(schema.familyId());
+            for (FamilyGeneSchema schema : schemas.values()) {
+                if (schema.genes().containsKey(entry.getKey())) applicable.add(schema.familyId());
+            }
             if (!applicable.equals(rules.families())) throw new IllegalArgumentException("Gene family applicability differs");
             Set<String> utilityKeys = rules.pairs().values().iterator().next().utility().keySet();
-            for (String name : utilityKeys) if (!utilityOwners.add(name)) throw new IllegalArgumentException("Ambiguous utility composition");
+            for (String name : utilityKeys) {
+                if (!utilityOwners.add(name)) throw new IllegalArgumentException("Ambiguous utility composition");
+            }
             if (rules.visualSlot().isPresent() && !visualOwners.add(rules.visualSlot().get())) throw new IllegalArgumentException("Ambiguous visual slot");
             for (PairRule rule : rules.pairs().values()) {
                 Set<String> expectedSlots = rules.visualSlot().map(Set::of).orElse(Set.of());

@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.ifelse.zirion.genesis.core.control.NpcAuthorityTest.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,8 +50,11 @@ class ContactAdmissionTest {
         for (var observation : List.of(new NpcAuthority.Observation(Optional.of(Origin.UNKNOWN), Optional.empty(), Optional.empty()),
                 owned(Origin.VANILLA_WILD, REQUEST.actorId(), OTHER))) {
             var scene = new Scene(Runnable::run);
-            if (observation.provenance().orElseThrow() == Origin.UNKNOWN) scene.known.source.withdraw(NPC, scene.known.authority.read(NPC).version());
-            else scene.known.write(observation);
+            if (observation.provenance().orElseThrow() == Origin.UNKNOWN) {
+                scene.known.source.withdraw(NPC, scene.known.authority.read(NPC).version());
+            } else {
+                scene.known.write(observation);
+            }
             var calls = new AtomicInteger(); scene.checks.register(SOURCE, request -> { calls.incrementAndGet(); return CompletableFuture.completedFuture(true); }); scene.checks.freeze();
             assertFalse(denied(scene.prepare()).policyReasons().isEmpty()); assertEquals(0, calls.get());
         }
@@ -97,8 +99,11 @@ class ContactAdmissionTest {
         for (boolean config : new boolean[]{false, true}) {
             var scene = new Scene(Runnable::run); var pending = new CompletableFuture<Boolean>(); scene.checks.register(SOURCE, request -> pending); scene.checks.freeze();
             var result = scene.prepare();
-            if (config) scene.configVersion = new StateVersion(CONFIG.epoch(), CONFIG.revision() + 1);
-            else scene.authorizationVersion = new StateVersion(AUTH.epoch(), AUTH.revision() + 1);
+            if (config) {
+                scene.configVersion = new StateVersion(CONFIG.epoch(), CONFIG.revision() + 1);
+            } else {
+                scene.authorizationVersion = new StateVersion(AUTH.epoch(), AUTH.revision() + 1);
+            }
             pending.complete(true);
             assertTrue(denied(result).failures().contains(config ? ContactAdmission.Failure.CONFIGURATION_CHANGED : ContactAdmission.Failure.STATE_CHANGED));
         }

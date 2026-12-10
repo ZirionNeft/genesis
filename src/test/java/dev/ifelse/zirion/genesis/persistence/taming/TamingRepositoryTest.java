@@ -489,8 +489,9 @@ class TamingRepositoryTest {
     @Test void successfulMathStateIsDurableButNeverAdoptsOrEmitsWorldEffects() throws Exception {
         var ledger=create();var repository=repo(ledger);var candidate=observe(repository);var current=await(repository.begin(operation(),session(candidate.snapshot())));
         int time=0;
-        for(var action:List.of(TamingRules.ActionId.OFFER_FOOD,TamingRules.ActionId.PLAY_INVITE,TamingRules.ActionId.SOFT_VOICE,TamingRules.ActionId.GENTLE_TOUCH))
+        for(var action:List.of(TamingRules.ActionId.OFFER_FOOD,TamingRules.ActionId.PLAY_INVITE,TamingRules.ActionId.SOFT_VOICE,TamingRules.ActionId.GENTLE_TOUCH)) {
             current=await(repository.save(operation(),ACTOR,current.version(),turn(current.snapshot(),action,++time)));
+        }
         assertEquals(TamingResolver.Outcome.SUCCEEDED,current.snapshot().state().outcome());assertTrue(await(ledger.pending(10)).isEmpty());
         var expected=current;close(ledger);ledger=reopen();var restored=await(repo(ledger).currentSession(CANDIDATE)).orElseThrow();
         assertEquals(expected,restored);assertTrue(restored.requiresFreshAdmission());assertTrue(await(ledger.pending(10)).isEmpty());close(ledger);
@@ -513,5 +514,15 @@ class TamingRepositoryTest {
         }
     }
     private static String read(Path path) {try{return Files.readString(path);}catch(Exception failure){return failure.toString();}}
-    private static int lastIndex(byte[] input,byte[] token) { outer:for(int i=input.length-token.length;i>=0;i--){for(int j=0;j<token.length;j++)if(input[i+j]!=token[j])continue outer;return i;}return -1; }
+
+    private static int lastIndex(byte[] input, byte[] token) {
+        outer:
+        for (int i = input.length - token.length; i >= 0; i--) {
+            for (int j = 0; j < token.length; j++) {
+                if (input[i + j] != token[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    }
 }

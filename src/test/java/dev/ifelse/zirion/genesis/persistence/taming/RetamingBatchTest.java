@@ -29,8 +29,9 @@ class RetamingBatchTest {
             await(repo.observe(UUID.randomUUID(), ACTOR, NPC, WOLF, () -> candidate));
             var first = await(repo.begin(UUID.randomUUID(), session(candidate)));
             int seconds = 0;
-            for (var move : List.of(ActionId.OFFER_FOOD, ActionId.PLAY_INVITE, ActionId.SOFT_VOICE, ActionId.GENTLE_TOUCH))
+            for (var move : List.of(ActionId.OFFER_FOOD, ActionId.PLAY_INVITE, ActionId.SOFT_VOICE, ActionId.GENTLE_TOUCH)) {
                 first = await(repo.save(UUID.randomUUID(), ACTOR, first.version(), turn(first.snapshot(), move, ++seconds)));
+            }
             var taken = await(repo.commitAdoption(UUID.randomUUID(), ACTOR, NPC, SESSION, first.version(), Optional.of(ControlRoleBinding.WOLF_BLACK)));
             await(repo.confirmRoleInstalled(await(repo.loadNpcControlState(NPC)).orElseThrow()));
             var released = await(repo.releaseNpc(UUID.randomUUID(), ACTOR, NPC, taken.version()));

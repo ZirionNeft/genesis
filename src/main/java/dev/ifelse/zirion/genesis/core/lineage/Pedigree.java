@@ -67,8 +67,9 @@ public final class Pedigree {
         for (UUID id : ordered) {
             PedigreeEntry entry = copy.get(id);
             OptionalInt value = OptionalInt.empty();
-            if (entry.referenceFounder()) value = OptionalInt.of(0);
-            else if (entry.parentA().isPresent() && entry.parentB().isPresent()) {
+            if (entry.referenceFounder()) {
+                value = OptionalInt.of(0);
+            } else if (entry.parentA().isPresent() && entry.parentB().isPresent()) {
                 OptionalInt a = generation.getOrDefault(entry.parentA().get(), OptionalInt.empty());
                 OptionalInt b = generation.getOrDefault(entry.parentB().get(), OptionalInt.empty());
                 if (a.isPresent() && b.isPresent()) value = OptionalInt.of(Math.addExact(1, Math.max(a.getAsInt(), b.getAsInt())));
@@ -112,8 +113,9 @@ public final class Pedigree {
         Map<UUID, List<UUID>> edges = new TreeMap<>();
         for (UUID id : reached.keySet()) {
             PedigreeEntry entry = entries.get(id);
-            if (entry == null) uncertainty.add(Uncertainty.MISSING_RECORD);
-            else if (!entry.referenceFounder() && (entry.parentA().isEmpty() || entry.parentB().isEmpty())) {
+            if (entry == null) {
+                uncertainty.add(Uncertainty.MISSING_RECORD);
+            } else if (!entry.referenceFounder() && (entry.parentA().isEmpty() || entry.parentB().isEmpty())) {
                 uncertainty.add(Uncertainty.UNKNOWN_PARENT);
             }
             List<UUID> parents = parents(entry);

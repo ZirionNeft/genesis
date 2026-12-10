@@ -31,10 +31,12 @@ final class RocksStore implements AutoCloseable {
     }
 
     RocksStore(Path path, boolean create) throws IOException {
-        if (create) Files.createDirectory(path);
-        else if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
-                || !Files.isRegularFile(path.resolve("CURRENT"), LinkOption.NOFOLLOW_LINKS))
+        if (create) {
+            Files.createDirectory(path);
+        } else if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(path.resolve("CURRENT"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Existing Genesis RocksDB directory required");
+        }
         try (var files = Files.list(path)) {
             if (files.anyMatch(file -> !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)))
                 throw new IOException("Invalid RocksDB directory entry");

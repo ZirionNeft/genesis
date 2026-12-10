@@ -45,8 +45,10 @@ final class NativeActionQueues {
         }
         Runnable prepareRestore(View target) {
             if (!graph.equals(target.snapshot.graph) || queues.size() != target.snapshot.queues.size()) throw new IllegalArgumentException("Queue graph mismatch");
-            for (int i = 0; i < queues.size(); i++) if (!queues.get(i).sameBinding(target.snapshot.queues.get(i))) {
-                throw new IllegalArgumentException("Queue owner/shape/alias mismatch");
+            for (int i = 0; i < queues.size(); i++) {
+                if (!queues.get(i).sameBinding(target.snapshot.queues.get(i))) {
+                    throw new IllegalArgumentException("Queue owner/shape/alias mismatch");
+                }
             }
             return () -> {
                 for (int i = 0; i < queues.size(); i++) {
@@ -57,21 +59,25 @@ final class NativeActionQueues {
         }
         void validateTransitions(NativeTransitionCheckpoint transition) {
             var ownerQueues = new HashMap<String, Integer>();
-            for (int i = 0; i < queues.size(); i++) for (var owner : queues.get(i).owners) {
-                if (owner.type.equals(ActionList.class.getName())) ownerQueues.put(owner.path, i);
+            for (int i = 0; i < queues.size(); i++) {
+                for (var owner : queues.get(i).owners) {
+                    if (owner.type.equals(ActionList.class.getName())) ownerQueues.put(owner.path, i);
+                }
             }
             var listToQueue = new HashMap<Integer, Integer>(); var queueToList = new HashMap<Integer, Integer>();
-            for (var edge : transition.shape().edges()) for (int i = 0; i < edge.branches().size(); i++) {
-                var branch = edge.branches().get(i);
-                String path = "transition/" + HexFormat.of().toHexDigits(edge.key()) + "/" + i + "/" + branch.priority() + "/" + branch.list();
-                Integer id = ownerQueues.remove(path);
-                if (id == null) throw new IllegalArgumentException("Missing transition queue owner");
-                var queue = queues.get(id); var sequence = transition.shape().sequences().get(branch.list());
-                Integer oldQueue = listToQueue.putIfAbsent(branch.list(), id), oldList = queueToList.putIfAbsent(id, branch.list());
-                if ((oldQueue != null && !oldQueue.equals(id)) || (oldList != null && oldList != branch.list())
-                        || queue.blocking != sequence.blocking() || queue.atomic != sequence.atomic() || !queue.actions.equals(sequence.actionTypes())
-                        || queue.cursor != transition.cursors().actionIndices().get(branch.list())) {
-                    throw new IllegalArgumentException("Conflicting transition queue alias/shape/cursor");
+            for (var edge : transition.shape().edges()) {
+                for (int i = 0; i < edge.branches().size(); i++) {
+                    var branch = edge.branches().get(i);
+                    String path = "transition/" + HexFormat.of().toHexDigits(edge.key()) + "/" + i + "/" + branch.priority() + "/" + branch.list();
+                    Integer id = ownerQueues.remove(path);
+                    if (id == null) throw new IllegalArgumentException("Missing transition queue owner");
+                    var queue = queues.get(id); var sequence = transition.shape().sequences().get(branch.list());
+                    Integer oldQueue = listToQueue.putIfAbsent(branch.list(), id), oldList = queueToList.putIfAbsent(id, branch.list());
+                    if ((oldQueue != null && !oldQueue.equals(id)) || (oldList != null && oldList != branch.list())
+                            || queue.blocking != sequence.blocking() || queue.atomic != sequence.atomic() || !queue.actions.equals(sequence.actionTypes())
+                            || queue.cursor != transition.cursors().actionIndices().get(branch.list())) {
+                        throw new IllegalArgumentException("Conflicting transition queue alias/shape/cursor");
+                    }
                 }
             }
             if (!ownerQueues.isEmpty()) throw new IllegalArgumentException("Unknown transition queue owner");
@@ -102,8 +108,11 @@ final class NativeActionQueues {
             ActionList list;
             if (node instanceof Instruction) { sameArtifact(node.getClass()); list = (ActionList)InstructionAccess.LIST.get(node); }
             else if (node instanceof ActionSequence) { sameArtifact(node.getClass()); list = (ActionList)Access.SEQUENCE_LIST.get(node); }
-            else if (NativeTransitionGraph.isTraversalAdapter(node) && !path.equals("transition")) list = NativeTransitionGraph.traversalList(node);
-            else return;
+            else if (NativeTransitionGraph.isTraversalAdapter(node) && !path.equals("transition")) {
+                list = NativeTransitionGraph.traversalList(node);
+            } else {
+                return;
+            }
             if (list == null || list.getClass() != ActionList.class) throw new IllegalArgumentException("Unknown owned ActionList");
             Integer id = ids.get(list);
             if (id == null) {

@@ -42,11 +42,13 @@ final class CodeFixtures {
         old.alleles().values().forEach(allele -> builder.registerAllele("genesis", allele));
         for (Locus locus : Locus.values()) {
             var alleles = old.alleles().values().stream().filter(allele -> allele.locus() == locus).map(AlleleDefinition::id).toList();
-            for (int a = 0; a < alleles.size(); a++) for (int b = a; b < alleles.size(); b++) {
-                var pair = new AllelePair(alleles.get(a), alleles.get(b));
-                var loci = new EnumMap<>(original.loci());
-                loci.put(locus, pair);
-                builder.registerExpression(locus, pair, old.resolveExpressions(new Genome(old.reference(), loci)).get(locus));
+            for (int a = 0; a < alleles.size(); a++) {
+                for (int b = a; b < alleles.size(); b++) {
+                    var pair = new AllelePair(alleles.get(a), alleles.get(b));
+                    var loci = new EnumMap<>(original.loci());
+                    loci.put(locus, pair);
+                    builder.registerExpression(locus, pair, old.resolveExpressions(new Genome(old.reference(), loci)).get(locus));
+                }
             }
         }
         var genetics = builder.freeze();
@@ -56,8 +58,10 @@ final class CodeFixtures {
                 .registerFamily("genesis", new FamilyDefinition(CanidStarterContent.FAMILY, version, Set.of(CanidStarterContent.RIG), genetics.reference()))
                 .freeze();
         Map<PhenotypeRules.Trait, PhenotypeRules.Effect> effects = new HashMap<>();
-        for (Locus locus : Locus.values()) for (ContentId expression : genetics.expressionOptions(locus)) {
-            effects.put(new PhenotypeRules.Trait(locus, expression), new PhenotypeRules.Effect(Map.of(), Optional.empty()));
+        for (Locus locus : Locus.values()) {
+            for (ContentId expression : genetics.expressionOptions(locus)) {
+                effects.put(new PhenotypeRules.Trait(locus, expression), new PhenotypeRules.Effect(Map.of(), Optional.empty()));
+            }
         }
         var ranges = new EnumMap<Stat, PhenotypeRules.Range>(Stat.class);
         for (Stat stat : Stat.values()) ranges.put(stat, new PhenotypeRules.Range(version == 1 ? 50 : 60, 0, 100));

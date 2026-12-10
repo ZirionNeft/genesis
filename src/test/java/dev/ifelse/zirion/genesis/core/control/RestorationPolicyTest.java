@@ -56,10 +56,12 @@ class RestorationPolicyTest {
 
     @Test
     void behaviourResetDoesNotPermitLosingLifeInventoryPersistentTimersOrForeignState() {
-        for (var boundary : Boundary.values()) for (var domain : Domain.values()) {
-            if (domain == Domain.BEHAVIOUR) continue;
-            var coverage = RestorationFixtures.coverage(); coverage.get(boundary).put(domain, Fidelity.STANDARD_AI_RESET);
-            denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
+        for (var boundary : Boundary.values()) {
+            for (var domain : Domain.values()) {
+                if (domain == Domain.BEHAVIOUR) continue;
+                var coverage = RestorationFixtures.coverage(); coverage.get(boundary).put(domain, Fidelity.STANDARD_AI_RESET);
+                denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
+            }
         }
     }
 
@@ -158,10 +160,14 @@ class RestorationPolicyTest {
 
     @Test
     void onlyPreservationOrAnExplicitBehaviourResetQualifiesAtEachBoundary() {
-        for (var boundary : Boundary.values()) for (var domain : Domain.values()) {
-            for (var fidelity : Fidelity.values()) if (fidelity != Fidelity.STATE_PRESERVED && !(domain == Domain.BEHAVIOUR && fidelity == Fidelity.STANDARD_AI_RESET)) {
-                var coverage = RestorationFixtures.coverage(); coverage.get(boundary).put(domain, fidelity);
-                denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
+        for (var boundary : Boundary.values()) {
+            for (var domain : Domain.values()) {
+                for (var fidelity : Fidelity.values()) {
+                    if (fidelity != Fidelity.STATE_PRESERVED && !(domain == Domain.BEHAVIOUR && fidelity == Fidelity.STANDARD_AI_RESET)) {
+                        var coverage = RestorationFixtures.coverage(); coverage.get(boundary).put(domain, fidelity);
+                        denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
+                    }
+                }
             }
         }
     }
@@ -172,8 +178,10 @@ class RestorationPolicyTest {
         for (var domains : coverage.values()) domains.replaceAll((domain, fidelity) -> Fidelity.SERIALIZED_ONLY);
         denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
         coverage = RestorationFixtures.coverage();
-        for (var domains : coverage.values()) for (var domain : List.of(Domain.BEHAVIOUR, Domain.TIMERS, Domain.SUBSCRIPTIONS)) {
-            domains.put(domain, Fidelity.REINITIALIZED);
+        for (var domains : coverage.values()) {
+            for (var domain : List.of(Domain.BEHAVIOUR, Domain.TIMERS, Domain.SUBSCRIPTIONS)) {
+                domains.put(domain, Fidelity.REINITIALIZED);
+            }
         }
         denied(withCoverage(coverage), Reason.STATE_NOT_PRESERVED);
     }

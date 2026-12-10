@@ -174,8 +174,9 @@ class KnowledgeRepositoryTest {
             var genes = WOLF.genome().genes().keySet().stream().limit(8).toList();
             for (var gene : genes) {
                 var id = UUID.randomUUID();
-                for (int i = 0; i < 2; i++)
+                for (int i = 0; i < 2; i++) {
                     writes.add(runtime.useKnowledge(POLICY, repo -> repo.analyze(id, WOLF, ACCESS, Set.of(gene))));
+                }
             }
             writes.add(runtime.useKnowledge(POLICY, repo -> repo.observe(OPERATION, WOLF, ACCESS, Set.of("pattern"))));
             CompletableFuture.allOf(writes.toArray(CompletableFuture[]::new)).orTimeout(30, TimeUnit.SECONDS).join();

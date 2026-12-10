@@ -44,10 +44,13 @@ final class DesignFingerprint {
                 if (!first) output.append(','); first = false; write(item, output);
             }
             output.append(']');
-        } else if (value.isJsonNull()) output.append("null");
-        else if (value.getAsJsonPrimitive().isBoolean()) output.append(value.getAsBoolean());
-        else if (value.getAsJsonPrimitive().isString()) quote(value.getAsString(), output);
-        else {
+        } else if (value.isJsonNull()) {
+            output.append("null");
+        } else if (value.getAsJsonPrimitive().isBoolean()) {
+            output.append(value.getAsBoolean());
+        } else if (value.getAsJsonPrimitive().isString()) {
+            quote(value.getAsString(), output);
+        } else {
             String token = value.getAsString();
             source.require(!token.contains("e") && !token.contains("E"), "FINGERPRINT_PROFILE", "Exponent tokens need an explicit fingerprint contract");
             BigDecimal number = source.number(false);
@@ -78,8 +81,11 @@ final class DesignFingerprint {
                 case '\r' -> output.append("\\r");
                 case '\t' -> output.append("\\t");
                 default -> {
-                    if (ch < 32) output.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) ch));
-                    else output.append(ch);
+                    if (ch < 32) {
+                        output.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) ch));
+                    } else {
+                        output.append(ch);
+                    }
                 }
             }
         }

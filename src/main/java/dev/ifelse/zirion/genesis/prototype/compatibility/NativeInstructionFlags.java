@@ -61,7 +61,9 @@ final class NativeInstructionFlags {
                 for (int i = 0; i < target.objects.size(); i++) {
                     var node = target.objects.get(i); var value = flags.get(i);
                     if (entries.get(i).action) { Access.ACTION_TRIGGERED.set(node, value.triggered); Access.ACTION_ACTIVE.set(node, value.active); }
-                    else Access.SENSOR_TRIGGERED.set(node, value.triggered);
+                    else {
+                        Access.SENSOR_TRIGGERED.set(node, value.triggered);
+                    }
                 }
             };
         }

@@ -129,9 +129,12 @@ public final class RestorationPolicy {
             if (domains == null) { reasons.add(Reason.COVERAGE_INCOMPLETE); continue; }
             for (var domain : Domain.values()) {
                 var fidelity = domains.get(domain);
-                if (fidelity == null) reasons.add(Reason.COVERAGE_INCOMPLETE);
-                else if (fidelity != Fidelity.STATE_PRESERVED
-                        && !(domain == Domain.BEHAVIOUR && fidelity == Fidelity.STANDARD_AI_RESET)) reasons.add(Reason.STATE_NOT_PRESERVED);
+                if (fidelity == null) {
+                    reasons.add(Reason.COVERAGE_INCOMPLETE);
+                } else if (fidelity != Fidelity.STATE_PRESERVED
+                        && !(domain == Domain.BEHAVIOUR && fidelity == Fidelity.STANDARD_AI_RESET)) {
+                    reasons.add(Reason.STATE_NOT_PRESERVED);
+                }
             }
         }
         return reasons.isEmpty() ? new Ready(evidence) : new Denied(reasons);

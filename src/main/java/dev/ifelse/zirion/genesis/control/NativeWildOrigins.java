@@ -99,8 +99,10 @@ final class NativeWildOrigins extends RefSystem<EntityStore> {
     }
     static boolean verifyArtifact() {
         try {
-            for(var entry:PINS.entrySet())try(var in=entry.getKey().getResourceAsStream("/"+entry.getKey().getName().replace('.','/')+".class")) {
-                if(in==null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes())).equals(entry.getValue()))return false;
+            for(var entry:PINS.entrySet()) {
+                try(var in=entry.getKey().getResourceAsStream("/"+entry.getKey().getName().replace('.','/')+".class")) {
+                    if(in==null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes())).equals(entry.getValue()))return false;
+                }
             }
             return true;
         }catch(Exception failure){return false;}

@@ -104,11 +104,15 @@ class NpcAuthorityTest {
         var scene = new Scene(); scene.write(free(Origin.VANILLA_WILD)); var expected = scene.authority.read(NPC).version(); var start = new CountDownLatch(1);
         try (var threads = Executors.newFixedThreadPool(2)) {
             var tasks = new ArrayList<Future<Boolean>>();
-            for (int i = 0; i < 2; i++) tasks.add(threads.submit(() -> {
-                start.await(); try { scene.source.publish(NPC, expected, owned(Origin.VANILLA_WILD, UUID.randomUUID(), OTHER)); return true; }
-                catch (IllegalStateException stale) { return false; }
-            }));
-            start.countDown(); int wins = 0; for (var task : tasks) if (task.get(5, TimeUnit.SECONDS)) wins++;
+            for (int i = 0; i < 2; i++) {
+                tasks.add(threads.submit(() -> {
+                    start.await(); try { scene.source.publish(NPC, expected, owned(Origin.VANILLA_WILD, UUID.randomUUID(), OTHER)); return true; }
+                    catch (IllegalStateException stale) { return false; }
+                }));
+            }
+            start.countDown(); int wins = 0; for (var task : tasks) {
+                if (task.get(5, TimeUnit.SECONDS)) wins++;
+            }
             assertEquals(1, wins); assertEquals(expected.revision() + 1, scene.authority.read(NPC).version().revision());
         }
     }

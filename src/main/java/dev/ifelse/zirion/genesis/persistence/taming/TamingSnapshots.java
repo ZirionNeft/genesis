@@ -53,7 +53,9 @@ public final class TamingSnapshots {
             var founders = new TreeMap<ContentId, WildDistributionPolicy.Profile>(); int profiles = in.count();
             for (int i = 0; i < profiles; i++) {
                 var founder = in.id(); var genes = new TreeMap<ContentId, WildDistributionPolicy.Distribution>(); int count = in.count();
-                for (int j = 0; j < count; j++) if (genes.put(in.id(), distribution(in)) != null) throw new IllegalArgumentException("Duplicate policy gene");
+                for (int j = 0; j < count; j++) {
+                    if (genes.put(in.id(), distribution(in)) != null) throw new IllegalArgumentException("Duplicate policy gene");
+                }
                 if (founders.put(founder, new WildDistributionPolicy.Profile(genes, distribution(in))) != null) throw new IllegalArgumentException("Duplicate founder");
             }
             var policy = new WildDistributionPolicy(pin.reference(), schema, founders);
@@ -72,7 +74,9 @@ public final class TamingSnapshots {
     }
     private static WildDistributionPolicy.Distribution distribution(Reader in) throws IOException {
         var pairs = new HashMap<AllelePair, BigDecimal>(); int count = in.count();
-        for (int i = 0; i < count; i++) if (pairs.put(new AllelePair(in.id(), in.id()), in.decimal()) != null) throw new IllegalArgumentException("Duplicate policy pair");
+        for (int i = 0; i < count; i++) {
+            if (pairs.put(new AllelePair(in.id(), in.id()), in.decimal()) != null) throw new IllegalArgumentException("Duplicate policy pair");
+        }
         return new WildDistributionPolicy.Distribution(pairs);
     }
     private static void genome(Writer out, Genome genome) throws IOException {
@@ -81,7 +85,9 @@ public final class TamingSnapshots {
     }
     private static Genome genome(Reader in) throws IOException {
         var pin = in.pin(); var family = in.id(); var genes = new TreeMap<ContentId, AllelePair>(); int count = in.count();
-        for (int i = 0; i < count; i++) if (genes.put(in.id(), new AllelePair(in.id(), in.id())) != null) throw new IllegalArgumentException("Duplicate gene");
+        for (int i = 0; i < count; i++) {
+            if (genes.put(in.id(), new AllelePair(in.id(), in.id())) != null) throw new IllegalArgumentException("Duplicate gene");
+        }
         return new Genome(pin, family, genes);
     }
     public static ImmutableBytes session(TamingSessionSnapshot snapshot, CandidateSnapshot candidate) {
@@ -99,7 +105,9 @@ public final class TamingSnapshots {
         out.writeLong(context.configRevision()); out.reference(context.algorithm()); out.reference(context.rulesReference()); out.text(context.rulesSha256());
         policy(out, context.policy()); out.id(context.family()); out.text(context.contactSeed()); out.decimal(context.fearGainScale());
         out.writeInt(state.trust()); out.writeInt(state.fear()); out.writeInt(state.turns()); out.entries(state.uses().size());
-        for (var action : TamingRules.ActionId.values()) if (state.uses().containsKey(action)) { out.text(action.name()); out.writeInt(state.uses().get(action)); }
+        for (var action : TamingRules.ActionId.values()) {
+            if (state.uses().containsKey(action)) { out.text(action.name()); out.writeInt(state.uses().get(action)); }
+        }
         out.text(state.outcome().name()); out.writeInt(snapshot.retainedTrust()); out.extensions(snapshot.extensions());
         if (clock) { out.instant(snapshot.updatedAt()); out.writeBoolean(snapshot.retryAt().isPresent()); if (snapshot.retryAt().isPresent()) out.instant(snapshot.retryAt().get()); }
     }
@@ -115,7 +123,9 @@ public final class TamingSnapshots {
             var context = new TamingResolver.Context(revision, algorithm, rules, sha, policy, candidate.candidate().replay().context().catalogs().gameplayRules().taming(), family, seed, scale);
             int trust = in.readInt(), fear = in.readInt(), turns = in.readInt(), count = in.count();
             var uses = new EnumMap<TamingRules.ActionId, Integer>(TamingRules.ActionId.class);
-            for (int i = 0; i < count; i++) if (uses.put(TamingRules.ActionId.valueOf(in.text()), in.readInt()) != null) throw new IllegalArgumentException("Duplicate action counter");
+            for (int i = 0; i < count; i++) {
+                if (uses.put(TamingRules.ActionId.valueOf(in.text()), in.readInt()) != null) throw new IllegalArgumentException("Duplicate action counter");
+            }
             var state = new TamingResolver.State(context, trust, fear, turns, uses, TamingResolver.Outcome.valueOf(in.text()));
             int retained = in.readInt(); var extensions = in.extensions(); var updated = in.instant(); var retry = in.flag() ? Optional.of(in.instant()) : Optional.<java.time.Instant>empty();
             var snapshot = new TamingSessionSnapshot(session, id, actor, state, updated, retry, retained, extensions); validate(snapshot, candidate); return snapshot;

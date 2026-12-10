@@ -30,7 +30,9 @@ final class NativeMotionState {
             Objects.requireNonNull(owner); Objects.requireNonNull(child);
             if (!Set.of(BodyMotionTimer.class.getName(), HeadMotionTimer.class.getName()).contains(owner.type)
                     || !Double.isFinite(minimum) || !Double.isFinite(maximum) || minimum < 0 || maximum < minimum) throw new IllegalArgumentException("Invalid motion timer binding");
-            for (var path : owner.paths) if (!child.paths.contains(path + "/0")) throw new IllegalArgumentException("Missing timer child path");
+            for (var path : owner.paths) {
+                if (!child.paths.contains(path + "/0")) throw new IllegalArgumentException("Missing timer child path");
+            }
         }
     }
     record TimerMemory(double activeTime, double timeToLive) {
@@ -44,8 +46,10 @@ final class NativeMotionState {
             if (!Set.of(BodyMotionSequence.class.getName(), HeadMotionSequence.class.getName()).contains(owner.type) || steps.size() > MAX_NODES) {
                 throw new IllegalArgumentException("Invalid motion sequence binding");
             }
-            for (int i = 0; i < steps.size(); i++) for (var path : owner.paths) {
-                if (!steps.get(i).paths.contains(path + "/" + i)) throw new IllegalArgumentException("Missing sequence step path");
+            for (int i = 0; i < steps.size(); i++) {
+                for (var path : owner.paths) {
+                    if (!steps.get(i).paths.contains(path + "/" + i)) throw new IllegalArgumentException("Missing sequence step path");
+                }
             }
         }
     }
@@ -77,9 +81,11 @@ final class NativeMotionState {
             }
             // Each path has one identity/class, even when shared by several wrapper/step references.
             var paths = new HashMap<String, Reference>();
-            for (var reference : references) for (var path : reference.paths) {
-                var previous = paths.putIfAbsent(path, reference);
-                if (previous != null && !previous.equals(reference)) throw new IllegalArgumentException("Conflicting motion aliases");
+            for (var reference : references) {
+                for (var path : reference.paths) {
+                    var previous = paths.putIfAbsent(path, reference);
+                    if (previous != null && !previous.equals(reference)) throw new IllegalArgumentException("Conflicting motion aliases");
+                }
             }
             if (paths.size() > MAX_PATHS || steps > MAX_PATHS) throw new IllegalArgumentException("Motion path/step bounds");
         }
@@ -161,7 +167,9 @@ final class NativeMotionState {
             for (var child : array) { requireCategory(sequence, child); steps.add(child); references.add(reference(child, paths)); }
             var active = (Motion)Access.ACTIVE.get(sequence); int activeStep = -1;
             if (active != null) {
-                for (int i = 0; i < steps.size(); i++) if (steps.get(i) == active) { activeStep = i; break; }
+                for (int i = 0; i < steps.size(); i++) {
+                    if (steps.get(i) == active) { activeStep = i; break; }
+                }
                 if (activeStep < 0) throw new IllegalArgumentException("Unbound active motion");
             }
             bindings.add(new SequenceBinding(reference(sequence, paths), (boolean)Access.LOOPED.get(sequence), (boolean)Access.RESTART.get(sequence), references));

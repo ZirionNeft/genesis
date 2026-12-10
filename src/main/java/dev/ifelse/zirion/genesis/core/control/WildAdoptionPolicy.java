@@ -53,8 +53,9 @@ public final class WildAdoptionPolicy {
         reasons.addAll(inspectContact(facts));
         require(facts.bindingSupported(), Reason.BINDING_UNVERIFIED, reasons);
         if (facts.binding().isEmpty()) reasons.add(Reason.BINDING_UNVERIFIED);
-        if (facts.restoration().isEmpty()) reasons.add(Reason.RESTORATION_UNVERIFIED);
-        else {
+        if (facts.restoration().isEmpty()) {
+            reasons.add(Reason.RESTORATION_UNVERIFIED);
+        } else {
             var restoration = facts.restoration().orElseThrow();
             if (restoration.inPlace().filter(proof -> proof.wild()
                     ? facts.origin() != Origin.VANILLA_WILD || facts.releasedGenesis()

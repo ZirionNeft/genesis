@@ -26,11 +26,19 @@ final class NativeActionDelays {
                     || childType == null || childType.length() > 512 || (!childType.isEmpty() && !childType.matches("[A-Za-z0-9_.$]+"))
                     || childType.isEmpty() != childPaths.isEmpty()) throw new IllegalArgumentException("Invalid delay binding");
             var unique = new HashSet<String>();
-            for (var path : paths) if (!validPath(path) || !unique.add(path)) throw new IllegalArgumentException("Invalid delay paths");
+            for (var path : paths) {
+                if (!validPath(path) || !unique.add(path)) throw new IllegalArgumentException("Invalid delay paths");
+            }
             unique.clear();
-            for (var path : childPaths) if (!validPath(path) || !unique.add(path)) throw new IllegalArgumentException("Invalid delay child paths");
-            if (!childType.isEmpty()) for (var path : paths) if (!childPaths.contains(path + "/0")) {
-                throw new IllegalArgumentException("Missing wrapped-action path");
+            for (var path : childPaths) {
+                if (!validPath(path) || !unique.add(path)) throw new IllegalArgumentException("Invalid delay child paths");
+            }
+            if (!childType.isEmpty()) {
+                for (var path : paths) {
+                    if (!childPaths.contains(path + "/0")) {
+                        throw new IllegalArgumentException("Missing wrapped-action path");
+                    }
+                }
             }
         }
     }
@@ -51,9 +59,13 @@ final class NativeActionDelays {
                         || memory.get(i).remaining > binding.maximum) throw new IllegalArgumentException("Delay bounds/path conflict");
             }
             var ids = new HashSet<Integer>();
-            for (int id : registered) if (id < 0 || id >= bindings.size() || !ids.add(id)) throw new IllegalArgumentException("Unknown/duplicate delay registration");
-            for (int i = 0; i < memory.size(); i++) if (memory.get(i).delaying && !ids.contains(i)) {
-                throw new IllegalArgumentException("Active delay missing EntitySupport registration");
+            for (int id : registered) {
+                if (id < 0 || id >= bindings.size() || !ids.add(id)) throw new IllegalArgumentException("Unknown/duplicate delay registration");
+            }
+            for (int i = 0; i < memory.size(); i++) {
+                if (memory.get(i).delaying && !ids.contains(i)) {
+                    throw new IllegalArgumentException("Active delay missing EntitySupport registration");
+                }
             }
         }
         Runnable prepareRestore(View target) {

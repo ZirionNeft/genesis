@@ -165,8 +165,11 @@ final class BushCamouflage implements AutoCloseable {
         if (player == null || actor == null) return;
         var huds = player.getHudManager();
         var current = huds.getCustomHud(HINT);
-        if (show && current == null) huds.addCustomHud(actor, new StealthHint(actor));
-        else if (!show && current instanceof StealthHint) huds.removeCustomHud(actor, HINT);
+        if (show && current == null) {
+            huds.addCustomHud(actor, new StealthHint(actor));
+        } else if (!show && current instanceof StealthHint) {
+            huds.removeCustomHud(actor, HINT);
+        }
     }
 
     private static final class StealthHint extends CustomUIHud {
@@ -408,8 +411,11 @@ final class BushCamouflage implements AutoCloseable {
                 });
                 wearers.remove(store, players);
             };
-            if (store.isInThread()) clear.run();
-            else if (world.isAlive()) world.execute(clear);
+            if (store.isInThread()) {
+                clear.run();
+            } else if (world.isAlive()) {
+                world.execute(clear);
+            }
         });
     }
 }

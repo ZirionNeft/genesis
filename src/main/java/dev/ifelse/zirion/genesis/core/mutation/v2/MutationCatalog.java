@@ -30,7 +30,9 @@ public record MutationCatalog(ContentId contentId, String contentSha256, Registr
     }
 
     public void validate(Map<ContentId, FamilyGeneSchema> schemas) {
-        for (var schema : schemas.values()) if (!schema.reference().equals(geneSchema)) throw new IllegalArgumentException("Mutation schema pin differs");
+        for (var schema : schemas.values()) {
+            if (!schema.reference().equals(geneSchema)) throw new IllegalArgumentException("Mutation schema pin differs");
+        }
         if (definitions.values().stream().filter(d -> d.category() == Category.MAGICAL).count() != 1) {
             throw new IllegalArgumentException("Exactly one ARCANA awakening is required for the first-discovery guarantee");
         }

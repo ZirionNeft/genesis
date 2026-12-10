@@ -67,7 +67,9 @@ class TamingRetryTest {
                 failed(future);assertEquals(0,scene.reads.get());assertEquals(previous,await(repo.loadSession(SESSION)).orElseThrow());
                 var unchanged=await(repo.loadCandidate(CANDIDATE)).orElseThrow();assertEquals(candidate.orElseThrow().version(),unchanged.version());
                 assertEquals(TamingSnapshots.candidate(candidate.orElseThrow().snapshot()),TamingSnapshots.candidate(unchanged.snapshot()));assertTrue(await(repo.loadSession(id)).isEmpty());
-            } else await(await(future).release());
+            } else {
+                await(await(future).release());
+            }
         } finally {await(ledger.closeAsync());}
     }
     @ParameterizedTest @ValueSource(booleans={false,true}) void parallelRetriesHaveOneWinnerIncludingDuplicateRequests(boolean duplicate) throws Exception {

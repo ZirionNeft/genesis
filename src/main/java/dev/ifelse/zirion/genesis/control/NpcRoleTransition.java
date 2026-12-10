@@ -516,8 +516,11 @@ final class NpcRoleTransition {
                 logger.atWarning().atMostEvery(1, TimeUnit.MINUTES)
                         .log("Genesis NPC checkpoint write failed: %s", failure.getClass().getSimpleName());
             } else if (checkpoints.get(id) == attempt && attempt.ref.isValid()) {
-                if (dead(attempt.ref.getStore(), attempt.ref)) footprints.get(id).dead = true;
-                else resume.run();
+                if (dead(attempt.ref.getStore(), attempt.ref)) {
+                    footprints.get(id).dead = true;
+                } else {
+                    resume.run();
+                }
             }
         } finally {
             if (!attempt.submitted) {

@@ -31,7 +31,9 @@ public final class TamingStoreRestartWorker {
             } else if (action.equals("check")) {
                 if (state.outcome() != TamingResolver.Outcome.INTERRUPTED || state.turns() != 2 || state.trust() != 64 || state.fear() != 5
                         || stored.snapshot().retainedTrust() != 46 || !stored.snapshot().retryAt().orElseThrow().equals(CLOCK.plusSeconds(183))) throw new AssertionError("Interrupted snapshot lost");
-            } else throw new IllegalArgumentException("Unknown worker action");
+            } else {
+                throw new IllegalArgumentException("Unknown worker action");
+            }
         }
         await(ledger.closeAsync()); System.out.println("TAMING_RESTART_PASS " + action);
     }

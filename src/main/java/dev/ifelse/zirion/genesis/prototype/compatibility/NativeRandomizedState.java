@@ -41,7 +41,9 @@ final class NativeRandomizedState {
             for (int i = 0; i < choices.size(); i++) {
                 var choice = choices.get(i); sum += choice.mapWeight;
                 if (Double.compare(choice.mapWeight, choices.size() == 1 ? 1 : choice.weight) != 0) throw new IllegalArgumentException("Weighted map/declared weight conflict");
-                for (var path : owner.paths) if (!choice.instruction.paths.contains(path + "/" + (i + 1))) throw new IllegalArgumentException("Missing weighted child path");
+                for (var path : owner.paths) {
+                    if (!choice.instruction.paths.contains(path + "/" + (i + 1))) throw new IllegalArgumentException("Missing weighted child path");
+                }
             }
             if (!Double.isFinite(sum)) throw new IllegalArgumentException("Weighted map sum overflow");
         }

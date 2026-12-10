@@ -78,7 +78,9 @@ class BreedingMutationWorkflowTest {
             if (expected.has("id")) {
                 assertEquals(expected.get("id").getAsString(), child.mutation().change().orElseThrow().mutationId().toString());
                 assertEquals(expected.get("copy").getAsInt(), child.mutation().change().orElseThrow().copyIndex());
-            } else assertEquals(expected.get("reason").getAsString(), child.mutation().unchangedReason().orElseThrow().name());
+            } else {
+                assertEquals(expected.get("reason").getAsString(), child.mutation().unchangedReason().orElseThrow().name());
+            }
         }
     }
 

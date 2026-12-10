@@ -27,9 +27,11 @@ class RoleProbeProfilesTest {
             changed.getDocument("Components").getDocument("NPC").put("RoleName", new BsonString(profile.probeRole()));
             assertTrue(decoded.baseline().differencesInRole(changed, profile.probeRole()).isEmpty());
             assertEquals(java.util.Set.of("NPC"), decoded.baseline().differences(changed));
-            for (var other : RoleProbeProfile.values()) if (profile != other) {
-                assertThrows(IllegalArgumentException.class, () -> decoded.baseline().differencesInRole(changed, other.sourceRole()));
-                assertThrows(IllegalArgumentException.class, () -> decoded.baseline().differencesInRole(changed, other.probeRole()));
+            for (var other : RoleProbeProfile.values()) {
+                if (profile != other) {
+                    assertThrows(IllegalArgumentException.class, () -> decoded.baseline().differencesInRole(changed, other.sourceRole()));
+                    assertThrows(IllegalArgumentException.class, () -> decoded.baseline().differencesInRole(changed, other.probeRole()));
+                }
             }
             changed.getDocument("Components").getDocument("other:opaque").put("Payload", new BsonInt32(2));
             assertEquals(java.util.Set.of("other:opaque"), decoded.baseline().differencesInRole(changed, profile.probeRole()));

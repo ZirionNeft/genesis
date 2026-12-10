@@ -157,8 +157,11 @@ class ConfigLoaderTest {
         for (String[] field : List.of(new String[]{"failIfUnavailable"}, new String[]{"backup", "requiredBeforeMigration"},
                 new String[]{"native", "verifyDurability"})) {
             var json = defaultsJson(); var storage = at(json, "storage");
-            if (field.length == 1) storage.addProperty(field[0], false);
-            else at(storage, field[0]).addProperty(field[1], false);
+            if (field.length == 1) {
+                storage.addProperty(field[0], false);
+            } else {
+                at(storage, field[0]).addProperty(field[1], false);
+            }
             assertThrows(ConfigurationException.class, () -> load(json));
         }
         var json = defaultsJson(); at(json, "storage", "sqlite").addProperty("file", "../other.db");

@@ -112,8 +112,9 @@ final class NativeBindingContext {
             if (parent != null) {
                 sameArtifact(parent.getClass());
                 String anchor = anchorNames.get(parent);
-                if (anchor != null) parentId = "anchor/" + anchor;
-                else {
+                if (anchor != null) {
+                    parentId = "anchor/" + anchor;
+                } else {
                     if (parent instanceof Role) throw new IllegalArgumentException("Context escapes the current role");
                     Integer id = ids.get(parent);
                     if (id == null) id = append(parent, objects, ids, paths);

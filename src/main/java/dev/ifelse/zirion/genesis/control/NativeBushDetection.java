@@ -197,7 +197,9 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
     private static void addFilter(SensorWithEntityFilters sensor, BushDetectionFilter filter, List<Patch> patches)
             throws IllegalAccessException {
         var filters = (IEntityFilter[]) FIELDS.filters().get(sensor);
-        for (var existing : filters) if (existing instanceof BushDetectionFilter) return;
+        for (var existing : filters) {
+            if (existing instanceof BushDetectionFilter) return;
+        }
         var replacement = Arrays.copyOf(filters, filters.length + 1);
         filter.setContext(sensor, filters.length);
         replacement[filters.length] = filter;
@@ -278,9 +280,13 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
                 worldBindings.values().forEach(Binding::restore);
                 bindings.remove(store, worldBindings);
             };
-            if (store.isInThread()) restore.run();
-            else if (world.isAlive()) world.execute(restore);
-            else bindings.remove(store, worldBindings);
+            if (store.isInThread()) {
+                restore.run();
+            } else if (world.isAlive()) {
+                world.execute(restore);
+            } else {
+                bindings.remove(store, worldBindings);
+            }
         });
     }
 

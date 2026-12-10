@@ -45,9 +45,13 @@ public final class NpcAuthority implements AutoCloseable {
         public void revoke() {
             synchronized (NpcAuthority.this) {
                 if (!active) return;
-                for (Entry entry : entries.values()) if (entry.observations.containsKey(id)) Math.incrementExact(entry.revision);
+                for (Entry entry : entries.values()) {
+                    if (entry.observations.containsKey(id)) Math.incrementExact(entry.revision);
+                }
                 active = false;
-                for (Entry entry : entries.values()) if (entry.observations.remove(id) != null) entry.revision++;
+                for (Entry entry : entries.values()) {
+                    if (entry.observations.remove(id) != null) entry.revision++;
+                }
             }
         }
     }
@@ -115,7 +119,11 @@ public final class NpcAuthority implements AutoCloseable {
                 switch (domain) {
                     case PROVENANCE -> {
                         Origin origin = value == null ? Origin.UNKNOWN : value.provenance().orElse(Origin.UNKNOWN);
-                        if (origin == Origin.UNKNOWN) complete = false; else origins.add(origin);
+                        if (origin == Origin.UNKNOWN) {
+                            complete = false;
+                        } else {
+                            origins.add(origin);
+                        }
                     }
                     case OWNERSHIP -> {
                         Ownership owner = value == null ? new Ownership(OwnerState.UNKNOWN, Optional.empty())

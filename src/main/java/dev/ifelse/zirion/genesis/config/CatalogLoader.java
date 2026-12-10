@@ -105,7 +105,9 @@ public final class CatalogLoader {
         expect(s.field("heritageMutationAllowed"), false);
         expectSet(s.field("heritageGenes"), Set.of("HERITAGE_1", "HERITAGE_2", "HERITAGE_3"), "HERITAGE");
         for (JsonNode node : List.of(s.field("familyGenes"), s.field("familyFounders"), s.field("geneCountByFamily"),
-                e.field("families"), m.field("families"))) node.keys(FAMILIES, "FAMILIES");
+                e.field("families"), m.field("families"))) {
+            node.keys(FAMILIES, "FAMILIES");
+        }
         var graphFamilies = indexed(g.field("families"), "familyId");
         g.field("families").require(graphFamilies.keySet().equals(FAMILIES), "FAMILIES", "Expected the four v0.7 families");
         JsonNode common = s.field("coreGenes"), familyDefinitions = c.field("familyGeneDefinitions");
@@ -138,9 +140,11 @@ public final class CatalogLoader {
             expectSet(e.field("families").field(family).field("heritageGenes"), Set.of("HERITAGE_1", "HERITAGE_2", "HERITAGE_3"), "HERITAGE");
             expect(e.field("families").field(family).field("historicalGraphVersion"), 1);
             var definitions = new TreeMap<ContentId, GeneDefinition>();
-            for (String gene : variants.keySet()) if (common.object().has(gene) || genes.contains(gene)) {
-                ContentId id = geneId(gene, familyNode.path());
-                definitions.put(id, new GeneDefinition(id, variants.get(gene).stream().map(CatalogLoader::variantId).collect(Collectors.toSet()), GeneDefinition.Kind.TRAIT));
+            for (String gene : variants.keySet()) {
+                if (common.object().has(gene) || genes.contains(gene)) {
+                    ContentId id = geneId(gene, familyNode.path());
+                    definitions.put(id, new GeneDefinition(id, variants.get(gene).stream().map(CatalogLoader::variantId).collect(Collectors.toSet()), GeneDefinition.Kind.TRAIT));
+                }
             }
             Set<ContentId> founderIds = founders.stream().map(ContentId::parse).collect(Collectors.toSet());
             for (ContentId id : FamilyGeneSchema.HERITAGE_GENES) definitions.put(id, new GeneDefinition(id, founderIds, GeneDefinition.Kind.HERITAGE));
@@ -305,13 +309,19 @@ public final class CatalogLoader {
             expect(definition.field("version"), 2); expectSet(definition.field("variants"), entry.getValue(), "VARIANTS");
             if (familyGenes.contains(gene)) {
                 var applicable = new HashSet<String>();
-                for (String family : FAMILIES) if (s.field("familyGenes").field(family).strings().contains(gene)) applicable.add(family);
+                for (String family : FAMILIES) {
+                    if (s.field("familyGenes").field(family).strings().contains(gene)) applicable.add(family);
+                }
                 expectSet(definition.field("families"), applicable, "FAMILY_GENE_MEMBERSHIP");
-            } else if (definition.object().has("families")) expectSet(definition.field("families"), FAMILIES, "FAMILY_GENE_MEMBERSHIP");
+            } else if (definition.object().has("families")) {
+                expectSet(definition.field("families"), FAMILIES, "FAMILY_GENE_MEMBERSHIP");
+            }
             JsonNode table = definition.field("pairRules");
             var expectedPairs = new HashSet<String>();
             var choices = new ArrayList<>(new TreeSet<>(entry.getValue()));
-            for (int a = 0; a < choices.size(); a++) for (int b = a; b < choices.size(); b++) expectedPairs.add(choices.get(a) + "|" + choices.get(b));
+            for (int a = 0; a < choices.size(); a++) {
+                for (int b = a; b < choices.size(); b++) expectedPairs.add(choices.get(a) + "|" + choices.get(b));
+            }
             table.keys(expectedPairs, "PAIR_COVERAGE");
             String visualSlot = definition.field("visualSlot").value().isJsonNull() ? null : definition.field("visualSlot").string();
             definition.require(visualSlot == null || slots.contains(visualSlot), "VISUAL_SLOT", "Unregistered gene slot");
@@ -333,8 +343,10 @@ public final class CatalogLoader {
         }
         JsonNode statPolicy = e.field("statPolicy");
         statPolicy.field("minimum").keys(STATS, "STAT");
-        for (String stat : STATS) statPolicy.field("minimum").field(stat).require(
-                statPolicy.field("minimum").field(stat).number(true).signum() >= 0, "STAT", "Negative stat minimum");
+        for (String stat : STATS) {
+            statPolicy.field("minimum").field(stat).require(
+                    statPolicy.field("minimum").field(stat).number(true).signum() >= 0, "STAT", "Negative stat minimum");
+        }
         var integers = new HashSet<>(STATS); integers.remove("speedBps");
         expectSet(statPolicy.field("integerStats"), integers, "STAT"); expect(statPolicy.field("speedBpsRoundPlaces"), 2);
         expect(e.field("abilityPolicy").field("arcanaGene"), "ARCANA"); expect(e.field("abilityPolicy").field("elementGene"), "ELEMENT");
@@ -391,9 +403,11 @@ public final class CatalogLoader {
         }
         var coreDefinitions = indexed(c.field("genes"), "id");
         c.field("genes").require(coreDefinitions.keySet().equals(s.field("coreGenes").object().keySet()), "GENES", "Catalog common genes differ from schema");
-        for (var entry : coreDefinitions.entrySet()) for (String field : List.of("defaultVariant", "specialVariant")) {
-            JsonNode value = entry.getValue().field(field);
-            value.require(variants.get(entry.getKey()).contains(value.string()), "VARIANTS", "Unknown catalog variant");
+        for (var entry : coreDefinitions.entrySet()) {
+            for (String field : List.of("defaultVariant", "specialVariant")) {
+                JsonNode value = entry.getValue().field(field);
+                value.require(variants.get(entry.getKey()).contains(value.string()), "VARIANTS", "Unknown catalog variant");
+            }
         }
         var additional = new HashSet<String>();
         for (String family : FAMILIES) {

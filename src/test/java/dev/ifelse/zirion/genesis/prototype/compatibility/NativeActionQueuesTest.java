@@ -109,8 +109,10 @@ class NativeActionQueuesTest {
 
     @Test void malformedPayloadsAndInvalidCursorOrOwnerSetsAreRejected() {
         var snapshot = read(roots(sequence(list(true, action(paused()))), null)).snapshot(); var queue = snapshot.queues().getFirst();
-        for (int cursor : new int[]{-1, 2}) assertThrows(IllegalArgumentException.class,
-                () -> new NativeActionQueues.Queue(queue.owners(), true, false, queue.actions(), cursor));
+        for (int cursor : new int[]{-1, 2}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new NativeActionQueues.Queue(queue.owners(), true, false, queue.actions(), cursor));
+        }
         assertThrows(IllegalArgumentException.class, () -> new NativeActionQueues.Snapshot(snapshot.graph(), List.of(queue, queue)));
         assertThrows(IllegalArgumentException.class, () -> new NativeActionQueues.Snapshot(snapshot.graph(), Collections.nCopies(1025, queue)));
         var doc = snapshot.bson(); doc.getArray("Queues").getFirst().asDocument().put("Unknown", BsonNull.VALUE);
