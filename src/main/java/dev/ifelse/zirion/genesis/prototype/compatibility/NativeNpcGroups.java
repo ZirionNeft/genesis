@@ -61,13 +61,15 @@ final class NativeNpcGroups {
     }
     static Set<Integer> references(Map<String, NativeParameterPins.Values> objects) {
         var result = new TreeSet<Integer>();
-        for (var values : objects.values()) for (var array : values.arrays()) {
-            if (!REFERENCES.contains(array.key())) continue;
-            if (!array.type().equals("int[]")) throw new IllegalArgumentException("NPC group reference type changed");
-            if (array.elements() != null) for (var value : array.elements()) {
-                int index = Integer.parseInt(value);
-                if (index < 0 || index > 65535) throw new IllegalArgumentException("Unsupported NPC group reference");
-                result.add(index);
+        for (var values : objects.values()) {
+            for (var array : values.arrays()) {
+                if (!REFERENCES.contains(array.key())) continue;
+                if (!array.type().equals("int[]")) throw new IllegalArgumentException("NPC group reference type changed");
+                if (array.elements() != null) for (var value : array.elements()) {
+                    int index = Integer.parseInt(value);
+                    if (index < 0 || index > 65535) throw new IllegalArgumentException("Unsupported NPC group reference");
+                    result.add(index);
+                }
             }
         }
         if (result.size() > MAX_GROUPS) throw new IllegalArgumentException("Too many referenced NPC groups");

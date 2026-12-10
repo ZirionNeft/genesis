@@ -13,9 +13,13 @@ final class ContactDataSnapshot {
         var current = project(source); var result = new TreeSet<String>();
         var before = value.getDocument("Components"); var after = current.getDocument("Components");
         var keys = new TreeSet<>(before.keySet()); keys.addAll(after.keySet());
-        for (String key : keys) if (!java.util.Objects.equals(before.get(key), after.get(key))) result.add(key);
+        for (String key : keys) {
+            if (!java.util.Objects.equals(before.get(key), after.get(key))) result.add(key);
+        }
         var roots = new TreeSet<>(value.keySet()); roots.addAll(current.keySet()); roots.remove("Components");
-        for (String key : roots) if (!java.util.Objects.equals(value.get(key), current.get(key))) result.add("<root:" + key + ">");
+        for (String key : roots) {
+            if (!java.util.Objects.equals(value.get(key), current.get(key))) result.add("<root:" + key + ">");
+        }
         return Set.copyOf(result);
     }
     Set<String> paths(BsonDocument source) {
@@ -42,7 +46,9 @@ final class ContactDataSnapshot {
         if (before != null && after != null && before.isDocument() && after.isDocument()) {
             var keys = new TreeSet<>(before.asDocument().keySet()); keys.addAll(after.asDocument().keySet());
             for (String key : keys) paths(path + "/" + key.replace("~", "~0").replace("/", "~1"), before.asDocument().get(key), after.asDocument().get(key), result);
-        } else result.add(path);
+        } else {
+            result.add(path);
+        }
     }
     private static BsonDocument project(BsonDocument source) {
         var copy = source.clone(); var components = copy.getDocument("Components");

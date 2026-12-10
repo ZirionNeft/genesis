@@ -106,8 +106,10 @@ final class CanidPhenotypeContent {
         double[] lower = {0.70, 0.70, 0.70, 0.75, 0.70, 0.70, 0.60, 0.70, 0.60, 0.70};
         double[] upper = {1.45, 1.35, 1.40, 1.30, 1.50, 1.40, 1.55, 1.45, 1.40, 1.80};
         var result = new EnumMap<Stat, Range>(Stat.class);
-        for (Stat stat : Stat.values()) result.put(stat, new Range(bases[stat.ordinal()],
-                bases[stat.ordinal()] * lower[stat.ordinal()], bases[stat.ordinal()] * upper[stat.ordinal()]));
+        for (Stat stat : Stat.values()) {
+            result.put(stat, new Range(bases[stat.ordinal()],
+                    bases[stat.ordinal()] * lower[stat.ordinal()], bases[stat.ordinal()] * upper[stat.ordinal()]));
+        }
         return result;
     }
 }

@@ -28,7 +28,9 @@ public final class TamingStoreFixtures {
             var variants = definition.variants().stream().sorted().toList();
             ContentId chosen = gene.equals(ContentId.parse("genesis:temper")) ? ContentId.parse("genesis:cautious") : variants.getFirst();
             var pairs = new HashMap<AllelePair, BigDecimal>();
-            for (var a : variants) for (var b : variants) pairs.put(new AllelePair(a,b), a.equals(chosen) && b.equals(chosen) ? BigDecimal.ONE : BigDecimal.ZERO);
+            for (var a : variants) {
+                for (var b : variants) pairs.put(new AllelePair(a,b), a.equals(chosen) && b.equals(chosen) ? BigDecimal.ONE : BigDecimal.ZERO);
+            }
             genes.put(gene, new WildDistributionPolicy.Distribution(pairs));
         });
         var awake = new WildDistributionPolicy.Distribution(Map.of(new AllelePair(WildDistributionPolicy.AWAKE, WildDistributionPolicy.AWAKE), new BigDecimal("0.25"),

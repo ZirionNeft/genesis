@@ -62,7 +62,9 @@ final class PayloadJson {
                 default -> {
                     if (c < 32) {
                         out.append("\\u00"); out.append(Character.forDigit(c >>> 4, 16)); out.append(Character.forDigit(c & 15, 16));
-                    } else out.append(c);
+                    } else {
+                        out.append(c);
+                    }
                 }
             }
             if (out.length() > limit) throw invalid("JSON payload exceeds limit");
@@ -85,7 +87,9 @@ final class PayloadJson {
             char c = text.charAt(i);
             if (Character.isHighSurrogate(c)) {
                 if (++i == text.length() || !Character.isLowSurrogate(text.charAt(i))) throw invalid("Unpaired surrogate");
-            } else if (Character.isLowSurrogate(c)) throw invalid("Unpaired surrogate");
+            } else if (Character.isLowSurrogate(c)) {
+                throw invalid("Unpaired surrogate");
+            }
         }
     }
 

@@ -103,7 +103,9 @@ final class StrictJson {
                 if (++i >= value.length() || !Character.isLowSurrogate(value.charAt(i))) {
                     throw error("UNICODE", path, "Unpaired surrogate");
                 }
-            } else if (Character.isLowSurrogate(ch)) throw error("UNICODE", path, "Unpaired surrogate");
+            } else if (Character.isLowSurrogate(ch)) {
+                throw error("UNICODE", path, "Unpaired surrogate");
+            }
         }
     }
 

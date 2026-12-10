@@ -121,7 +121,9 @@ public final class GenesisCodeCodec {
                 int length = input.readUnsignedShort();
                 if (length == 0 || length > MAX_ID_BYTES || length > input.available()) throw new IllegalArgumentException("Invalid ID length");
                 byte[] text = input.readNBytes(length);
-                for (byte value : text) if (value < 0) throw new IllegalArgumentException("Non-ASCII content ID");
+                for (byte value : text) {
+                    if (value < 0) throw new IllegalArgumentException("Non-ASCII content ID");
+                }
                 ContentId id = ContentId.parse(new String(text, StandardCharsets.US_ASCII));
                 if (!dictionary.isEmpty() && dictionary.getLast().compareTo(id) >= 0) throw new IllegalArgumentException("Dictionary is not canonical");
                 dictionary.add(id);

@@ -65,8 +65,10 @@ class ContactDataSnapshotTest {
         for (Path path : new Path[]{Path.of("run"), Path.of("/"), Path.of("run", "other-world")}) {
             assertThrows(IllegalArgumentException.class, () -> ActiveContactProbe.validateScope(path, id, id));
         }
-        for (String sentinel : new String[]{"", UUID.randomUUID().toString(), id + "\nother"}) assertThrows(IllegalArgumentException.class,
-                () -> ActiveContactProbe.validateScope(lab, id, sentinel));
+        for (String sentinel : new String[]{"", UUID.randomUUID().toString(), id + "\nother"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ActiveContactProbe.validateScope(lab, id, sentinel));
+        }
         assertThrows(IllegalArgumentException.class, () -> ActiveContactProbe.validateScope(lab, id.toUpperCase(), id.toUpperCase()));
     }
     @Test void witnessCloneIsIndependentAndNeverAControlGrant() {

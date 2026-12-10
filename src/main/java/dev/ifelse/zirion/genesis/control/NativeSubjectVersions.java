@@ -49,7 +49,7 @@ final class NativeSubjectVersions implements AutoCloseable {
             return;
         }
         var registry = plugin.getEntityStoreRegistry();
-        registry.registerSystem(new RefSystem<EntityStore>() {
+        registry.registerSystem(new RefSystem<>() {
             @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
             @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
                 invalidate(ref);

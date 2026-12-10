@@ -144,7 +144,7 @@ class HytaleStoreFailureTest {
         private final Store<TestWorld> store;
 
         Fixture() {
-            registry.registerSystem(new HolderSystem<TestWorld>() {
+            registry.registerSystem(new HolderSystem<>() {
                 @Override public Query<TestWorld> getQuery() { return persistedType; }
                 @Override public void onEntityAdd(Holder<TestWorld> holder, AddReason reason, Store<TestWorld> store) {
                     if (failure == Failure.HOLDER) {
@@ -154,7 +154,7 @@ class HytaleStoreFailureTest {
                 }
                 @Override public void onEntityRemoved(Holder<TestWorld> holder, RemoveReason reason, Store<TestWorld> store) { }
             });
-            registry.registerSystem(new RefSystem<TestWorld>() {
+            registry.registerSystem(new RefSystem<>() {
                 @Override public Query<TestWorld> getQuery() { return persistedType; }
                 @Override public void onEntityAdded(Ref<TestWorld> ref, AddReason reason, Store<TestWorld> store, CommandBuffer<TestWorld> buffer) {
                     lastAdded = ref;

@@ -78,7 +78,9 @@ final class SnapshotBinary {
         Instant instant() throws IOException { long seconds = readLong(); int nano = readInt(); if (nano < 0 || nano > 999_999_999) throw new IllegalArgumentException("Invalid instant"); return Instant.ofEpochSecond(seconds, nano); }
         Map<RulesetVersion, ImmutableBytes> extensions() throws IOException {
             var values = new HashMap<RulesetVersion, ImmutableBytes>(); int count = count();
-            for (int i = 0; i < count; i++) if (values.put(reference(), blob()) != null) throw new IllegalArgumentException("Duplicate extension");
+            for (int i = 0; i < count; i++) {
+                if (values.put(reference(), blob()) != null) throw new IllegalArgumentException("Duplicate extension");
+            }
             return CandidateSnapshot.checkedExtensions(values);
         }
     }

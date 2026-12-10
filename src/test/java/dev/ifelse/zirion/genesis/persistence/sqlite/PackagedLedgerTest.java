@@ -18,8 +18,9 @@ class PackagedLedgerTest {
             assertNotNull(jar.getJarEntry("META-INF/services/java.sql.Driver"));
             assertNotNull(jar.getJarEntry("META-INF/maven/org.xerial/sqlite-jdbc/LICENSE"));
             assertNotNull(jar.getJarEntry("META-INF/maven/org.xerial/sqlite-jdbc/LICENSE.zentus"));
-            for (String resource : new String[]{"Mac/aarch64/libsqlitejdbc.dylib", "Mac/x86_64/libsqlitejdbc.dylib", "Linux/x86_64/libsqlitejdbc.so", "Windows/x86_64/sqlitejdbc.dll"})
+            for (String resource : new String[]{"Mac/aarch64/libsqlitejdbc.dylib", "Mac/x86_64/libsqlitejdbc.dylib", "Linux/x86_64/libsqlitejdbc.so", "Windows/x86_64/sqlitejdbc.dll"}) {
                 assertNotNull(jar.getJarEntry("org/sqlite/native/" + resource), resource);
+            }
             assertNull(jar.getJarEntry("com/hypixel/hytale/Main.class"));
         }
         String testClasses = Path.of(PackagedLedgerWorker.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();

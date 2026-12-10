@@ -93,8 +93,9 @@ class BreedingRepositoryTest {
 
         var first = allowed.first();
         var proof = allowed.second().consent();
-        for (var childAge : List.of(INFANT, JUVENILE, UNKNOWN))
+        for (var childAge : List.of(INFANT, JUVENILE, UNKNOWN)) {
             check(session, first, new BreedingAdmission.Parent(b, childAge, true, 40, false, proof), 12, true, BreedingAdmission.Result.AGE);
+        }
         check(session, first, new BreedingAdmission.Parent(b, ADULT, false, 40, false, proof), 12, true, BreedingAdmission.Result.HEALTH);
         check(session, first, new BreedingAdmission.Parent(b, ADULT, true, 40, true, proof), 12, true, BreedingAdmission.Result.HEALTH);
         check(session, first, new BreedingAdmission.Parent(b, ADULT, true, 39, false, proof), 12, true, BreedingAdmission.Result.WELFARE);
@@ -248,11 +249,13 @@ class BreedingRepositoryTest {
             assertTrue(independent.join().session().slot() < 2);
             int basic = CONTEXT.config().lifeSparks().initialCradleCapacity();
             int upgraded = CONTEXT.config().lifeSparks().upgradedCradleCapacity();
-            for (int i = 2; i < basic; i++)
+            for (int i = 2; i < basic; i++) {
                 assertEquals(i, reserve(repository, UUID.randomUUID(), parent(), parent(), false, AUTO).join().session().slot());
+            }
             assertThrows(CompletionException.class, () -> reserve(repository, UUID.randomUUID(), parent(), parent(), false, AUTO).join());
-            for (int i = basic; i < upgraded; i++)
+            for (int i = basic; i < upgraded; i++) {
                 assertEquals(i, reserve(repository, UUID.randomUUID(), parent(), parent(), true, AUTO).join().session().slot());
+            }
             assertThrows(CompletionException.class, () -> reserve(repository, UUID.randomUUID(), parent(), parent(), true, AUTO).join());
         } finally { ledger.closeAsync().join(); }
     }

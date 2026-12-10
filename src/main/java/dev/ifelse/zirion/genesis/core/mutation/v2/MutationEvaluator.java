@@ -46,9 +46,13 @@ public final class MutationEvaluator {
 
     /** Explicit algorithm selection for retained replay; never infer it from the current config. */
     public MutationEvaluator(MutationCatalog catalog, FamilyGeneSchema schema, ServerConfig.Mutation policy, RulesetVersion algorithm) {
-        if (ALGORITHM.equals(algorithm)) categoryOrder = List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC);
-        else if (LEGACY_ALGORITHM.equals(algorithm)) categoryOrder = List.of(Category.COSMETIC, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.MAGICAL);
-        else throw new IllegalArgumentException("Unsupported mutation algorithm");
+        if (ALGORITHM.equals(algorithm)) {
+            categoryOrder = List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC);
+        } else if (LEGACY_ALGORITHM.equals(algorithm)) {
+            categoryOrder = List.of(Category.COSMETIC, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.MAGICAL);
+        } else {
+            throw new IllegalArgumentException("Unsupported mutation algorithm");
+        }
         this.catalog = Objects.requireNonNull(catalog); this.schema = Objects.requireNonNull(schema); this.policy = Objects.requireNonNull(policy);
         catalog.validate(java.util.Map.of(schema.familyId(), schema));
     }

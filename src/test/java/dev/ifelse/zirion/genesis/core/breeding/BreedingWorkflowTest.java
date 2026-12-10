@@ -325,7 +325,9 @@ class BreedingWorkflowTest {
                 var inherited = conceived.inherited().loci().get(Locus.FRAME);
                 int copies = (inherited.first().equals(pair.second()) ? 1 : 0) + (inherited.second().equals(pair.second()) ? 1 : 0);
                 frame[copies]++;
-            } else assertInstanceOf(Failed.class, result);
+            } else {
+                assertInstanceOf(Failed.class, result);
+            }
         }
         frequency(successes, attempts, 0.7);
         frequency(frame[0], successes, 0.25);

@@ -55,7 +55,9 @@ class GenesisCodeCodecTest {
             if (blueprint.extensions().isEmpty()) {
                 assertEquals(BUNDLE.expressionRules().references(), blueprint.references());
                 assertEquals(new PhenotypeResolver(BUNDLE).resolve(blueprint.form(), blueprint.genome()), RESOLVER.resolve(blueprint));
-            } else assertThrows(IllegalArgumentException.class, () -> RESOLVER.resolve(blueprint));
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> RESOLVER.resolve(blueprint));
+            }
         }
     }
 
@@ -216,7 +218,9 @@ class GenesisCodeCodecTest {
                 value -> object(array(value.get("extensions")).getFirst()).put("kind", "harmless"),
                 value -> object(array(value.get("extensions")).getFirst()).put("schemaVersion", 0),
                 value -> object(object(array(value.get("extensions")).getFirst()).get("definition")).put("sha256", "INVALID"),
-                value -> array(value.get("extensions")).add(array(value.get("extensions")).getFirst()))) assertBadPayload(28, edit);
+                value -> array(value.get("extensions")).add(array(value.get("extensions")).getFirst()))) {
+            assertBadPayload(28, edit);
+        }
         var base = blueprint(0); var original = extension("example:x", 1); var list = new ArrayList<>(List.of(original));
         var immutable = new GenesisBlueprint(base.references(), base.historicalForm(), base.genome(), 0, list); list.clear();
         assertEquals(List.of(original), immutable.extensions());

@@ -51,7 +51,9 @@ public final class StorageRuntime {
                 runtime.initialize(directory,config,busyTimeout);
                 synchronized(runtime) {
                     if(runtime.state==State.OPENING) { runtime.state=State.READY; runtime.ready.complete(runtime.ledger.storeId()); }
-                    else runtime.ready.completeExceptionally(new IllegalStateException("Storage closing"));
+                    else {
+                        runtime.ready.completeExceptionally(new IllegalStateException("Storage closing"));
+                    }
                 }
             } catch(Throwable failure) {
                 synchronized(runtime) { if(runtime.state==State.OPENING)runtime.state=State.FAILED; runtime.ready.completeExceptionally(failure); }
@@ -108,7 +110,11 @@ public final class StorageRuntime {
         actual.whenComplete((value,failure)->{synchronized(this){accepted.remove(actual);}});
         codecs.execute(()->{
             try { Objects.requireNonNull(work.get()).whenComplete((value,failure)->{
-                if(failure==null)actual.complete(value);else actual.completeExceptionally(failure);
+                if(failure==null) {
+                    actual.complete(value);
+                } else {
+                    actual.completeExceptionally(failure);
+                }
             }); } catch(Throwable failure){actual.completeExceptionally(failure);}
         });
         return actual.copy(); // Cancellation of a caller's view must not hide accepted work from shutdown.
@@ -122,7 +128,11 @@ public final class StorageRuntime {
             try { drain.join(); if(ledger!=null)ledger.closeAsync().join(); }
             catch(Throwable failure){error=failure;}
             finally { codecs.shutdown(); releaseLock(); synchronized(this){state=State.CLOSED;} }
-            if(error==null)closing.complete(null);else closing.completeExceptionally(error);
+            if(error==null) {
+                closing.complete(null);
+            } else {
+                closing.completeExceptionally(error);
+            }
         });
         lifecycle.shutdown(); return closing.copy();
     }

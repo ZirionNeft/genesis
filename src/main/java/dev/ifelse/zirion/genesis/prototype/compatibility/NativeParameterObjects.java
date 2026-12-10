@@ -72,7 +72,9 @@ final class NativeParameterObjects {
                 if (values.size() > MAX_ARRAY || (vector && (values.size() != 1 || values.getFirst() == null))) throw new IllegalArgumentException("Object parameter array bounds");
                 values = Collections.unmodifiableList(new ArrayList<>(values));
                 String expectedType = vector ? type : ModelParticle.class.getName();
-                for (var value : values) if (value != null && !value.type.equals(expectedType)) throw new IllegalArgumentException("Object parameter element type changed");
+                for (var value : values) {
+                    if (value != null && !value.type.equals(expectedType)) throw new IllegalArgumentException("Object parameter element type changed");
+                }
             }
         }
         String key() { return owner + "#" + name; }
@@ -109,8 +111,9 @@ final class NativeParameterObjects {
         if (!parameter(field)) throw new IllegalArgumentException("Unaudited object parameter");
         List<Value> values = null;
         if (value != null) {
-            if (field.getType() == Vector3d.class) values = List.of(readValue(value, Vector3d.class));
-            else {
+            if (field.getType() == Vector3d.class) {
+                values = List.of(readValue(value, Vector3d.class));
+            } else {
                 if (value.getClass() != ModelParticle[].class || ((ModelParticle[])value).length > MAX_ARRAY) throw new IllegalArgumentException("Object parameter array type/bounds");
                 values = Arrays.stream((ModelParticle[])value).map(v -> v == null ? null : readValue(v, ModelParticle.class)).toList();
             }

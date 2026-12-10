@@ -343,7 +343,7 @@ final class RetamingGameplay {
         var baseline = previous.isEmpty() ? nativeFood.save(attempt.world, attempt.store, actor) : CompletableFuture.<Void>completedFuture(null);
         return baseline.thenCompose(ignored -> nativeFood.saved(actor.getUuid())).thenCompose(persisted -> {
                     if (!previous.equals(persisted))
-                        return CompletableFuture.<java.util.Optional<PreparedFood>>failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
+                        return CompletableFuture.<Optional<PreparedFood>>failedFuture(new IllegalStateException("FOOD_PENDING_REVIEW"));
                     return backend.use(repo -> repo.prepareFood(UUID.randomUUID(), current, food.slot(),
                             food.stack().getItemId(), food.stack().getQuantity(), previous, next));
                 })
@@ -506,8 +506,11 @@ final class RetamingGameplay {
                         control.scheduleOnWorld(attempt.world, () -> {
                             if (next.isDone()) return;
                             awaitOwnedRole(attempt, deadline).whenComplete((message, failure) -> {
-                                if (failure == null) next.complete(message);
-                                else next.completeExceptionally(failure);
+                                if (failure == null) {
+                                    next.complete(message);
+                                } else {
+                                    next.completeExceptionally(failure);
+                                }
                             });
                         }, 250, java.util.concurrent.TimeUnit.MILLISECONDS);
                     } catch (java.util.concurrent.RejectedExecutionException stopping) {

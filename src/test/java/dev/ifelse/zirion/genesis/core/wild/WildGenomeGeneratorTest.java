@@ -160,7 +160,11 @@ class WildGenomeGeneratorTest {
         var profile = POLICY.founders().get(WOLF);
         for (var gene : List.of(id("element"), id("heritage_1"), ARCANA, id("wing_form"))) {
             var genes = new TreeMap<>(profile.genes());
-            if (genes.containsKey(gene)) genes.remove(gene); else genes.put(gene, profile.awakenedArcana());
+            if (genes.containsKey(gene)) {
+                genes.remove(gene);
+            } else {
+                genes.put(gene, profile.awakenedArcana());
+            }
             assertInvalid(new Profile(genes, profile.awakenedArcana()));
         }
         var quiet = new Distribution(Map.of(new AllelePair(QUIET, QUIET), BigDecimal.ONE));
@@ -256,10 +260,14 @@ class WildGenomeGeneratorTest {
             schema.genes().forEach((gene, definition) -> {
                 if (FamilyGeneSchema.HERITAGE_GENES.contains(gene) || gene.equals(ARCANA)) return;
                 var variants = definition.variants().stream().sorted().toList(); var pairs = new java.util.ArrayList<AllelePair>();
-                for (int a = 0; a < variants.size(); a++) for (int b = a; b < variants.size(); b++) pairs.add(new AllelePair(variants.get(a), variants.get(b)));
+                for (int a = 0; a < variants.size(); a++) {
+                    for (int b = a; b < variants.size(); b++) pairs.add(new AllelePair(variants.get(a), variants.get(b)));
+                }
                 var weights = new HashMap<AllelePair, BigDecimal>();
-                for (int i = 0; i < pairs.size(); i++) weights.put(pairs.get(i), i == 0 ? BigDecimal.ZERO : i < pairs.size() - 1
-                        ? new BigDecimal(".05") : BigDecimal.ONE.subtract(new BigDecimal(".05").multiply(BigDecimal.valueOf(pairs.size() - 2))));
+                for (int i = 0; i < pairs.size(); i++) {
+                    weights.put(pairs.get(i), i == 0 ? BigDecimal.ZERO : i < pairs.size() - 1
+                            ? new BigDecimal(".05") : BigDecimal.ONE.subtract(new BigDecimal(".05").multiply(BigDecimal.valueOf(pairs.size() - 2))));
+                }
                 genes.put(gene, new Distribution(weights));
             });
             var awake = new Distribution(Map.of(new AllelePair(AWAKE, AWAKE), new BigDecimal(".25"), new AllelePair(AWAKE, QUIET), new BigDecimal(".75")));

@@ -121,10 +121,12 @@ final class NativeTransitionGraph {
         Map<String, IAnnotatedComponent> timerRoots() {
             var roots = new TreeMap<String, IAnnotatedComponent>();
             roots.put("transition", controller == null ? null : new SequenceRoot(new ActionList(com.hypixel.hytale.server.npc.instructions.Action.EMPTY_ARRAY)));
-            for (var edge : shape.edges) for (int i = 0; i < edge.branches.size(); i++) {
-                var b = edge.branches.get(i);
-                roots.put("transition/" + HexFormat.of().toHexDigits(edge.key) + "/" + i + "/" + b.priority + "/" + b.list,
-                        new SequenceRoot(lists.get(b.list)));
+            for (var edge : shape.edges) {
+                for (int i = 0; i < edge.branches.size(); i++) {
+                    var b = edge.branches.get(i);
+                    roots.put("transition/" + HexFormat.of().toHexDigits(edge.key) + "/" + i + "/" + b.priority + "/" + b.list,
+                            new SequenceRoot(lists.get(b.list)));
+                }
             }
             return roots;
         }

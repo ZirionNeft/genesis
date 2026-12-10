@@ -181,8 +181,11 @@ public final class BreedingRepository {
             }, fences, capacity);
         }, codecs).whenComplete((saved, failure) -> {
             pendingReserves.remove(sessionId, pending);
-            if (failure == null) pending.result().complete(saved);
-            else pending.result().completeExceptionally(cause(failure));
+            if (failure == null) {
+                pending.result().complete(saved);
+            } else {
+                pending.result().completeExceptionally(cause(failure));
+            }
         });
         return pending.result().copy();
     }

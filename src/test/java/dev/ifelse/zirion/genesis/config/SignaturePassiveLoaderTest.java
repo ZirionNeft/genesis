@@ -34,7 +34,13 @@ class SignaturePassiveLoaderTest {
         for (int mode = 0; mode < 3; mode++) {
             var json = CatalogFixtures.coherent();
             var passive = json.get(CONTENT).getAsJsonArray("forms").get(0).getAsJsonObject().getAsJsonObject("signaturePassive");
-            if (mode == 0) passive.remove("ru"); else if (mode == 1) passive.addProperty("en", "  "); else passive.add("ru", new JsonArray());
+            if (mode == 0) {
+                passive.remove("ru");
+            } else if (mode == 1) {
+                passive.addProperty("en", "  ");
+            } else {
+                passive.add("ru", new JsonArray());
+            }
             CatalogFixtures.refresh(json);
             assertThrows(ConfigurationException.class, () -> new CatalogLoader().load(CatalogFixtures.bytes(json)));
         }

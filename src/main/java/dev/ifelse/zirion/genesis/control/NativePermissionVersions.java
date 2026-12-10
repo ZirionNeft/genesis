@@ -41,8 +41,10 @@ final class NativePermissionVersions implements AutoCloseable {
                         HytalePermissionsProvider.class,"7447a98089c08ee80176b7b3f537d236ffe110604fa900ec74a81eee1f947cea",
                         STATE,"2d0a40468309e259757452eec94a7169fccfdf38d7fee913641c0d8c94ed5486",
                         GROUP,"c1b3e8a1caa47ff8ab40ec45fc647b1f0cdd20b95714a2e71672d8c17d64f777");
-                for(var e:pins.entrySet())try(var in=e.getKey().getResourceAsStream("/"+e.getKey().getName().replace('.','/')+".class")){
-                    if(in==null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes())).equals(e.getValue()))return false;
+                for(var e:pins.entrySet()) {
+                    try(var in=e.getKey().getResourceAsStream("/"+e.getKey().getName().replace('.','/')+".class")){
+                        if(in==null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes())).equals(e.getValue()))return false;
+                    }
                 }
                 if(!Modifier.isVolatile(DATA.getModifiers()))return false;
                 // COW sublists retain the actual immutable array generation, including add/remove ABA.
@@ -63,7 +65,13 @@ final class NativePermissionVersions implements AutoCloseable {
                 && backend.builtin()==other.backend.builtin() && data==other.data && virtual==other.virtual && permission==other.permission;}
     }
     private record Tracked(Capture capture,Object[] actorScope,StateVersion version) {
-        boolean sameScope(Object[] fresh){if(actorScope.length!=fresh.length)return false;for(int i=0;i<fresh.length;i++)if(actorScope[i]!=fresh[i])return false;return true;}
+        boolean sameScope(Object[] fresh) {
+            if (actorScope.length != fresh.length) return false;
+            for (int i = 0; i < fresh.length; i++) {
+                if (actorScope[i] != fresh[i]) return false;
+            }
+            return true;
+        }
     }
     // Warm up the artifact check during plugin setup, before a world executor needs the collector.
     private final boolean qualified = qualifiedArtifact();

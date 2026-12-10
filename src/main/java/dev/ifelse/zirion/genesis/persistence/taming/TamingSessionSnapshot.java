@@ -58,7 +58,9 @@ public record TamingSessionSnapshot(UUID sessionId, UUID candidateId, UUID actor
             var expected = new TamingResolver(state.context()).interrupt(state);
             if (!expected.equals(interrupted)) throw new IllegalArgumentException("Invalid interruption");
             next = interrupted.after(); retained = interrupted.retainedTrust(); cooldown = interrupted.retryCooldownSeconds();
-        } else throw new IllegalArgumentException("Missing/mismatched accepted transition");
+        } else {
+            throw new IllegalArgumentException("Missing/mismatched accepted transition");
+        }
         return new TamingSessionSnapshot(sessionId, candidateId, actorId, next, now,
                 cooldown > 0 ? Optional.of(now.plusSeconds(cooldown)) : terminalRetry(next) ? Optional.of(now) : Optional.empty(), retained, extensions);
     }

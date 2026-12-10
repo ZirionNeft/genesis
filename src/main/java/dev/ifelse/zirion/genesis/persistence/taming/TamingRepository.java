@@ -994,8 +994,9 @@ public final class TamingRepository {
                     var row = raw.orElseThrow(() -> new IllegalArgumentException("Session missing")); format(row, TamingSnapshots.SESSION, false);
                     if (!row.version().equals(expected)) throw new LedgerConflict(LedgerConflict.Reason.STALE_VERSION);
                     var before = candidate.decodeSession(row.payload());
-                    if (hit == null) progress(before, next);
-                    else {
+                    if (hit == null) {
+                        progress(before, next);
+                    } else {
                         if (!hit.equals(candidate.snapshot().candidate().npc())
                                 || !before.after(new TamingResolver(before.state().context()).attacked(before.state()), next.updatedAt()).equals(next))
                             throw new IllegalArgumentException("Confirmed hit does not match the session");
@@ -1050,7 +1051,11 @@ public final class TamingRepository {
             int increases = 0;
             for (var action : dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId.values()) {
                 int delta = after.state().uses().getOrDefault(action, 0) - before.state().uses().getOrDefault(action, 0);
-                if (delta == 1) increases++; else if (delta != 0) throw new IllegalArgumentException("Invalid action counters");
+                if (delta == 1) {
+                    increases++;
+                } else if (delta != 0) {
+                    throw new IllegalArgumentException("Invalid action counters");
+                }
             }
             if (increases != 1) throw new IllegalArgumentException("Invalid action counters");
         }

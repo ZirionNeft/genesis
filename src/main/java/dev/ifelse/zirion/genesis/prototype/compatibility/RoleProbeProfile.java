@@ -25,12 +25,16 @@ public enum RoleProbeProfile {
     public boolean acceptsRole(String role) { return sourceRole.equals(role) || probeRole.equals(role); }
 
     public static RoleProbeProfile fromKey(String key) {
-        for (var profile : values()) if (profile.key.equals(key)) return profile;
+        for (var profile : values()) {
+            if (profile.key.equals(key)) return profile;
+        }
         throw new IllegalArgumentException("Unknown diagnostic fixture profile");
     }
 
     public static RoleProbeProfile fromSourceRole(String role) {
-        for (var profile : values()) if (profile.sourceRole.equals(role)) return profile;
+        for (var profile : values()) {
+            if (profile.sourceRole.equals(role)) return profile;
+        }
         throw new IllegalArgumentException("Unknown diagnostic source role");
     }
 }

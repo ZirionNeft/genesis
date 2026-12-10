@@ -179,8 +179,11 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         float distance = range(config, research);
         var target = TargetUtil.getTargetEntity(player, distance, store);
         if (target == null || !target.isValid()) {
-            if (research) report(feedback, "denied");
-            else feedback.accept(Message.translation("server.genesis.observe.noTarget"));
+            if (research) {
+                report(feedback, "denied");
+            } else {
+                feedback.accept(Message.translation("server.genesis.observe.noTarget"));
+            }
             return;
         }
         var entity = store.getComponent(target, NPCComponent.getComponentType());
@@ -395,8 +398,11 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     target.request().operationId(), blueprint(candidate), access, started, completed,
                     TamingRepository.wildScanPrecondition(candidate))).whenCompleteAsync((revision, failure) -> {
                 if (!current(target)) return;
-                if (failure != null || !valid(target)) finish(feedback, target, "interrupted");
-                else showAnalysis(feedback, target, candidate, Optional.empty());
+                if (failure != null || !valid(target)) {
+                    finish(feedback, target, "interrupted");
+                } else {
+                    showAnalysis(feedback, target, candidate, Optional.empty());
+                }
             }, target.world());
         }, target.world());
     }

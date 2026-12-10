@@ -54,7 +54,9 @@ public final class SqliteLedger implements PortableLedger {
         var result = new CompletableFuture<SqliteLedger>();
         ledger.submit(() -> { ledger.initialize(file, config, timeout, create); return ledger; }).whenComplete((opened, failure) -> {
             if (failure != null) { ledger.closeAsync().whenComplete((ignored, closeError) -> { if (closeError != null) failure.addSuppressed(closeError); result.completeExceptionally(failure); }); }
-            else if (!result.complete(opened)) ledger.closeAsync(); // Cancelled open must not orphan a connection/worker.
+            else if (!result.complete(opened)) {
+                ledger.closeAsync(); // Cancelled open must not orphan a connection/worker.
+            }
         });
         return result;
     }
@@ -63,8 +65,11 @@ public final class SqliteLedger implements PortableLedger {
         if (millis <= 0 || millis > Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid SQLite busy timeout");
         if (!config.journalMode().name().equals("WAL") || !config.synchronous().name().equals("FULL")) throw new IllegalArgumentException("Durable WAL/FULL required");
         file = file.toAbsolutePath().normalize();
-        if (create) Files.createFile(file); // Never overwrite/reinitialize an existing store, even an empty one.
-        else if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) == 0) throw new IOException("Existing database required");
+        if (create) {
+            Files.createFile(file); // Never overwrite/reinitialize an existing store, even an empty one.
+        } else if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) == 0) {
+            throw new IOException("Existing database required");
+        }
         if (Files.isSymbolicLink(file)) throw new IOException("Database symlink denied");
         var options = new SQLiteConfig(); options.resetOpenMode(SQLiteOpenMode.CREATE); options.setBusyTimeout((int)millis);
         connection = new org.sqlite.JDBC().connect("jdbc:sqlite:" + file.toUri().toASCIIString(), options.toProperties());
@@ -313,8 +318,19 @@ public final class SqliteLedger implements PortableLedger {
                 statement.setLong(1, sequence);
                 for (int i = 0; i < filter.size(); i++) statement.setString(i + 2, filter.get(i).toString());
                 statement.setInt(filter.size() + 2, limit);
-                try (var result = statement.executeQuery()) { while (result.next()) events.add(new Pending(result.getLong(1), UUID.fromString(result.getString(2)),
-                        new Event(UUID.fromString(result.getString(3)), ContentId.parse(result.getString(4)), new RulesetVersion(ContentId.parse(result.getString(5)), result.getInt(6)), new ImmutableBytes(result.getBytes(7))))); }
+                try (var result = statement.executeQuery()) {
+                    while (result.next()) {
+                        events.add(
+                                new Pending(
+                                        result.getLong(1),
+                                        UUID.fromString(result.getString(2)),
+                                        new Event(
+                                                UUID.fromString(result.getString(3)),
+                                                ContentId.parse(result.getString(4)),
+                                                new RulesetVersion(ContentId.parse(result.getString(5)), result.getInt(6)),
+                                                new ImmutableBytes(result.getBytes(7)))));
+                    }
+                }
             }
             return List.copyOf(events);
         });

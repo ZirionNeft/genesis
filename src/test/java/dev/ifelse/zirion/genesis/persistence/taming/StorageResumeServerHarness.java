@@ -38,8 +38,11 @@ public final class StorageResumeServerHarness extends JavaPlugin {
                     if(failure==null)throw new AssertionError("Parallel claim admitted");return resumed;
                 });
             }).whenComplete((resumed,failure)->{
-                if(failure!=null)getLogger().atSevere().withCause(failure).log("RESUME_SERVER_FAILED");
-                else getLogger().atInfo().log("RESUME_SERVER_PASS syntheticRights=true unknownDenied=true duplicateDenied=true seedAndProgressEqual=true phase=%s",System.getProperty("genesis.storageHarness.phase"));
+                if(failure!=null) {
+                    getLogger().atSevere().withCause(failure).log("RESUME_SERVER_FAILED");
+                } else {
+                    getLogger().atInfo().log("RESUME_SERVER_PASS syntheticRights=true unknownDenied=true duplicateDenied=true seedAndProgressEqual=true phase=%s",System.getProperty("genesis.storageHarness.phase"));
+                }
             }); // Leave ACTIVE: the next server must invalidate it and repeat admission.
     }
     @Override protected void shutdown(){world.shutdown();}

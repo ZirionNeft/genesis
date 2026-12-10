@@ -48,7 +48,9 @@ class WildOriginStorageTest {
     @Test void concurrentConflictingBirthsHaveOneWinnerAndNeverOverwriteTheWinner() throws Exception {
         var left=create();var right=reopen();var original=birth();var other=new WildOriginRecord(NPC,"Fox",original.spawnConfig(),CLOCK,original.sourceSha256());
         var futures=List.of(repo(left).recordWildOrigin(original),repo(right).recordWildOrigin(other));var wins=new ArrayList<WildOriginRecord>();
-        for(var future:futures)try{wins.add(await(future));}catch(ExecutionException conflict){}
+        for(var future:futures) {
+            try{wins.add(await(future));}catch(ExecutionException conflict){}
+        }
         assertEquals(1,wins.size());assertEquals(wins.getFirst(),await(repo(left).loadWildOrigin(NPC)).orElseThrow());
         await(left.closeAsync());await(right.closeAsync());
     }

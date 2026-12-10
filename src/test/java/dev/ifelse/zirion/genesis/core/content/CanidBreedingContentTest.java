@@ -152,8 +152,11 @@ class CanidBreedingContentTest {
             var expressed = replace(WOLF, locus, new AllelePair(mutant, mutant));
             assertEquals(expression(locus, entry.getValue()), GENETICS.resolveExpressions(expressed).get(locus));
             var rules = CONTENT.phenotypes().get(Archetype.WOLF);
-            if (locus == Locus.PIGMENT) assertEquals(rules.resolve(WOLF), rules.resolve(expressed));
-            else assertTrue(rules.resolve(expressed).potential().values().get(HEALTH) < rules.resolve(WOLF).potential().values().get(HEALTH));
+            if (locus == Locus.PIGMENT) {
+                assertEquals(rules.resolve(WOLF), rules.resolve(expressed));
+            } else {
+                assertTrue(rules.resolve(expressed).potential().values().get(HEALTH) < rules.resolve(WOLF).potential().values().get(HEALTH));
+            }
         }
     }
 
@@ -228,8 +231,11 @@ class CanidBreedingContentTest {
         for (var pair : pairs(GENETICS, Locus.ARCANA)) {
             var result = rules.resolve(replace(WOLF, Locus.ARCANA, pair));
             String expressed = GENETICS.resolveExpressions(replace(WOLF, Locus.ARCANA, pair)).get(Locus.ARCANA).path();
-            if (expressed.endsWith("/dormant")) assertTrue(result.activeAbility().isEmpty());
-            else assertEquals(ContentId.parse("genesis:ability/" + (expressed.endsWith("/regeneration") ? "regeneration" : "shadow_dash")), result.activeAbility().orElseThrow());
+            if (expressed.endsWith("/dormant")) {
+                assertTrue(result.activeAbility().isEmpty());
+            } else {
+                assertEquals(ContentId.parse("genesis:ability/" + (expressed.endsWith("/regeneration") ? "regeneration" : "shadow_dash")), result.activeAbility().orElseThrow());
+            }
         }
         var mixed = replace(WOLF, Locus.ARCANA, "regeneration", "shadow_affinity");
         assertEquals(expression(Locus.ARCANA, "shadow_affinity"), GENETICS.resolveExpressions(mixed).get(Locus.ARCANA));
@@ -303,8 +309,9 @@ class CanidBreedingContentTest {
         int skipped = 0;
         for (int index = 0; index < 100_000; index++) {
             var result = CONTENT.mutations().apply(WOLF, MutationPolicy.gddDefaults(), random);
-            if (result instanceof MutationRules.Unchanged) unchanged++;
-            else if (result instanceof MutationRules.Skipped failure) {
+            if (result instanceof MutationRules.Unchanged) {
+                unchanged++;
+            } else if (result instanceof MutationRules.Skipped failure) {
                 assertEquals(MutationRules.SkipReason.IMPACT_UNAVAILABLE, failure.reason());
                 skipped++;
             } else {

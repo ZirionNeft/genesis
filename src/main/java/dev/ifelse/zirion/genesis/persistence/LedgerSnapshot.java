@@ -39,9 +39,10 @@ public record LedgerSnapshot(UUID storeId, List<SavedRow> rows, List<SavedReceip
 
     public static <K, T> Map<K, T> index(List<T> values, Function<T, K> keyOf) {
         var indexed = new LinkedHashMap<K, T>();
-        for (var value : values)
+        for (var value : values) {
             if (indexed.putIfAbsent(Objects.requireNonNull(keyOf.apply(value)), value) != null)
                 throw new IllegalArgumentException("Duplicate ledger snapshot key");
+        }
         return indexed;
     }
 }

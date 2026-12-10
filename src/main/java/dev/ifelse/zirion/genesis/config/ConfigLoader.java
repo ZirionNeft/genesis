@@ -41,7 +41,9 @@ public final class ConfigLoader {
         if (raw.isEnum()) {
             String name = node.string().toUpperCase(Locale.ROOT);
             if (raw == ServerConfig.Provider.class && name.equals("HYTALE_NATIVE")) return ServerConfig.Provider.NATIVE;
-            for (Object candidate : raw.getEnumConstants()) if (((Enum<?>) candidate).name().equals(name)) return candidate;
+            for (Object candidate : raw.getEnumConstants()) {
+                if (((Enum<?>) candidate).name().equals(name)) return candidate;
+            }
             throw error("ENUM", node.path(), "Unsupported enum value");
         }
         if (raw.isRecord()) return decodeRecord(raw, node);

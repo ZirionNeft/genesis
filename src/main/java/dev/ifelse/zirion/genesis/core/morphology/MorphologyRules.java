@@ -83,7 +83,9 @@ public final class MorphologyRules {
     public Result resolve(Genome genome) {
         Map<Locus, ContentId> expressions = genetics.resolveExpressions(genome);
         EnumMap<Locus, ContentId> traits = new EnumMap<>(Locus.class);
-        for (Locus locus : Locus.values()) if (visualLoci.contains(locus)) traits.put(locus, expressions.get(locus));
+        for (Locus locus : Locus.values()) {
+            if (visualLoci.contains(locus)) traits.put(locus, expressions.get(locus));
+        }
         Signature signature = new Signature(traits);
         Appearance appearance = appearances.get(signature);
         return appearance == null ? new Unsupported(signature) : new Resolved(signature, appearance);

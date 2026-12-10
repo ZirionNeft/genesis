@@ -47,9 +47,11 @@ class WildAdoptionPolicyTest {
 
     @Test
     void onlyVerifiedWildOriginQualifiesAndDiagnosticFixturesRemainExcluded() {
-        for (var origin : Origin.values()) if (origin != Origin.VANILLA_WILD) {
-            var scene = new Scene(); scene.origin = origin;
-            assertInstanceOf(Denied.class, policy.begin(REQUEST, scene.facts(), authorization(REQUEST)));
+        for (var origin : Origin.values()) {
+            if (origin != Origin.VANILLA_WILD) {
+                var scene = new Scene(); scene.origin = origin;
+                assertInstanceOf(Denied.class, policy.begin(REQUEST, scene.facts(), authorization(REQUEST)));
+            }
         }
         var scene = new Scene(); scene.diagnostic = true;
         assertReasons(policy.begin(REQUEST, scene.facts(), authorization(REQUEST)), Reason.DIAGNOSTIC_TARGET);

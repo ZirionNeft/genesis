@@ -49,8 +49,9 @@ class HytaleJournalCrashTest {
             assertTrue(reopened.lookup(marker(1).operation()).join().isPresent());
             assertEquals(published, reopened.lookup(marker.operation()).join().isPresent());
             assertEquals(published, reopened.lookup(reservation.operation()).join().isPresent());
-            for (var change : reservation.changes())
+            for (var change : reservation.changes()) {
                 assertEquals(published, reopened.read(change.key()).join().isPresent());
+            }
             var receipt = reopened.commit(reservation).join();
             assertEquals(receipt, reopened.commit(reservation).join());
             assertEquals(1, reopened.pending(10).join().size());
@@ -74,8 +75,9 @@ class HytaleJournalCrashTest {
         try {
             boolean committed = boundary == HytaleLedger.Boundary.HEAD_PUBLISHED;
             assertEquals(committed, reopened.lookup(attempt.operation()).join().isPresent());
-            for (var change : attempt.changes())
+            for (var change : attempt.changes()) {
                 assertEquals(committed, reopened.read(change.key()).join().isPresent());
+            }
             assertEquals(committed ? 1 : 0, reopened.pending(10).join().size());
             if (boundary == HytaleLedger.Boundary.CHECKPOINT_PUBLISHED)
                 assertEquals(128, reopened.snapshot().join().operations().size());

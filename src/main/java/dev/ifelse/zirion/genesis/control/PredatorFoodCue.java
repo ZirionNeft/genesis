@@ -15,8 +15,6 @@ import com.hypixel.hytale.protocol.AnimationSlot;
 import com.hypixel.hytale.server.core.asset.type.attitude.Attitude;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.ActiveAnimationComponent;
-import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
-import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.npc.animations.NPCAnimationSlot;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
@@ -36,7 +34,6 @@ import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import org.joml.Vector3d;
 
 import java.lang.reflect.Field;
 import java.security.MessageDigest;
@@ -94,8 +91,11 @@ final class PredatorFoodCue {
                        boolean inContact) {
         void restore() {
             if (cache.get(index) != Attitude.FRIENDLY) return;
-            if (previous == null) cache.remove(index);
-            else cache.put(index, previous);
+            if (previous == null) {
+                cache.remove(index);
+            } else {
+                cache.put(index, previous);
+            }
         }
     }
 
@@ -407,8 +407,11 @@ final class PredatorFoodCue {
 
     private void endTruce(NpcIdentity npc, UUID actor, Instant expected) {
         truces.computeIfPresent(npc, (ignored, players) -> {
-            if (expected == null) players.remove(actor);
-            else players.remove(actor, expected);
+            if (expected == null) {
+                players.remove(actor);
+            } else {
+                players.remove(actor, expected);
+            }
             return players.isEmpty() ? null : players;
         });
     }
@@ -642,7 +645,7 @@ final class PredatorFoodCue {
         return signal != null && signal.player() == actor && signalled.remove(npc, signal);
     }
 
-    private synchronized java.util.List<Ref<EntityStore>> interestedIn(Ref<EntityStore> actor) {
+    private synchronized List<Ref<EntityStore>> interestedIn(Ref<EntityStore> actor) {
         return signalled.entrySet().stream().filter(entry -> entry.getValue().player() == actor)
                 .map(Map.Entry::getKey).toList();
     }
@@ -697,8 +700,11 @@ final class PredatorFoodCue {
         truces.clear();
         for (var npc : focuses.keySet()) {
             var store = npc.getStore();
-            if (store.isInThread()) clear(npc);
-            else if (store.getExternalData().getWorld().isAlive()) store.getExternalData().getWorld().execute(() -> clear(npc));
+            if (store.isInThread()) {
+                clear(npc);
+            } else if (store.getExternalData().getWorld().isAlive()) {
+                store.getExternalData().getWorld().execute(() -> clear(npc));
+            }
         }
     }
 

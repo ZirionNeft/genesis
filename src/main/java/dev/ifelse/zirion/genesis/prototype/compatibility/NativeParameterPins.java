@@ -20,16 +20,18 @@ final class NativeParameterPins {
                     || (value != null && value.length() > 4096)) throw new IllegalArgumentException("Invalid scalar pin");
             if (value == null) {
                 if (!type.equals("java.lang.String") && !type.startsWith("enum/")) throw new IllegalArgumentException("Null primitive pin");
-            } else switch (type) {
-                case "boolean" -> { if (!value.equals("true") && !value.equals("false")) throw new IllegalArgumentException("Boolean pin"); }
-                case "byte" -> canonicalInteger(value, Byte.parseByte(value));
-                case "short" -> canonicalInteger(value, Short.parseShort(value));
-                case "int" -> canonicalInteger(value, Integer.parseInt(value));
-                case "long" -> canonicalInteger(value, Long.parseLong(value));
-                case "char" -> { int n = Integer.parseInt(value); canonicalInteger(value, n); if (n < 0 || n > 65535) throw new IllegalArgumentException("Character pin"); }
-                case "float" -> { if (!value.matches("[0-9a-f]{8}")) throw new IllegalArgumentException("Float bits pin"); }
-                case "double" -> { if (!value.matches("[0-9a-f]{16}")) throw new IllegalArgumentException("Double bits pin"); }
-                default -> { if (type.startsWith("enum/") && !value.matches("[A-Za-z_$][A-Za-z0-9_$]{0,255}")) throw new IllegalArgumentException("Enum pin"); }
+            } else {
+                switch (type) {
+                    case "boolean" -> { if (!value.equals("true") && !value.equals("false")) throw new IllegalArgumentException("Boolean pin"); }
+                    case "byte" -> canonicalInteger(value, Byte.parseByte(value));
+                    case "short" -> canonicalInteger(value, Short.parseShort(value));
+                    case "int" -> canonicalInteger(value, Integer.parseInt(value));
+                    case "long" -> canonicalInteger(value, Long.parseLong(value));
+                    case "char" -> { int n = Integer.parseInt(value); canonicalInteger(value, n); if (n < 0 || n > 65535) throw new IllegalArgumentException("Character pin"); }
+                    case "float" -> { if (!value.matches("[0-9a-f]{8}")) throw new IllegalArgumentException("Float bits pin"); }
+                    case "double" -> { if (!value.matches("[0-9a-f]{16}")) throw new IllegalArgumentException("Double bits pin"); }
+                    default -> { if (type.startsWith("enum/") && !value.matches("[A-Za-z_$][A-Za-z0-9_$]{0,255}")) throw new IllegalArgumentException("Enum pin"); }
+                }
             }
         }
         String key() { return owner + "#" + name; }
@@ -280,7 +282,9 @@ final class NativeParameterPins {
                         for (int i = 0; i < length; i++) elements.add(encode(field.getType().getComponentType(), Array.get(value, i)));
                     }
                     arrays.add(new ArrayPin(field.getDeclaringClass().getName(), field.getName(), field.getType().getTypeName(), elements));
-                } else pins.add(new Pin(field.getDeclaringClass().getName(), field.getName(), typeName(field.getType()), encode(field.getType(), value)));
+                } else {
+                    pins.add(new Pin(field.getDeclaringClass().getName(), field.getName(), typeName(field.getType()), encode(field.getType(), value)));
+                }
             } catch (IllegalAccessException failure) { throw new IllegalArgumentException("Cannot read parameter", failure); }
         }
         return new Values(object.getClass().getName(), pins, arrays, maps, sets, structures, selections);
@@ -384,7 +388,9 @@ final class NativeParameterPins {
         return Map.copyOf(fields);
     }
     private static void allow(Map<String, ArrayDeclaration> fields, String owner, String type, String... names) {
-        for (String name : names) if (fields.put(owner + "#" + name, new ArrayDeclaration(type, true)) != null) throw new AssertionError("Duplicate configuration field");
+        for (String name : names) {
+            if (fields.put(owner + "#" + name, new ArrayDeclaration(type, true)) != null) throw new AssertionError("Duplicate configuration field");
+        }
     }
     private static String primitiveZero(String type) {
         return switch (type) { case "boolean" -> "false"; case "float" -> "00000000"; case "double" -> "0000000000000000"; default -> "0"; };

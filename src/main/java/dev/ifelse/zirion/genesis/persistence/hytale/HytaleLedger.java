@@ -5,7 +5,6 @@ import com.hypixel.hytale.server.core.util.BsonUtil;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
-import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.persistence.LedgerConflict;
 import dev.ifelse.zirion.genesis.persistence.PortableLedger;
 import static dev.ifelse.zirion.genesis.persistence.LedgerJson.CODEC;
@@ -200,8 +199,9 @@ public final class HytaleLedger implements PortableLedger {
         if (applied - checkpoint >= CHECKPOINT_EVERY) {
             publishCheckpoint();
             boundary.accept(Boundary.CHECKPOINT_PUBLISHED);
-            for (var segment : segments())
+            for (var segment : segments()) {
                 if (segment.getKey() <= checkpoint) Files.delete(segment.getValue());
+            }
             syncDirectory(journal());
         }
     }
@@ -490,8 +490,9 @@ public final class HytaleLedger implements PortableLedger {
                 var first = queue.removeFirst();
                 tasks.add(first);
                 if (first.batchable()) {
-                    while (tasks.size() < MAX_BATCH && !queue.isEmpty() && queue.getFirst().batchable())
+                    while (tasks.size() < MAX_BATCH && !queue.isEmpty() && queue.getFirst().batchable()) {
                         tasks.add(queue.removeFirst());
+                    }
                 }
             }
 

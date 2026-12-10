@@ -38,8 +38,10 @@ record NativeTimerLayout(String graphSha256, List<List<String>> consumersBySlot)
         consumersBySlot = consumersBySlot.stream().map(slot -> {
             if (slot.isEmpty()) throw new IllegalArgumentException("Unreferenced timer slot");
             var copy = slot.stream().sorted().toList();
-            for (var path : copy) if (path.length() > 1024 || !validPath(path)
-                    || !paths.add(path) || paths.size() > MAX_NODES) throw new IllegalArgumentException("Invalid timer consumer path");
+            for (var path : copy) {
+                if (path.length() > 1024 || !validPath(path)
+                        || !paths.add(path) || paths.size() > MAX_NODES) throw new IllegalArgumentException("Invalid timer consumer path");
+            }
             return copy;
         }).toList();
     }

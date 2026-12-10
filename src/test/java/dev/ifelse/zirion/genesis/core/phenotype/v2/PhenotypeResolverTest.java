@@ -58,13 +58,15 @@ class PhenotypeResolverTest {
     @Test
     void allTwelveNeutralFoundersUseTheirOwnSevenReferenceStats() {
         int count = 0;
-        for (var family : BUNDLE.hybridGraph().families().values()) for (ContentId founder : family.founders()) {
-            var result = RESOLVER.resolve(BUNDLE.hybridGraph().identity(founder), neutral(BUNDLE.families().get(family.id()), founder));
-            assertEquals(BUNDLE.expressionRules().references(), result.references());
-            var reference = CONTENT.getAsJsonArray("forms").asList().stream().map(element -> element.getAsJsonObject())
-                    .filter(form -> form.get("formId").getAsString().equals(founder.toString())).findFirst().orElseThrow().getAsJsonObject("baseStats");
-            for (Stat stat : Stat.values()) assertDecimal(reference.get(stat.key()).getAsString(), result.stats().get(stat));
-            count++;
+        for (var family : BUNDLE.hybridGraph().families().values()) {
+            for (ContentId founder : family.founders()) {
+                var result = RESOLVER.resolve(BUNDLE.hybridGraph().identity(founder), neutral(BUNDLE.families().get(family.id()), founder));
+                assertEquals(BUNDLE.expressionRules().references(), result.references());
+                var reference = CONTENT.getAsJsonArray("forms").asList().stream().map(element -> element.getAsJsonObject())
+                        .filter(form -> form.get("formId").getAsString().equals(founder.toString())).findFirst().orElseThrow().getAsJsonObject("baseStats");
+                for (Stat stat : Stat.values()) assertDecimal(reference.get(stat.key()).getAsString(), result.stats().get(stat));
+                count++;
+            }
         }
         assertEquals(12, count);
     }

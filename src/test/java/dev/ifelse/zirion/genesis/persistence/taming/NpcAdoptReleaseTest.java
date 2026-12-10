@@ -31,8 +31,9 @@ class NpcAdoptReleaseTest {
         var active = session;
         assertThrows(ExecutionException.class, () -> await(repo.commitAdoption(adopt, ACTOR, NPC, SESSION, active.version())));
         int step = 0;
-        for (var action : List.of(ActionId.OFFER_FOOD, ActionId.PLAY_INVITE, ActionId.SOFT_VOICE, ActionId.GENTLE_TOUCH))
+        for (var action : List.of(ActionId.OFFER_FOOD, ActionId.PLAY_INVITE, ActionId.SOFT_VOICE, ActionId.GENTLE_TOUCH)) {
             session = await(repo.save(UUID.randomUUID(), ACTOR, session.version(), turn(session.snapshot(), action, ++step)));
+        }
         var terminal = session.version();
         assertTrue(await(repo.loadNpcControl(NPC)).isEmpty());
 
@@ -99,8 +100,9 @@ class NpcAdoptReleaseTest {
             assertFalse(await(restored.isRetamingAttempt(next, NPC, tombstone.version())));
             assertFalse(await(restored.isRetamingAttempt(SESSION, NPC, activeRelease.version())));
             for (var action : List.of(ActionId.SOFT_VOICE, ActionId.PLAY_INVITE, ActionId.PLAY_INVITE,
-                    ActionId.GENTLE_APPROACH, ActionId.GENTLE_TOUCH))
+                    ActionId.GENTLE_APPROACH, ActionId.GENTLE_TOUCH)) {
                 attempt = await(restored.save(UUID.randomUUID(), owner, attempt.version(), turn(attempt.snapshot(), action, ++step + 15)));
+            }
             var adoptedAgain = await(restored.commitAdoption(UUID.randomUUID(), owner, NPC, next, attempt.version()));
             assertEquals(Optional.of(owner), adoptedAgain.owner());
             assertEquals(NPC, adoptedAgain.npc());

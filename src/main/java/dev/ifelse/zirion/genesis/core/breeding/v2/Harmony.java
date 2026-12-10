@@ -89,7 +89,9 @@ public final class Harmony {
                     : a.choice() == Interaction.WATCH ? rules.safe() : rules.wrong();
             case RhythmAnswer a when round == 3 -> {
                 int matching = 0;
-                for (int i = 0; i < 3; i++) if (a.choice().get(i) == puzzle.rhythm().get(i)) matching++;
+                for (int i = 0; i < 3; i++) {
+                    if (a.choice().get(i) == puzzle.rhythm().get(i)) matching++;
+                }
                 yield matching == 3 ? rules.correct() : matching == 2 ? rules.safe() : rules.wrong();
             }
             default -> throw new IllegalArgumentException("Answer does not belong to the current round");

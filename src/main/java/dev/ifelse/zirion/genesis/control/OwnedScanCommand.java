@@ -218,7 +218,9 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                     var player = pet.store().getComponent(ref, Player.getComponentType());
                     if (player != null) player.getPageManager().openCustomPage(ref, pet.store(), new GenesisCodePage(pet.actor(), code));
                 });
-            } else showCard(context, pet, found, filter);
+            } else {
+                showCard(context, pet, found, filter);
+            }
         }, pet.world());
     }
 

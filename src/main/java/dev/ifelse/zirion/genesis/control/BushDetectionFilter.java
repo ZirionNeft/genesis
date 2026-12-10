@@ -52,7 +52,9 @@ final class BushDetectionFilter extends EntityFilterBase {
         if (active) return !BushCamouflage.outsideActiveRange(ReleasedWolfContact.distanceSquared(store, npc, target));
         var marked = support.getMarkedEntitySupport();
         if (marked != null && marked.getEntityTargets() != null) {
-            for (var remembered : marked.getEntityTargets()) if (target.equals(remembered)) return true;
+            for (var remembered : marked.getEntityTargets()) {
+                if (target.equals(remembered)) return true;
+            }
         }
         var world = support.getWorldSupport();
         if (world != null && world.getOverriddenAttitude(target) != null) return true;

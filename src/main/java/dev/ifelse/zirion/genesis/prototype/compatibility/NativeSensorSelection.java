@@ -34,9 +34,14 @@ final class NativeSensorSelection {
                 var expected = new ArrayList<>(Collections.nCopies(Attitude.values().length, -1));
                 for (int i = 0; i < attitudes.size(); i++) expected.set(Attitude.valueOf(attitudes.get(i)).ordinal(), i);
                 if (!expected.equals(priorities)) throw new IllegalArgumentException("Inconsistent native priority mapping");
-            } else if (!attitudes.isEmpty() || !priorities.isEmpty()) throw new IllegalArgumentException("Unexpected sensor priorities");
-            if (encounter) new NativeParameterPins.Pin(type, "rememberFor", "float", rememberFor);
-            else if (rememberFor != null) throw new IllegalArgumentException("Unexpected collector duration");
+            } else if (!attitudes.isEmpty() || !priorities.isEmpty()) {
+                throw new IllegalArgumentException("Unexpected sensor priorities");
+            }
+            if (encounter) {
+                new NativeParameterPins.Pin(type, "rememberFor", "float", rememberFor);
+            } else if (rememberFor != null) {
+                throw new IllegalArgumentException("Unexpected collector duration");
+            }
         }
         String key() { return owner + "#" + name; }
         int elementCount() { return attitudes.size() + priorities.size() + (rememberFor == null ? 0 : 1); }

@@ -179,7 +179,9 @@ final class NativeTimerCheckpoint {
         static {
             try {
                 var actual = new HashMap<String, Class<?>>();
-                for (var field : Timer.class.getDeclaredFields()) if (!Modifier.isStatic(field.getModifiers())) actual.put(field.getName(), field.getType());
+                for (var field : Timer.class.getDeclaredFields()) {
+                    if (!Modifier.isStatic(field.getModifiers())) actual.put(field.getName(), field.getType());
+                }
                 if (!actual.equals(Map.of("value", double.class, "minRestartValue", double.class, "maxValue", double.class, "rate", double.class,
                         "repeating", boolean.class, "state", Timer.TimerState.class, "initialised", boolean.class))) throw new IllegalStateException("Native timer fields changed");
                 var lookup = MethodHandles.privateLookupIn(Timer.class, MethodHandles.lookup());

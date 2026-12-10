@@ -10,7 +10,9 @@ public enum Stat {
     public String key() { return key; }
 
     public static Stat fromKey(String key) {
-        for (Stat stat : values()) if (stat.key.equals(key)) return stat;
+        for (Stat stat : values()) {
+            if (stat.key.equals(key)) return stat;
+        }
         throw new IllegalArgumentException("Unknown v0.7 stat: " + key);
     }
 }
