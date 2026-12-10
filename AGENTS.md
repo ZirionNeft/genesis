@@ -1,6 +1,6 @@
 # Genesis: инструкции для агентов
 
-Правила действуют во всём репозитории. Genesis — мод Zirion для **Hytale Release 0.7.7**, Java 25. Издатель — if-else.dev.
+Правила действуют во всём репозитории. Genesis — мод Zirion для **Hytale Release 0.8.0**, Java 25. Издатель — if-else.dev.
 
 ## Скилы Hytale
 
@@ -30,7 +30,7 @@
 - Меняйте ECS в нужном потоке мира. Проверяйте async-контракты событий. Не блокируйте tick диском, сетью или ожиданием future.
 - Проверяйте API и ассеты по серверному JAR, официальным материалам и клиенту целевой версии. Стенд и клиент должны использовать одну сборку. Лабораторные результаты действуют в пределах проверенного сценария.
 - Maven group `dev.ifelse.zirion`, package `dev.ifelse.zirion.genesis`, plugin ID `dev.ifelse:Genesis`. Версии в `gradle.properties`. Код в `src/main/java/`, тесты в `src/test/`.
-- Hytale API — `compileOnly`. Манифест в корне JAR, шаблон в `src/main/resources/manifest.json`. Сохраняйте `ServerVersion: =0.7.7` и `IncludesAssetPack: true`. Расширяйте совместимость только после проверки.
+- Hytale API — `compileOnly`. Манифест в корне JAR, шаблон в `src/main/resources/manifest.json`. Сохраняйте `ServerVersion: =0.8.0` и `IncludesAssetPack: true`. Расширяйте совместимость только после проверки.
 - После правок Java, Gradle или манифеста выполните сборку и содержательные тесты. Общая проверка — `./gradlew verifyDevelopment` на JDK 25 без preview и Python 3.10+. Используйте Wrapper. [Сборка и запуск](README.md)
 - Игровое поведение подтверждайте сервером и клиентом по сценариям приёмки. Не включайте в Git или JAR сервер, Assets.zip, credentials, миры и логи.
 - Сохраняйте `run/genesis-lifecycle-077-lab/auth.enc` после остановки стенда. Не удаляйте, не заменяйте старой копией и не выводите файл. Перед новой авторизацией проверяйте существующее сохранение и `/auth status`.

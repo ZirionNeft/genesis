@@ -10,7 +10,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.asset.builder.BuilderSupport;
 import com.hypixel.hytale.server.npc.asset.builder.BuilderInfo;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.instructions.BodyMotion;
 import com.hypixel.hytale.server.npc.instructions.ExecutionSupport;
 import com.hypixel.hytale.server.npc.instructions.HeadMotion;
@@ -55,21 +55,22 @@ final class NativeWildFocus {
 
         static Bindings qualify() {
             var roles = new HashMap<String, Qualified>();
-            var template = qualifyRole("Template_Predator", "5b626a65e6eeec59b188ac4129350e9395b81c6215390dfe64cb96359b5c8cbd");
+            var template = qualifyRole("Template_Predator", "873f4673a7afddfa96c5086874de31b471a36a6380820e31d4c31be4bfc7d47d");
             if (ROOT != null && template != null) {
-                var wolf = qualifyRole("Wolf_Black", "6d3f4e98dac9d6c480b441338cb2ba0043a4cc3af9eb7331ec8501802c0fdf42");
-                var white = qualifyRole("Wolf_White", "05f16879a61c2f7d91ed92efed41417298001062a8ab7ffb1ac8d85816452660");
-                var fox = qualifyRole("Fox", "e7e3118471eae6573ab8ca63be13febc43ac6ae808097a9571a0d52c07125d30");
+                var wolf = qualifyRole("Wolf_Black", "825d8ae8dced036ebe75f733e867dcd09b82b482b0648bdc13a9fbbadd23bb80");
+                var white = qualifyRole("Wolf_White", "52b7d8e56335e86cc3542095a119568daf81be6384453eb2782c1464eb9619a1");
+                var fox = qualifyRole("Fox", "ea11164330780f0fa201b1fdbc121fd54d42e995c6df65b01a05e93bc3e40d68");
                 if (wolf != null) roles.put("Wolf_Black", wolf);
-                if (white != null) roles.put("Wolf_White", white);
+                if (wolf != null && white != null) roles.put("Wolf_White", white);
                 if (fox != null) roles.put("Fox", fox);
             }
             return new Bindings(roles, template);
         }
 
-        RegistryFingerprint check(Ref<EntityStore> ref, NPCEntity npc, Store<EntityStore> store) {
+        RegistryFingerprint check(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store) {
             var qualified = roles.get(npc.getRoleName());
             if (qualified == null || !qualified.current() || !template.current()
+                    || ("Wolf_White".equals(npc.getRoleName()) && !roles.get("Wolf_Black").current())
                     || qualified.info().getIndex() != npc.getRoleIndex()) return null;
             var model = store.getComponent(ref, ModelComponent.getComponentType());
             var role = npc.getRole();
@@ -85,7 +86,7 @@ final class NativeWildFocus {
                 if (info == null || info.getPath() == null || !name.equals(info.getKeyName())
                         || !expected.equals(digest(Files.readAllBytes(info.getPath())))) return null;
                 var id = ContentId.parse("genesis:wild_focus_" + name.toLowerCase(java.util.Locale.ROOT));
-                return new Qualified(info, info.getBuilder(), new RegistryFingerprint(new RulesetVersion(id, 1), expected));
+                return new Qualified(info, info.getBuilder(), new RegistryFingerprint(new RulesetVersion(id, 2), expected));
             } catch (Exception | LinkageError unavailable) {
                 return null;
             }
@@ -101,15 +102,15 @@ final class NativeWildFocus {
         this.focus = focus;
     }
 
-    static NativeWildFocus install(NPCEntity npc, Ref<EntityStore> actor) {
+    static NativeWildFocus install(NPCComponent npc, Ref<EntityStore> actor) {
         return install(npc, actor, true);
     }
 
-    static NativeWildFocus offer(NPCEntity npc, Ref<EntityStore> actor) {
+    static NativeWildFocus offer(NPCComponent npc, Ref<EntityStore> actor) {
         return install(npc, actor, false);
     }
 
-    private static NativeWildFocus install(NPCEntity npc, Ref<EntityStore> actor, boolean contact) {
+    private static NativeWildFocus install(NPCComponent npc, Ref<EntityStore> actor, boolean contact) {
         if (ROOT == null || npc == null || actor == null || !actor.isValid() || !actor.getStore().isInThread()
                 || ObservableCanid.forRole(npc.getRoleName()).isEmpty()) return null;
         var role = npc.getRole();
@@ -133,7 +134,7 @@ final class NativeWildFocus {
         return role.getRootInstruction() == focus;
     }
 
-    static boolean installed(NPCEntity npc) {
+    static boolean installed(NPCComponent npc) {
         return npc.getRole() != null && npc.getRole().getRootInstruction() instanceof LookInstruction look && look.contact;
     }
 
@@ -161,8 +162,8 @@ final class NativeWildFocus {
     private static Field openRoot() {
         if (NativeRoleQueue.supported() == null) return null;
         try {
-            if (!matches(Instruction.class, "26942dfda03058ec77e3ff00aa169bdff02e8607768d9e2771a21b0fe0d515cd")
-                    || !matches(BuilderSupport.class, "6b89e3224af25279e5c9ed40d106a27ba2d093220191bc4b9df1391b578073ff")) return null;
+            if (!matches(Instruction.class, "76910884bd2a85d7fd5babbca5776ae3a1544cb334ee498e987b8e363ff0b545")
+                    || !matches(BuilderSupport.class, "c87c5875d8c27f1f9afc58297c0a92b38239450aa50b0122700064e1f1743ac8")) return null;
             var root = Role.class.getDeclaredField("rootInstruction");
             return root.trySetAccessible() ? root : null;
         } catch (Exception | LinkageError unsupported) {

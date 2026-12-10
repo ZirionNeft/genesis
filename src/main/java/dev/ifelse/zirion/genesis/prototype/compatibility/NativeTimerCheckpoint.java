@@ -17,7 +17,7 @@ import java.util.*;
 
 /** Lab-only, independent timer memory. No durable checkpoint, elapsed-time policy or adoption qualification. */
 final class NativeTimerCheckpoint {
-    static final String SERVER_SHA256 = "6f87420b524162d27dc7cd734e5575850e5dbf5eb94b659f17d6cac4df932d4d";
+    static final String SERVER_SHA256 = "53c45cdc641b88372d38ac701c437ca5779d5d55ea830c67df4752edab4f848f";
     static final int MAX_BYTES = 65_536;
     private static final int MAX_TIMERS = 64;
     private static final Set<String> ROOT_KEYS = Set.of("Schema", "ServerSha256", "World", "Entity", "Operation", "SourceRole", "Timers");

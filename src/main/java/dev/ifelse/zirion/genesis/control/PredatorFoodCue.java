@@ -25,7 +25,7 @@ import com.hypixel.hytale.server.core.permissions.PermissionsModule;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import com.hypixel.hytale.server.npc.role.support.WorldSupport;
@@ -122,7 +122,7 @@ final class PredatorFoodCue {
     }
 
     private final class BeforeBehaviour extends EntityTickingSystem<EntityStore> {
-        @Override public Query<EntityStore> getQuery() { return Query.and(NPCEntity.getComponentType(), WorldSupport.getComponentType()); }
+        @Override public Query<EntityStore> getQuery() { return Query.and(NPCComponent.getComponentType(), WorldSupport.getComponentType()); }
         @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
         @Override public Set<Dependency<EntityStore>> getDependencies() {
             return Set.of(new SystemDependency<>(Order.AFTER, RoleSystems.PreBehaviourSupportTickSystem.class),
@@ -156,7 +156,7 @@ final class PredatorFoodCue {
         /** The player this predator answers now, or NONE. Restores the previous tick's attitude override first. */
         private Hint cue(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store) {
             var target = chunk.getReferenceTo(index);
-            var npc = chunk.getComponent(index, NPCEntity.getComponentType());
+            var npc = chunk.getComponent(index, NPCComponent.getComponentType());
             var stale = pending.remove(target);
             if (stale != null) stale.restore();
             if (!acceptsMeat(npc.getRoleName()) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) {
@@ -219,7 +219,7 @@ final class PredatorFoodCue {
             return NONE;
         }
 
-        private Hint foodCue(Ref<EntityStore> target, NPCEntity npc, FoodHolder holder, WorldSupport support,
+        private Hint foodCue(Ref<EntityStore> target, NPCComponent npc, FoodHolder holder, WorldSupport support,
                              StateSupport state, MarkedEntitySupport marked, boolean resting, Store<EntityStore> store) {
             var player = holder.player();
             var cache = cache(support);
@@ -280,7 +280,7 @@ final class PredatorFoodCue {
     }
 
     private final class AfterBehaviour extends EntityTickingSystem<EntityStore> {
-        @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+        @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
         @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
         @Override public Set<Dependency<EntityStore>> getDependencies() {
             return Set.of(new SystemDependency<>(Order.AFTER, RoleSystems.BehaviourTickSystem.class),
@@ -303,7 +303,7 @@ final class PredatorFoodCue {
         }
     }
 
-    private FoodHolder nearestHolder(Ref<EntityStore> target, NPCEntity npc, WorldSupport support,
+    private FoodHolder nearestHolder(Ref<EntityStore> target, NPCComponent npc, WorldSupport support,
                                      Store<EntityStore> store, double rangeSquared) {
         if (rangeSquared <= 0) return null;
         var focus = focuses.get(target);
@@ -343,7 +343,7 @@ final class PredatorFoodCue {
 
     private void applyTruce(int index, ArchetypeChunk<EntityStore> chunk, Ref<EntityStore> target, Store<EntityStore> store) {
         if (truces.isEmpty()) return;
-        var npc = chunk.getComponent(index, NPCEntity.getComponentType());
+        var npc = chunk.getComponent(index, NPCComponent.getComponentType());
         if (!acceptsMeat(npc.getRoleName()) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) return;
         var state = store.getComponent(target, StateSupport.getComponentType());
         if (state == null) return;
@@ -382,7 +382,7 @@ final class PredatorFoodCue {
         if (changed != null) changed.forEach(Cue::restore);
     }
 
-    private static void returnToIdle(Ref<EntityStore> target, NPCEntity npc, StateSupport state,
+    private static void returnToIdle(Ref<EntityStore> target, NPCComponent npc, StateSupport state,
                                      MarkedEntitySupport marked, Store<EntityStore> store) {
         var interactions = store.getComponent(target, InteractionModule.get().getInteractionManagerComponent());
         if (interactions != null) {
@@ -467,12 +467,12 @@ final class PredatorFoodCue {
         AttackStart() { super(InteractionChainStartEvent.class); }
 
         @Override public Query<EntityStore> getQuery() {
-            return Query.and(NPCEntity.getComponentType(), UUIDComponent.getComponentType(), WorldSupport.getComponentType());
+            return Query.and(NPCComponent.getComponentType(), UUIDComponent.getComponentType(), WorldSupport.getComponentType());
         }
 
         @Override public void handle(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
                                      CommandBuffer<EntityStore> buffer, InteractionChainStartEvent event) {
-            var npc = chunk.getComponent(index, NPCEntity.getComponentType());
+            var npc = chunk.getComponent(index, NPCComponent.getComponentType());
             if (event.isCancelled() || !isPredatorStrike(npc.getRoleName(), event.getRootInteractionId())) return;
             var target = chunk.getReferenceTo(index);
             var state = store.getComponent(target, StateSupport.getComponentType());
@@ -583,7 +583,7 @@ final class PredatorFoodCue {
     /** The native Wake action clears the state but can leave its Sleep/Wake status pose on the model. */
     static void clearSleepStatus(Ref<EntityStore> target, Store<EntityStore> store) {
         if (!idle(target, store)) return;
-        var entity = store.getComponent(target, NPCEntity.getComponentType());
+        var entity = store.getComponent(target, NPCComponent.getComponentType());
         var active = store.getComponent(target, ActiveAnimationComponent.getComponentType());
         if (entity == null || active == null) return;
         var current = active.getActiveAnimations()[STATUS.ordinal()];
@@ -624,7 +624,7 @@ final class PredatorFoodCue {
     }
 
     void hit(Ref<EntityStore> npc, Ref<EntityStore> actor, Store<EntityStore> store) {
-        var entity = store.getComponent(npc, NPCEntity.getComponentType());
+        var entity = store.getComponent(npc, NPCComponent.getComponentType());
         if (entity == null || !acceptsMeat(entity.getRoleName())) return;
         var player = playerAt(actor, store);
         if (player != null && !truces.isEmpty()) {
@@ -668,7 +668,7 @@ final class PredatorFoodCue {
                 if (event.isCancelled() || !actor.isValid()) return;
                 contact.eating(actor, item, root, worldStore);
                 for (var npc : interestedIn(actor)) {
-                    if (npc.isValid() && control.eatingTamingFood(worldStore.getComponent(npc, NPCEntity.getComponentType()), item, root)
+                    if (npc.isValid() && control.eatingTamingFood(worldStore.getComponent(npc, NPCComponent.getComponentType()), item, root)
                             && removeSignal(npc, actor)) {
                         releaseFocus(npc);
                         provoke(npc, actor, worldStore);
@@ -682,7 +682,7 @@ final class PredatorFoodCue {
         if (!npc.isValid() || !actor.isValid() || actor.getStore() != store
                 || store.getComponent(npc, DeathComponent.getComponentType()) != null) return;
         if (truce(npc, playerAt(actor, store), store)) return;
-        var entity = store.getComponent(npc, NPCEntity.getComponentType());
+        var entity = store.getComponent(npc, NPCComponent.getComponentType());
         var state = store.getComponent(npc, StateSupport.getComponentType());
         if (entity == null || !acceptsMeat(entity.getRoleName()) || entity.getRole() == null || state == null)
             return;
@@ -716,7 +716,7 @@ final class PredatorFoodCue {
         if (NativeRoleQueue.supported() == null) return null;
         try (var bytes = WorldSupport.class.getResourceAsStream("WorldSupport.class")) {
             if (bytes == null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.readAllBytes()))
-                    .equals("93225a015cd07bb7285bd95c4e1bfa7e7b06eca9c812d5c7ee51cc4bcd46b86e")) return null;
+                    .equals("20becdd135b3a088af068fb65dde0a839877ff25bdb795eb845fc74856205c08")) return null;
             var field = WorldSupport.class.getDeclaredField("attitudeCache");
             return field.trySetAccessible() && Int2ObjectMap.class.equals(field.getType()) ? field : null;
         } catch (Exception | LinkageError unavailable) {

@@ -52,7 +52,7 @@ JSON-ассетах должны соответствовать фактичес
    в `Common/` по указанной структуре.
 6. При добавлении первых игровых ассетов установите `IncludesAssetPack: true`
    в `src/main/resources/manifest.json`, выполните `./gradlew clean build`
-   и проверьте загрузку и внешний вид на целевой Hytale 0.7.7.
+   и проверьте загрузку и внешний вид на целевой версии Hytale из `gradle.properties`.
 
 Тестовый NPC уже создан: [TestNPC/Genesis_TestNPC.bbmodel](TestNPC/Genesis_TestNPC.bbmodel),
 [превью](TestNPC/preview.png). Он использует 10 кубов / 13 экспортированных узлов,

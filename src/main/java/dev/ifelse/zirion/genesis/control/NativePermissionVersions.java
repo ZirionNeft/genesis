@@ -36,11 +36,11 @@ final class NativePermissionVersions implements AutoCloseable {
         }
         private static boolean verify(){
             try {
-                var pins=Map.of(PermissionsModule.class,"f3aeca78f50da403f152340670cec3bb5e0c79218cdf547bbc6828d2e4b9c9a3",
+                var pins=Map.of(PermissionsModule.class,"756dc46e46b27f12883ce0df1f9aefa3e78375df2628fd722c574d64888dc6b8",
                         PermissionQuery.class,"20e34d889322287a8584c4e21152e218d670547c2a17eb03973130cae2d7c260",
-                        HytalePermissionsProvider.class,"6fc7d73daffba6855b7aa7c358eff25089c9a8eb17f7cb9a18e1a6c1146e5fc5",
-                        STATE,"543e1f3daf32bcedac4e9da4482e06f4f7a2ef3f65cf25884626cf6d8d7485b4",
-                        GROUP,"7921eec336f475f8822ec39780ba39a203fe48603979e0505472ccc3d47f8751");
+                        HytalePermissionsProvider.class,"7447a98089c08ee80176b7b3f537d236ffe110604fa900ec74a81eee1f947cea",
+                        STATE,"2d0a40468309e259757452eec94a7169fccfdf38d7fee913641c0d8c94ed5486",
+                        GROUP,"c1b3e8a1caa47ff8ab40ec45fc647b1f0cdd20b95714a2e71672d8c17d64f777");
                 for(var e:pins.entrySet())try(var in=e.getKey().getResourceAsStream("/"+e.getKey().getName().replace('.','/')+".class")){
                     if(in==null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes())).equals(e.getValue()))return false;
                 }

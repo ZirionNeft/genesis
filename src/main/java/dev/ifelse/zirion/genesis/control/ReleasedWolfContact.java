@@ -8,7 +8,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.PositionCache;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
@@ -73,7 +73,7 @@ final class ReleasedWolfContact {
                           boolean wild) {
         var player = actor.getReference();
         if (!canTarget(store, target, player, range)) return false;
-        var entity = store.getComponent(target, NPCEntity.getComponentType());
+        var entity = store.getComponent(target, NPCComponent.getComponentType());
         if (entity == null || entity.getRole() == null || live.containsKey(npc)
                 || live.values().stream().anyMatch(focus -> focus.world() == world && focus.actor() == actor)) return false;
         var marked = wild ? null : store.getComponent(target, MarkedEntitySupport.getComponentType());
@@ -95,7 +95,7 @@ final class ReleasedWolfContact {
                 reset(focus, "activation rejected");
                 return false;
             }
-            world.scheduleAfter(() -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
+            control.scheduleOnWorld(world, () -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
             logger.atInfo().log("Genesis retaming contact STARTED");
             return true;
         } catch (RuntimeException failure) {
@@ -111,7 +111,7 @@ final class ReleasedWolfContact {
             else if (!maintained(focus, store, range)) reset(focus, "state changed");
             else if (focus.attention() != null && focus.attention().lost(facing(store, focus), System.nanoTime()))
                 reset(focus, "player looked away");
-            else focus.world().scheduleAfter(() -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
+            else control.scheduleOnWorld(focus.world(), () -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
         } catch (RuntimeException failure) {
             reset(focus, "check error");
             logger.atWarning().withCause(failure).log("Genesis retaming contact check failed");
@@ -144,7 +144,7 @@ final class ReleasedWolfContact {
     void eating(Ref<EntityStore> player, String item, String root, Store<EntityStore> store) {
         for (var focus : live.values()) {
             if (focus.wild() != null && focus.player() == player && focus.target().isValid()
-                    && control.eatingTamingFood(store.getComponent(focus.target(), NPCEntity.getComponentType()), item, root)) {
+                    && control.eatingTamingFood(store.getComponent(focus.target(), NPCComponent.getComponentType()), item, root)) {
                 provoke(focus);
                 return;
             }
@@ -189,7 +189,7 @@ final class ReleasedWolfContact {
         if (!focus.target().isValid() || focus.actor().getReference() != focus.player() || !focus.player().isValid()
                 || !withinRange(store, focus.target(), focus.player(), range)
                 || !visible(store, focus.target(), focus.player())) return false;
-        var npc = store.getComponent(focus.target(), NPCEntity.getComponentType());
+        var npc = store.getComponent(focus.target(), NPCComponent.getComponentType());
         return npc != null && npc.getRole() == focus.role() && (focus.wild() != null
                 ? focus.wild().current() && PredatorFoodCue.idle(focus.target(), store)
                 : store.getComponent(focus.target(), MarkedEntitySupport.getComponentType()) == focus.marked() && stillMarked(focus))

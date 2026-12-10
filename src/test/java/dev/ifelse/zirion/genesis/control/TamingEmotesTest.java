@@ -19,6 +19,7 @@ class TamingEmotesTest {
         assertEquals("outOfRange", TamingEmotes.messageKey("OUT_OF_RANGE TURN 3"));
         assertEquals("giveSpace", TamingEmotes.messageKey("PANICKING"));
         assertEquals("adopted", TamingEmotes.messageKey("ADOPTED"));
+        assertEquals("wildRoleStorageUnavailable", TamingEmotes.messageKey("WILD_ROLE_STORAGE_UNAVAILABLE"));
         assertEquals("unavailable", TamingEmotes.messageKey("CANDIDATE_UNAVAILABLE"));
     }
 }

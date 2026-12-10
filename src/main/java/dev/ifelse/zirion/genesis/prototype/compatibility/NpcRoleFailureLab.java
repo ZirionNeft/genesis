@@ -23,6 +23,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.universe.world.storage.GetChunkFlags;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.components.Timers;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
@@ -96,7 +97,7 @@ public final class NpcRoleFailureLab {
         Fault fault = Fault.NONE;
         Ref<EntityStore> originalRef, observedRef, recoveryRef;
         Holder<EntityStore> detached;
-        NPCEntity originalNpc;
+        NPCComponent originalNpc;
         Role originalRole;
         RoleProbeSnapshot baseline;
         BoundTimerCheckpoint timerBaseline;
@@ -117,7 +118,7 @@ public final class NpcRoleFailureLab {
             return store.isInThread() && worldId.equals(world.getWorldConfig().getUuid()) && WORLD.equals(world.getName());
         }
 
-        boolean matches(UUIDComponent identity, RoleProbeMarker marker, NPCEntity npc, Frozen frozen) {
+        boolean matches(UUIDComponent identity, RoleProbeMarker marker, NPCComponent npc, Frozen frozen) {
             return entityId != null && operation != null && identity != null && entityId.equals(identity.getUuid())
                     && marker != null && marker.isArmed() && operation.equals(marker.operationId()) && marker.matches(worldId, entityId)
                     && npc == originalNpc && frozen != null;
@@ -125,13 +126,13 @@ public final class NpcRoleFailureLab {
 
         boolean matches(Holder<EntityStore> holder, Store<EntityStore> store) {
             return inWorld(store) && matches(holder.getComponent(UUIDComponent.getComponentType()), holder.getComponent(markerType),
-                    holder.getComponent(NPCEntity.getComponentType()), holder.getComponent(Frozen.getComponentType()));
+                    holder.getComponent(NPCComponent.getComponentType()), holder.getComponent(Frozen.getComponentType()));
         }
 
         boolean matches(Ref<EntityStore> ref, Store<EntityStore> store) {
             return inWorld(store) && ref != null && ref.isValid() && ref.getStore() == store
                     && matches(store.getComponent(ref, UUIDComponent.getComponentType()), store.getComponent(ref, markerType),
-                    store.getComponent(ref, NPCEntity.getComponentType()), store.getComponent(ref, Frozen.getComponentType()));
+                    store.getComponent(ref, NPCComponent.getComponentType()), store.getComponent(ref, Frozen.getComponentType()));
         }
 
         Ref<EntityStore> active(Store<EntityStore> store) {
@@ -144,7 +145,7 @@ public final class NpcRoleFailureLab {
 
         void report(Store<EntityStore> store, String result) {
             var ref = active(store);
-            var npc = ref == null ? null : store.getComponent(ref, NPCEntity.getComponentType());
+            var npc = ref == null ? null : store.getComponent(ref, NPCComponent.getComponentType());
             var changed = new TreeSet<String>();
             if (ref != null) for (var entry : runtime.entrySet()) {
                 if (entry.getValue() != component(store, ref, entry.getKey())) changed.add(entry.getKey().getTypeClass().getSimpleName());
@@ -236,7 +237,7 @@ public final class NpcRoleFailureLab {
             if (command.equals("timer_seed") || command.equals("transition_seed") || command.equals("ai_seed")) {
                 var ref = state.originalRef;
                 if (state.operation != null || ref == null || !ref.isValid()
-                        || store.getComponent(ref, NPCEntity.getComponentType()) != state.originalNpc
+                        || store.getComponent(ref, NPCComponent.getComponentType()) != state.originalNpc
                         || store.getComponent(ref, Frozen.getComponentType()) == null
                         || !state.profile.sourceRole().equals(state.originalNpc.getRoleName())
                         || state.originalNpc.getRole() == null || state.originalNpc.getRole().isRoleChangeRequested()
@@ -271,7 +272,7 @@ public final class NpcRoleFailureLab {
             }
             if (command.equals("prepare")) {
                 var ref = state.observedRef;
-                if (state.operation != null || ref == null || !ref.isValid() || store.getComponent(ref, NPCEntity.getComponentType()) != state.originalNpc
+                if (state.operation != null || ref == null || !ref.isValid() || store.getComponent(ref, NPCComponent.getComponentType()) != state.originalNpc
                         || store.getComponent(ref, Frozen.getComponentType()) == null || !state.profile.sourceRole().equals(state.originalNpc.getRoleName())
                         || state.originalNpc.getRole() == null || state.originalNpc.getRole().isRoleChangeRequested()
                         || store.getComponent(ref, state.markerType) != null) { reply(context, "prepare_denied"); return; }
@@ -321,17 +322,19 @@ public final class NpcRoleFailureLab {
                 if (ref != null || state.recoveryRef != null || state.fault != Fault.NONE || !state.matches(state.detached, store)) {
                     reply(context, "ambiguous_recovery_denied"); return;
                 }
-                var npc = state.detached.getComponent(NPCEntity.getComponentType());
-                var attachedWorld = npc.getWorld();
-                var legacyRef = npc.getReference();
+                var npc = state.detached.getComponent(NPCComponent.getComponentType());
+                @SuppressWarnings("removal")
+                var shell = state.detached.getComponent(NPCEntity.getComponentType());
+                var attachedWorld = shell == null ? null : shell.getWorld();
+                var legacyRef = shell == null ? null : shell.getReference();
                 if ((attachedWorld != null && attachedWorld != store.getExternalData().getWorld())
                         || (legacyRef != null && legacyRef.isValid())) {
                     reply(context, "legacy_attachment_conflict_retained"); return;
                 }
                 // Reserve one attempt even if cleanup/build throws; never infer a safe retry from an exception.
                 state.recoveryRef = new Ref<>(store);
-                // LegacyEntityHolderSystem already called loadIntoWorld before our Holder fault fired.
-                if (attachedWorld != null) npc.unloadFromWorld();
+                // OnNPCAdded may already have attached the compatibility shell before our Holder fault.
+                if (attachedWorld != null) shell.unloadFromWorld();
                 // Lab-only reconstruction of the source role on the SAME detached NPC, not exact AI rollback.
                 npc.setRole(null);
                 npc.setRoleName(state.profile.sourceRole()); npc.setRoleIndex(roleIndex(state.profile.sourceRole()));
@@ -341,7 +344,7 @@ public final class NpcRoleFailureLab {
                 state.report(store, "source_reconstructed_same_npc"); reply(context, "reconstructed"); return;
             }
             if (ref == null) { reply(context, "no_active_fixture_evidence_retained"); return; }
-            var npc = store.getComponent(ref, NPCEntity.getComponentType());
+            var npc = store.getComponent(ref, NPCComponent.getComponentType());
             if (npc.getRole() == null || npc.getRole().isRoleChangeRequested()) { reply(context, "role_unavailable_or_pending"); return; }
             if (command.equals("timer_status") || command.equals("timer_restore")) {
                 if (!state.profile.sourceRole().equals(npc.getRoleName())) { reply(context, "source_role_required"); return; }

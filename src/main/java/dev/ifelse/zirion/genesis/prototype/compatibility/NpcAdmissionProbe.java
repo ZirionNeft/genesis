@@ -5,7 +5,7 @@ import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
@@ -23,7 +23,7 @@ public final class NpcAdmissionProbe {
                                                        boolean diagnosticTarget) {
         if (!store.isInThread()) throw new IllegalStateException("World thread required");
         var identity = store.getComponent(ref, UUIDComponent.getComponentType());
-        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+        var npc = store.getComponent(ref, NPCComponent.getComponentType());
         if (identity == null || npc == null) throw new IllegalArgumentException("Existing NPC identity required");
         var key = new NpcIdentity(ContentId.parse("genesis:hytale_entity_store"), world.getWorldConfig().getUuid(), identity.getUuid());
         boolean lookup = ref.equals(world.getEntityStore().getRefFromUUID(identity.getUuid()));

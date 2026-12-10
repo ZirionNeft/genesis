@@ -12,7 +12,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.prototype.compatibility.NpcAdmissionProbe;
 
 import javax.annotation.Nonnull;
@@ -42,7 +42,7 @@ public final class CompatibilityProbeCommand extends AbstractPlayerCommand {
             context.sendMessage(Message.translation("server.genesis.compat.target"));
             return;
         }
-        var npc = store.getComponent(target, NPCEntity.getComponentType());
+        var npc = store.getComponent(target, NPCComponent.getComponentType());
         var identity = store.getComponent(target, UUIDComponent.getComponentType());
         var worldId = world.getWorldConfig().getUuid();
         if (npc == null || identity == null || identity.getUuid() == null || worldId == null) {

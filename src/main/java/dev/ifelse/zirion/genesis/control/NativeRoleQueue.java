@@ -46,9 +46,9 @@ final class NativeRoleQueue {
 
     private static NativeRoleQueue open() {
         try {
-            if (!matches(RoleChangeSystem.class, "51957f451f9a1161ef9364cc3218a99a9d0a88acd32bef302e55920450ccf979")
+            if (!matches(RoleChangeSystem.class, "c689fc02a1a30040b77c22273f47b94c24420ea44e3b6e54a5976ff61e37354b")
                     || !matches(RoleChangeQueue.class, "95baf0e17c8776ed37c6e569bd8413accdebd6da079cf10e3bfe4192b8b7fcbd")
-                    || !matches(Role.class, "c9f6f5d7d9a8c30014874183c0cc7cb9e66b3ac50d6915b933962703830ab01d")) return null;
+                    || !matches(Role.class, "52b69e2e4134ae0be72051d06c0cf4de4522ecf9f3b2d5e4d58d103f3db700df")) return null;
             var requests = RoleChangeQueue.class.getDeclaredField("requests");
             var requested = Role.class.getDeclaredField("roleChangeRequested");
             return requests.trySetAccessible() && requested.trySetAccessible() ? new NativeRoleQueue(requests, requested) : null;

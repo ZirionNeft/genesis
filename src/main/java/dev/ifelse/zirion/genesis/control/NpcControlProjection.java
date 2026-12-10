@@ -25,7 +25,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.systems.NPCSystems;
 import com.hypixel.hytale.server.npc.systems.RoleChangeSystem;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
@@ -65,8 +65,8 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         Version version;
         boolean released;
         volatile StorageRuntime checkedUnclaimed;
-        final NPCEntity npc;
-        Attachment(NPCEntity npc) { this.npc = npc; }
+        final NPCComponent npc;
+        Attachment(NPCComponent npc) { this.npc = npc; }
     }
 
     NpcControlProjection(JavaPlugin plugin, Supplier<StorageRuntime> storage, NpcControlRuntime authority) {
@@ -93,7 +93,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         @Override public ComponentType<EntityStore, DeathComponent> componentType() { return DeathComponent.getComponentType(); }
 
         @Override public Query<EntityStore> getQuery() {
-            return Query.and(NPCEntity.getComponentType(), UUIDComponent.getComponentType());
+            return Query.and(NPCComponent.getComponentType(), UUIDComponent.getComponentType());
         }
 
         @Override public void onComponentAdded(Ref<EntityStore> ref, DeathComponent death,
@@ -142,7 +142,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
 
     private final class BeforeLethalDamage extends DamageEventSystem {
         @Override public Query<EntityStore> getQuery() {
-            return Query.and(NPCEntity.getComponentType(), EntityStatMap.getComponentType(), UUIDComponent.getComponentType());
+            return Query.and(NPCComponent.getComponentType(), EntityStatMap.getComponentType(), UUIDComponent.getComponentType());
         }
 
         @Override public Set<Dependency<EntityStore>> getDependencies() {
@@ -173,7 +173,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     }
 
     private final class CaptureHolder extends HolderSystem<EntityStore> {
-        @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+        @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
         @Override public void onEntityAdd(Holder<EntityStore> holder, AddReason reason, Store<EntityStore> store) {
             var uuid = holder.getComponent(UUIDComponent.getComponentType());
             if (closed || uuid == null) return;
@@ -193,14 +193,14 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         return roles.ownsQualifiedRole(binding.controlled());
     }
 
-    @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+    @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
     @Override public Set<Dependency<EntityStore>> getDependencies() {
         return Set.of(new SystemDependency<>(Order.AFTER, NPCSystems.AddedSystem.class));
     }
 
     @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
         if (closed) return;
-        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+        var npc = store.getComponent(ref, NPCComponent.getComponentType());
         var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
         if (npc == null || uuid == null) return;
         var world = store.getExternalData().getWorld();
@@ -212,9 +212,9 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     }
 
     private void finishAttachment(World world, NpcIdentity identity, Ref<EntityStore> ref, AddReason reason,
-                                  NPCEntity npc, Store<EntityStore> store) {
+                                  NPCComponent npc, Store<EntityStore> store) {
         if (closed || !ref.isValid() || world.getEntityStore().getRefFromUUID(identity.entityId()) != ref
-                || store.getComponent(ref, NPCEntity.getComponentType()) != npc) return;
+                || store.getComponent(ref, NPCComponent.getComponentType()) != npc) return;
         // A Holder may carry transient components after an in-memory detach/reattach.
         store.removeComponentIfExists(ref, type);
         var attachment = new Attachment(npc);
@@ -344,7 +344,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         if (attachment == null || (expectedRef != null && (ref != expectedRef || attachment != expectedAttachment))) return false;
         var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
         if (uuid == null || !npc.entityId().equals(uuid.getUuid())
-                || store.getComponent(ref, NPCEntity.getComponentType()) != attachment.npc) return false;
+                || store.getComponent(ref, NPCComponent.getComponentType()) != attachment.npc) return false;
 
         if (state.isEmpty()) {
             // A missing-row read that started before a commit must not undo a newer applied revision.
@@ -368,7 +368,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
             var owner = claim.orElseThrow().owner();
             var deployableType = DeployableComponent.getComponentType();
             if (owner.isEmpty() || attachment.npc.isReserved() || deployableType == null || store.getComponent(ref, deployableType) != null
-                    || !NpcControlRuntime.nativeMountClear(ref, store)
+                    || !NpcControlRuntime.nativeLinksClear(ref, store)
                     || authority.projectionConflicts(npc)) {
                 store.removeComponentIfExists(ref, type);
                 return false;

@@ -13,7 +13,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.systems.NPCSystems;
 import com.hypixel.hytale.server.spawning.assets.spawns.config.WorldNPCSpawn;
 import com.hypixel.hytale.server.spawning.world.system.WorldSpawnJobSystems;
@@ -30,14 +30,24 @@ import java.util.function.Supplier;
 /** Observe actual native world-population call sites. SPAWN/role/markers alone never assert an origin. */
 final class NativeWildOrigins extends RefSystem<EntityStore> {
     private static final Map<Class<?>,String> PINS = Map.of(
-            WorldSpawnJobSystems.class,"40fd8b61d389160f2a462afb46b19608e7a2def3af5e8c9034ee04e17ae1e515",
-            WorldSpawnJobSystems.Ticking.class,"5472a837ee8f7bab4b6c3f18935486cda0c6227b1a4969f92a740d940ffff4f1",
-            WorldSpawningSystem.class,"c4392e0e579032f3b6f3596d065f010879cedd8d72e01defa4cf82acfff869de",
+            WorldSpawnJobSystems.class,"ca354c1ccf52506427acf69e91d42f3b94955c7a52b73414945bdc03505a33de",
+            WorldSpawnJobSystems.Ticking.class,"c9dfde5aa01818434878f5724d2415a03bccf49a57c7b8df3a05feeeef15346a",
+            WorldSpawningSystem.class,"8b3f55baef773530efcfd1aab81d73ed15b8f8a24ab78c6a9442079f6742b188",
             SpawnJobData.class,"4711814b8fa2d1c40ec9c423d34c857e8d3f7f24e92a06328170a8b74e47a77f",
-            Store.class,"2d1ffdfdf143f1f004612f12d7b4a3382c4ed4dacea9d1d3d073ceca531085c4",
-            NPCPlugin.class,"bbf81fc3cdc6e3b80e2c14d28693d76286e277c71337c3947422a0369fef5bbf",
-            NPCEntity.class,"f82db11aa82a3d570e801279b6279b3dd93c00a4637baaa71ddd9b4ed120c1b9");
+            Store.class,"0b1b4f7db8b2701963b5407fdb8e52263580fbd0c49d96dad2f920fc878d0082",
+            NPCPlugin.class,"88a075d069b941c0f103003cecda62a1dad8f2681bf1e2add0be0dd9938ea374",
+            NPCComponent.class,"5defafd754bfd06ec784a9b854689a5f31349232b69074f7b85e0981af51d4cc");
     static final String SOURCE = sourceDigest();
+    private static final String SOURCE_077 = "f148014b7c8941d817c1e457b364860b0100739cd9560f0ed5d94d7b5f58ec64";
+
+    static boolean matchesReload(WildOriginRecord saved, WildOriginRecord observed) {
+        return (SOURCE.equals(saved.sourceSha256()) || SOURCE_077.equals(saved.sourceSha256()))
+                && saved.npc().equals(observed.npc())
+                && saved.spawnRole().equals(observed.spawnRole())
+                && saved.spawnConfig().equals(observed.spawnConfig())
+                && saved.spawnInstant().equals(observed.spawnInstant());
+    }
+
     private static String sourceDigest() {
         try {
             var digest=MessageDigest.getInstance("SHA-256");
@@ -83,7 +93,7 @@ final class NativeWildOrigins extends RefSystem<EntityStore> {
         var chunk=chunks.getChunkReference(ChunkUtil.indexChunk(ChunkUtil.chunkCoordinate(position.x()),ChunkUtil.chunkCoordinate(position.z())));
         if(chunk==null || !chunk.isValid())return false;
         var job=chunks.getStore().getComponent(chunk,SpawnJobData.getComponentType());
-        var npc=store.getComponent(ref,NPCEntity.getComponentType());
+        var npc=store.getComponent(ref,NPCComponent.getComponentType());
         return job!=null && chunk.equals(jobs.get(job)) && !job.isSpawnFrozen() && job.getRoleIndex()==npc.getSpawnRoleIndex()
                 && job.getSpawnConfigIndex()==npc.getSpawnConfiguration();
     }
@@ -109,11 +119,11 @@ final class NativeWildOrigins extends RefSystem<EntityStore> {
             return false;
         });
     }
-    @Override public Query<EntityStore> getQuery(){return NPCEntity.getComponentType();}
+    @Override public Query<EntityStore> getQuery(){return NPCComponent.getComponentType();}
     @Override public Set<Dependency<EntityStore>> getDependencies(){return Set.of(new SystemDependency<>(Order.AFTER,NPCSystems.AddedSystem.class));}
     static WildOriginRecord birth(Ref<EntityStore> ref,Store<EntityStore> store) {
         if(!store.isInThread() || !ref.isValid())throw new IllegalStateException("World entity required");
-        var npc=store.getComponent(ref,NPCEntity.getComponentType());var uuid=store.getComponent(ref,UUIDComponent.getComponentType());
+        var npc=store.getComponent(ref,NPCComponent.getComponentType());var uuid=store.getComponent(ref,UUIDComponent.getComponentType());
         var world=store.getExternalData().getWorld();
         if(npc==null || uuid==null || npc.getSpawnRoleIndex()<0 || npc.getSpawnConfiguration()<0)throw new IllegalStateException("Missing birth identity");
         var role=NPCPlugin.get().getName(npc.getSpawnRoleIndex());
@@ -143,7 +153,7 @@ final class NativeWildOrigins extends RefSystem<EntityStore> {
                 try {
                     if(failure!=null)throw new CompletionException(failure);
                     if(saved.isEmpty())return;
-                    if(!saved.get().equals(seen) || !birth(ref,store).equals(seen)
+                    if(!(created ? saved.get().equals(seen) : matchesReload(saved.get(), seen)) || !birth(ref,store).equals(seen)
                             || !ref.equals(store.getExternalData().getWorld().getEntityStore().getRefFromUUID(seen.npc().entityId())))throw new IllegalStateException("Birth evidence changed");
                     authority.nativeWild(seen.npc());
                     logger.atInfo().log("Genesis wild origin verified source=%s world=%s entity=%s",created?"world_population":"ledger_reload",seen.npc().worldId(),seen.npc().entityId());

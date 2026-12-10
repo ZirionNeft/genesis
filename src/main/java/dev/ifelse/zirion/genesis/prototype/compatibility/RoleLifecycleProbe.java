@@ -7,7 +7,7 @@ import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.systems.NPCSystems;
 
 import javax.annotation.Nonnull;
@@ -45,7 +45,7 @@ final class RoleLifecycleProbe extends RefSystem<EntityStore> {
         var identity = store.getComponent(ref, UUIDComponent.getComponentType());
         var profile = identity == null ? null : targets.get(identity.getUuid());
         if (profile == null) return;
-        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+        var npc = store.getComponent(ref, NPCComponent.getComponentType());
         // Stack reads help distinguish native section unload from role-change UNLOAD without modifying the lifecycle.
         String path = StackWalker.getInstance().walk(frames -> frames.map(StackWalker.StackFrame::getClassName)
                 .filter(name -> name.contains("SectionUnloadingSystem") || name.contains("ChunkUnloadingSystem")

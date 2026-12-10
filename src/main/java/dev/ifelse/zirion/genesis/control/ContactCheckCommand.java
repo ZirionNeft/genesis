@@ -25,7 +25,7 @@ final class ContactCheckCommand extends AbstractPlayerCommand {
     }
     @Override protected void execute(CommandContext context,Store<EntityStore> store,Ref<EntityStore> player,PlayerRef actor,World world) {
         var target=TargetUtil.getTargetEntity(player,8.0f,store);
-        if(target==null || !target.isValid() || store.getComponent(target,com.hypixel.hytale.server.npc.entities.NPCEntity.getComponentType())==null) {
+        if(target==null || !target.isValid() || store.getComponent(target,com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType())==null) {
             context.sendMessage(Message.translation("server.genesis.compat.target"));return;
         }
         var id=store.getComponent(target,UUIDComponent.getComponentType());if(id==null)return;
