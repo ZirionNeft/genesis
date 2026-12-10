@@ -6,7 +6,7 @@ import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.asset.builder.BuilderInfo;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
@@ -22,7 +22,7 @@ import java.util.Map;
 /** Pins owned role builders and qualifies the existing in-place focus slot. */
 final class NativeOwnedRole {
     private static final Map<ControlRoleBinding, RegistryFingerprint> FINGERPRINTS = fingerprints();
-    private static final String MARKED_SHA256 = "9f35ecc08a91e2ad8977dd57e92068b7f4366ec5c40d9e7359f6b4df950de810";
+    private static final String MARKED_SHA256 = "6b4a75f56fd347d3bbd58fc6105f4cf5372a1fe5f3486d0d1c5f2c828e609f2c";
 
     private final BuilderInfo role;
     private final Object builder;
@@ -76,7 +76,7 @@ final class NativeOwnedRole {
         return !role.isRemoved() && role.getBuilder() == builder && NPCPlugin.get().getRoleBuilderInfo(role.getIndex()) == role;
     }
 
-    RegistryFingerprint check(Ref<EntityStore> ref, NPCEntity entity, Store<EntityStore> store) {
+    RegistryFingerprint check(Ref<EntityStore> ref, NPCComponent entity, Store<EntityStore> store) {
         if (entity == null || entity.getRole() == null || !role.getKeyName().equals(entity.getRoleName())
                 || role.getIndex() != entity.getRoleIndex() || !current()) return null;
         var model = store.getComponent(ref, ModelComponent.getComponentType());

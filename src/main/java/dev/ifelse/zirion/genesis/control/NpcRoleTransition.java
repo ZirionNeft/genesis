@@ -27,6 +27,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntitySta
 import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.systems.RoleChangeSystem;
@@ -97,7 +98,7 @@ final class NpcRoleTransition {
 
     private enum Phase { REQUESTED, REF_REGISTERED, VERIFIED, FAILED }
     private static final class Transfer {
-        final NPCEntity npc;
+        final NPCComponent npc;
         final Ref<EntityStore> ref;
         final Role previous;
         final String target;
@@ -111,7 +112,7 @@ final class NpcRoleTransition {
         final int x, y, z;
         Phase phase = Phase.REQUESTED;
 
-        Transfer(NPCEntity npc, Ref<EntityStore> ref, Role previous, String target, StateVersion external,
+        Transfer(NPCComponent npc, Ref<EntityStore> ref, Role previous, String target, StateVersion external,
                  Ref<ChunkStore> section, int x, int y, int z) {
             this.npc = npc;
             this.ref = ref;
@@ -157,8 +158,8 @@ final class NpcRoleTransition {
     }
 
     boolean reconcile(NpcIdentity id, ControlRoleBinding binding, Ref<EntityStore> ref,
-                      NPCEntity npc, Store<EntityStore> store) {
-        if (closed || queue == null || pendingDeaths.containsKey(id) || !ref.isValid() || store.getComponent(ref, NPCEntity.getComponentType()) != npc) return false;
+                      NPCComponent npc, Store<EntityStore> store) {
+        if (closed || queue == null || pendingDeaths.containsKey(id) || !ref.isValid() || store.getComponent(ref, NPCComponent.getComponentType()) != npc) return false;
         var footprint = footprints.get(id);
         if (footprint != null && footprint.dead) return false;
         var pending = transfers.get(id);
@@ -177,7 +178,7 @@ final class NpcRoleTransition {
         var coverage = authority.roleCoverage(id);
         var deployableType = DeployableComponent.getComponentType();
         if (deployableType == null || store.getComponent(ref, deployableType) != null
-                || !NpcControlRuntime.nativeMountClear(ref, store)) return false;
+                || !NpcControlRuntime.nativeLinksClear(ref, store)) return false;
         if (!requiredSource.equals(current) || coverage.isEmpty() || npc.isReserved() || npc.isDespawning()
                 || npc.isPlayingDespawnAnim() || store.getComponent(ref, Frozen.getComponentType()) != null
                 || store.getComponent(ref, DeathComponent.getComponentType()) != null
@@ -216,7 +217,7 @@ final class NpcRoleTransition {
         return false;
     }
 
-    private Checkpoint checkpoint(NpcIdentity id, Ref<EntityStore> ref, NPCEntity npc, Store<EntityStore> store,
+    private Checkpoint checkpoint(NpcIdentity id, Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store,
                                   Ref<ChunkStore> section, StateVersion coverage, Runnable resume) {
         var world = store.getExternalData().getWorld();
         if (!world.getWorldConfig().canSaveChunks()) return null;
@@ -232,7 +233,7 @@ final class NpcRoleTransition {
         var previous = checkpoints.get(id);
         if (previous != null) {
             return previous.ready && previous.ref == ref && previous.section == section && previous.chunk == chunk
-                    && previous.coverage.equals(coverage) && previous.snapshot.equals(snapshot(store, ref, npc))
+                    && previous.coverage.equals(coverage) && previous.snapshot.equals(checkpointSnapshot(store, ref, npc))
                     ? previous : null;
         }
         if (chunk == null || chunk.isSaving() || world.isSavingLocked()) return null;
@@ -241,7 +242,7 @@ final class NpcRoleTransition {
         chunkStore.invoke(column, event);
         if (event.isCancelled() || !ref.isValid() || !column.isValid() || !section.isValid()
                 || !entities.getEntityReferences().contains(ref) || world.isSavingLocked() || chunk.isSaving()) return null;
-        var baseline = snapshot(store, ref, npc);
+        var baseline = checkpointSnapshot(store, ref, npc);
         var savedColumn = chunkStore.copySerializableEntity(column);
         if (!preserveCheckpointStats(savedColumn, id.entityId(), store.getComponent(ref, EntityStatMap.getComponentType()))) {
             return null;
@@ -295,8 +296,9 @@ final class NpcRoleTransition {
             if (!lethal && !pendingDeaths.containsKey(id)
                     && world.getWorldConfig().canSaveChunks()
                     && attempt.section.isValid()
-                    && store.getComponent(attempt.ref, NPCEntity.getComponentType()) == transfer.npc
+                    && store.getComponent(attempt.ref, NPCComponent.getComponentType()) == transfer.npc
                     && transfer.npc.getRole() == transfer.previous
+                    && NpcControlRuntime.nativeLinksClear(attempt.ref, store)
                     && ownsQualifiedRole(transfer.target)
                     && authority.roleCoverage(id).filter(attempt.coverage::equals).isPresent()
                     && checkpointStillCurrent(store, attempt, transfer.npc)) return;
@@ -317,9 +319,9 @@ final class NpcRoleTransition {
         });
     }
 
-    private boolean checkpointStillCurrent(Store<EntityStore> store, Checkpoint attempt, NPCEntity npc) {
+    private boolean checkpointStillCurrent(Store<EntityStore> store, Checkpoint attempt, NPCComponent npc) {
         try {
-            return attempt.snapshot.equals(snapshot(store, attempt.ref, npc));
+            return attempt.snapshot.equals(checkpointSnapshot(store, attempt.ref, npc));
         } catch (RuntimeException failure) {
             logger.atWarning().atMostEvery(1, TimeUnit.MINUTES).withCause(failure)
                     .log("Genesis NPC checkpoint recheck failed");
@@ -572,7 +574,7 @@ final class NpcRoleTransition {
         if (pending == null || pending.phase != Phase.REQUESTED || pending.ref != ref) return;
         try {
             if (reason != RemoveReason.UNLOAD || pending.baseline != null
-                    || store.getComponent(ref, NPCEntity.getComponentType()) != pending.npc) {
+                    || store.getComponent(ref, NPCComponent.getComponentType()) != pending.npc) {
                 fail(pending, "unexpected detach");
                 return;
             }
@@ -586,19 +588,21 @@ final class NpcRoleTransition {
         var pending = transfers.get(id);
         if (pending == null || pending.phase != Phase.REQUESTED || reason != AddReason.LOAD
                 || pending.baseline == null || pending.ref.isValid()
-                || holder.getComponent(NPCEntity.getComponentType()) != pending.npc
+                || holder.getComponent(NPCComponent.getComponentType()) != pending.npc
                 || !pending.target.equals(pending.npc.getRoleName())) return;
         pending.detached = holder;
     }
 
     /** One recovery attempt with the exact Holder returned to native add. Never reconstruct missing disk entities. */
+    @SuppressWarnings("removal") // OnNPCAdded attaches the legacy shell before the holder callback.
     void recover(NpcIdentity id, Store<EntityStore> store) {
         var pending = transfers.get(id);
         if (pending == null || pending.phase != Phase.REQUESTED || pending.recoveryAttempted
                 || pending.detached == null || !store.isInThread()) return;
         var world = store.getExternalData().getWorld();
-        var legacyRef = pending.npc.getReference();
-        var npcWorld = pending.npc.getWorld();
+        var shell = pending.detached.getComponent(NPCEntity.getComponentType());
+        var legacyRef = shell == null ? null : shell.getReference();
+        var npcWorld = shell == null ? null : shell.getWorld();
         if (world.getEntityStore().getRefFromUUID(id.entityId()) != null || pending.ref.isValid()
                 || (legacyRef != null && legacyRef.isValid()) || (npcWorld != null && npcWorld != world)
                 || !pending.section.isValid()
@@ -607,7 +611,7 @@ final class NpcRoleTransition {
 
         pending.recoveryAttempted = true;
         try {
-            if (npcWorld != null) pending.npc.unloadFromWorld();
+            if (npcWorld != null) shell.unloadFromWorld();
             pending.npc.setRole(null);
             var attached = store.addEntity(pending.detached, AddReason.LOAD);
             if (attached == null || !attached.isValid() || pending.phase != Phase.VERIFIED) {
@@ -630,7 +634,7 @@ final class NpcRoleTransition {
         pending.phase = Phase.REF_REGISTERED;
     }
 
-    void added(NpcIdentity id, Ref<EntityStore> ref, AddReason reason, NPCEntity npc, Store<EntityStore> store) {
+    void added(NpcIdentity id, Ref<EntityStore> ref, AddReason reason, NPCComponent npc, Store<EntityStore> store) {
         var pending = transfers.get(id);
         if (pending == null || pending.phase != Phase.REF_REGISTERED) return;
         try {
@@ -656,7 +660,13 @@ final class NpcRoleTransition {
         logger.atWarning().log("Genesis NPC role transition unconfirmed: role=%s reason=%s", transfer.target, cause);
     }
 
-    static BsonDocument snapshot(Store<EntityStore> store, Ref<EntityStore> ref, NPCEntity npc) {
+    private static BsonDocument checkpointSnapshot(Store<EntityStore> store, Ref<EntityStore> ref, NPCComponent npc) {
+        var snapshot = snapshot(store, ref, npc);
+        NativeHitInterrupt.ignoreEligibility(snapshot);
+        return snapshot;
+    }
+
+    static BsonDocument snapshot(Store<EntityStore> store, Ref<EntityStore> ref, NPCComponent npc) {
         var data = EntityStore.REGISTRY.serialize(store.copyEntity(ref));
         var components = data.getDocument("Components");
         var stats = store.getComponent(ref, EntityStatMap.getComponentType());

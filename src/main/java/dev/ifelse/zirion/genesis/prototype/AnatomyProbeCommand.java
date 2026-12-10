@@ -20,7 +20,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 
 import javax.annotation.Nonnull;
@@ -75,7 +75,7 @@ public final class AnatomyProbeCommand extends AbstractPlayerCommand {
             context.sendMessage(Message.translation("server.genesis.probe.target"));
             return;
         }
-        NPCEntity npc = store.getComponent(target, NPCEntity.getComponentType());
+        NPCComponent npc = store.getComponent(target, NPCComponent.getComponentType());
         UUIDComponent identity = store.getComponent(target, UUIDComponent.getComponentType());
         if (npc == null || !ROLE.equals(npc.getRoleName()) || identity == null
                 || npc.getRole() == null || store.getComponent(target, ModelComponent.getComponentType()) == null) {

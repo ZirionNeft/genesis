@@ -20,7 +20,7 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.universe.world.storage.GetChunkFlags;
 import com.hypixel.hytale.server.npc.NPCPlugin;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.systems.RoleChangeSystem;
 import org.bson.BsonDocument;
 
@@ -72,7 +72,7 @@ public final class RoleProbeCommand extends AbstractWorldCommand {
         Ref<EntityStore> ref = world.getEntityStore().getRefFromUUID(entityId);
         if (ref == null || !ref.isValid()) { reply(context, "fixture_not_loaded"); return; }
         var identity = store.getComponent(ref, UUIDComponent.getComponentType());
-        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+        var npc = store.getComponent(ref, NPCComponent.getComponentType());
         var dirty = store.getComponent(ref, Dirty.getComponentType());
         if (command.equals("admission") && identity != null && entityId.equals(identity.getUuid()) && npc != null) {
             var reasons = NpcAdmissionProbe.inspect(world, store, ref, true);
@@ -94,7 +94,7 @@ public final class RoleProbeCommand extends AbstractWorldCommand {
         }
     }
 
-    private void run(CommandContext context, Store<EntityStore> store, Ref<EntityStore> ref, NPCEntity npc, Dirty dirty, String command) {
+    private void run(CommandContext context, Store<EntityStore> store, Ref<EntityStore> ref, NPCComponent npc, Dirty dirty, String command) {
         var marker = store.getComponent(ref, markerType);
         if (command.equals("status")) {
             if (marker != null && !marker.matches(worldId, entityId)) { reply(context, "marker_scope_mismatch"); return; }
@@ -200,7 +200,7 @@ public final class RoleProbeCommand extends AbstractWorldCommand {
         return EntityStore.REGISTRY.serialize(store.copyEntity(ref));
     }
 
-    private void report(Store<EntityStore> store, Ref<EntityStore> ref, NPCEntity npc, RoleProbeMarker marker, String result) {
+    private void report(Store<EntityStore> store, Ref<EntityStore> ref, NPCComponent npc, RoleProbeMarker marker, String result) {
         logger.atInfo().log("Genesis role probe: result=%s world=%s entity=%s operation=%s role=%s ref=%s storeThread=%s thread=%s",
                 result, worldId, entityId, marker == null ? "<none>" : marker.operationId(), npc.getRoleName(), ref,
                 store.isInThread(), Thread.currentThread().getName());

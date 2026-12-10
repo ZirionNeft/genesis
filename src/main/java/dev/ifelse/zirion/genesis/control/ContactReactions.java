@@ -11,7 +11,7 @@ import com.hypixel.hytale.server.core.modules.entity.component.TransformComponen
 import com.hypixel.hytale.server.core.universe.world.ParticleUtil;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.animations.NPCAnimationSlot;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
@@ -59,13 +59,14 @@ final class ContactReactions {
         return "Fox".equals(role) ? "TiltHead" : "Track";
     }
 
-    static void show(TamingResolver.Turn turn, Ref<EntityStore> npc, Ref<EntityStore> player, Store<EntityStore> store) {
+    static void show(NpcControlRuntime control, TamingResolver.Turn turn, Ref<EntityStore> npc,
+                     Ref<EntityStore> player, Store<EntityStore> store) {
         if (player != null && player.isValid() && player.getStore() == store
                 && store.getComponent(player, PreventEmotes.getComponentType()) == null) {
             AnimationUtils.playAnimation(player, AnimationSlot.Emote, null, playerEmote(turn.action()), true, store);
         }
         if (!npc.isValid()) return;
-        var entity = store.getComponent(npc, NPCEntity.getComponentType());
+        var entity = store.getComponent(npc, NPCComponent.getComponentType());
         var model = store.getComponent(npc, ModelComponent.getComponentType());
         var transform = store.getComponent(npc, TransformComponent.getComponentType());
         if (entity == null || entity.getRoleName() == null || model == null || model.getModel() == null || transform == null) return;
@@ -79,29 +80,29 @@ final class ContactReactions {
         var previous = POSES.get(npc);
         var current = active.getActiveAnimations()[STATUS.ordinal()];
         if (current != null && !ownsPose(entity, active, previous) && !finishedWake(npc, entity, current, store)) return;
-        entity.playAnimation(npc, STATUS, animation, false, store);
         var pose = new Pose(entity.getRole(), animation);
-        POSES.put(npc, pose);
-        store.getExternalData().getWorld().scheduleAfter(() -> {
+        control.scheduleOnWorld(store.getExternalData().getWorld(), () -> {
             if (POSES.get(npc) == pose) clearStatus(npc, store);
         }, STATUS_SECONDS, TimeUnit.SECONDS);
+        entity.playAnimation(npc, STATUS, animation, false, store);
+        POSES.put(npc, pose);
     }
 
     /** World thread. Clears only the pose installed by Genesis on this role. */
     static void clearStatus(Ref<EntityStore> npc, Store<EntityStore> store) {
         var pose = POSES.remove(npc);
         if (pose == null || !npc.isValid() || npc.getStore() != store) return;
-        var entity = store.getComponent(npc, NPCEntity.getComponentType());
+        var entity = store.getComponent(npc, NPCComponent.getComponentType());
         var active = store.getComponent(npc, ActiveAnimationComponent.getComponentType());
         if (ownsPose(entity, active, pose)) entity.playAnimation(npc, STATUS, null, store);
     }
 
-    private static boolean ownsPose(NPCEntity entity, ActiveAnimationComponent active, Pose pose) {
+    private static boolean ownsPose(NPCComponent entity, ActiveAnimationComponent active, Pose pose) {
         return pose != null && entity != null && entity.getRole() == pose.role() && active != null
                 && pose.animation().equals(active.getActiveAnimations()[STATUS.ordinal()]);
     }
 
-    private static boolean finishedWake(Ref<EntityStore> npc, NPCEntity entity, String animation, Store<EntityStore> store) {
+    private static boolean finishedWake(Ref<EntityStore> npc, NPCComponent entity, String animation, Store<EntityStore> store) {
         if (!"Wake".equals(animation) || !PredatorFoodCue.acceptsMeat(entity.getRoleName())) return false;
         var state = store.getComponent(npc, StateSupport.getComponentType());
         var transition = state == null ? null : state.getStateTransitionController();

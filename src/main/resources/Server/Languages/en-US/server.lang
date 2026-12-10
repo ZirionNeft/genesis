@@ -78,6 +78,7 @@ genesis.emote.cue.wary = Wary
 genesis.emote.cue.frightened = Frightened
 genesis.emote.adopted = The animal is now your pet.
 genesis.emote.adoptionPending = The animal trusts you. Taming is finishing.
+genesis.emote.wildRoleStorageUnavailable = Wild taming is unavailable with this world's save settings.
 genesis.emote.observeFirst = Observe this animal first.
 genesis.emote.noTarget = Look at the animal from nearby.
 genesis.emote.noContact = Aim at the animal and choose a taming action.

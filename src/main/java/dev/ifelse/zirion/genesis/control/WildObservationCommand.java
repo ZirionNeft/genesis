@@ -16,7 +16,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
@@ -57,7 +57,7 @@ import java.util.function.Consumer;
 final class WildObservationCommand extends AbstractPlayerCommand {
     static final String PERMISSION = "genesis.research.observe";
     private static final String SCAN_PERMISSION = "genesis.research.scan";
-    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black, Wolf_White and Fox roles in 0.7.7.
+    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black, Wolf_White and Fox roles in 0.8.0.
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
@@ -183,7 +183,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             else feedback.accept(Message.translation("server.genesis.observe.noTarget"));
             return;
         }
-        var entity = store.getComponent(target, NPCEntity.getComponentType());
+        var entity = store.getComponent(target, NPCComponent.getComponentType());
         var canid = entity == null ? Optional.<ObservableCanid>empty() : ObservableCanid.forRole(entity.getRoleName());
         if (canid.isEmpty()) {
             report(feedback, "unsupportedTarget");
@@ -273,7 +273,11 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                     .param("value", Message.translation("server.genesis.observe.card." + value)));
         }
         if (percent < 100) {
-            target.world().scheduleAfter(() -> tick(feedback, target, progress), 250, TimeUnit.MILLISECONDS);
+            try {
+                control.scheduleOnWorld(target.world(), () -> tick(feedback, target, progress), 250, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException stopping) {
+                finish(feedback, target, "interrupted");
+            }
             return;
         }
 
@@ -370,8 +374,12 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         }
         var duration = target.config().catalogs().gameplayRules().geneticScan().duration();
         if (System.nanoTime() - monotonicStart < duration.toNanos()) {
-            target.world().scheduleAfter(() -> scanTick(feedback, target, candidate, started, monotonicStart),
-                    250, TimeUnit.MILLISECONDS);
+            try {
+                control.scheduleOnWorld(target.world(), () -> scanTick(feedback, target, candidate, started, monotonicStart),
+                        250, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException stopping) {
+                finish(feedback, target, "interrupted");
+            }
             return;
         }
 
@@ -521,7 +529,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         var target = observation.target();
         var store = observation.store();
         if (!target.isValid() || store.getComponent(target, DeathComponent.getComponentType()) != null) return false;
-        var npc = store.getComponent(target, NPCEntity.getComponentType());
+        var npc = store.getComponent(target, NPCComponent.getComponentType());
         return npc != null && observation.canid().role().equals(npc.getRoleName())
                 && control.qualifiedWildRole(observation.request().npc(), target, npc, store);
     }

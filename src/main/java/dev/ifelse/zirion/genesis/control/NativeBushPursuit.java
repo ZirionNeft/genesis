@@ -16,7 +16,7 @@ import com.hypixel.hytale.protocol.InteractionState;
 import com.hypixel.hytale.server.core.entity.InteractionChain;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.CombatSupport;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
@@ -54,7 +54,7 @@ final class NativeBushPursuit {
     }
 
     private abstract class PursuitTick extends EntityTickingSystem<EntityStore> {
-        @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+        @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
         @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
 
         @Override public void tick(float dt, int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
@@ -75,7 +75,7 @@ final class NativeBushPursuit {
     static boolean isCombatTarget(Store<EntityStore> store, Ref<EntityStore> actor) {
         // Check the live selection on keypress: an NPC can acquire a target between equipment ticks.
         Predicate<Ref<EntityStore>> matches = actor::equals;
-        return store.forEachChunk(NPCEntity.getComponentType(), (chunk, buffer) -> {
+        return store.forEachChunk(NPCComponent.getComponentType(), (chunk, buffer) -> {
             for (int index = 0; index < chunk.size(); index++) {
                 if (canPursue(chunk, index) && anyCombatTarget(chunk.getReferenceTo(index), store, matches)) return true;
             }
@@ -85,7 +85,7 @@ final class NativeBushPursuit {
 
     private static boolean canPursue(ArchetypeChunk<EntityStore> chunk, int index) {
         if (chunk.getComponent(index, DeathComponent.getComponentType()) != null) return false;
-        var role = chunk.getComponent(index, NPCEntity.getComponentType()).getRole();
+        var role = chunk.getComponent(index, NPCComponent.getComponentType()).getRole();
         return role != null && !role.isRoleChangeRequested() && NativeWildFocus.ordinaryRoot(role) == role.getRootInstruction();
     }
 
@@ -186,7 +186,7 @@ final class NativeBushPursuit {
     private static Field openActiveAttack() {
         try (var bytes = CombatSupport.class.getResourceAsStream("CombatSupport.class")) {
             if (bytes == null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.readAllBytes()))
-                    .equals("f18d4bcf7be9252bff01f46e40c4557a2944cb7bfc95ec4bcfbe352e3d8c93d6")) return null;
+                    .equals("529a68113aa05df8adea67a8a3de04650d50bc82094f367b35fefde1e8642caa")) return null;
             var field = CombatSupport.class.getDeclaredField("activeAttack");
             return field.trySetAccessible() ? field : null;
         } catch (Exception | LinkageError unavailable) {

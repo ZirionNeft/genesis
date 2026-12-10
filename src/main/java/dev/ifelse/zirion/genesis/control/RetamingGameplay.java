@@ -22,7 +22,7 @@ import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.RetamingRules;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredSession;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.PreparedFood;
@@ -103,6 +103,7 @@ final class RetamingGameplay {
                                             Ref<EntityStore> target, double range) {
         if (target == null || !target.isValid()) return result("NO_TARGET");
         if (wild && !control.hasFreshWildObservation(target, actor.getUuid())) return result("OBSERVE_FIRST");
+        if (wild && !NpcControlRuntime.supportsWildRoleStorage(world)) return result("WILD_ROLE_STORAGE_UNAVAILABLE");
         var uuid = store.getComponent(target, UUIDComponent.getComponentType());
         var backend = storage.get();
         if (uuid == null || backend == null || backend.state() != StorageRuntime.State.READY) return result("TARGET_OR_STORAGE_UNAVAILABLE");
@@ -234,7 +235,7 @@ final class RetamingGameplay {
                 || !contact.active(newcomer.request.npc(), incumbent.actor)
                 || !ReleasedWolfContact.canTarget(newcomer.store, newcomer.target, newcomer.actor.getReference(), range))
             return result("ATTEMPT_RESERVED");
-        var npc = newcomer.store.getComponent(newcomer.target, NPCEntity.getComponentType());
+        var npc = newcomer.store.getComponent(newcomer.target, NPCComponent.getComponentType());
         int offered = control.foodSuitability(newcomer.store, newcomer.actor.getReference(), npc);
         if (offered <= control.foodSuitability(newcomer.store, incumbent.actor.getReference(), npc))
             return result("ATTEMPT_RESERVED");
@@ -305,7 +306,7 @@ final class RetamingGameplay {
             if (touching == null && (action == null || action == ActionId.GENTLE_APPROACH)) return result("CONTACT_UNAVAILABLE");
             var food = action == null || action == ActionId.OFFER_FOOD
                     ? control.heldFood(attempt.store, actor.getReference(),
-                            attempt.store.getComponent(attempt.target, NPCEntity.getComponentType())) : null;
+                            attempt.store.getComponent(attempt.target, NPCComponent.getComponentType())) : null;
             boolean canSaveFood = food != null && control.nativeFood().supports(world);
             var facts = new TamingResolver.Facts(true, true, true, true, true, BigDecimal.valueOf(distance),
                     food == null || (action == null && !canSaveFood) ? 0 : food.stack().getQuantity(), Boolean.TRUE.equals(touching));
@@ -417,7 +418,7 @@ final class RetamingGameplay {
         if (attempt.ended) return result("CONTACT_ENDED");
         if (attempt.wild) control.invalidateFoodCooldown(attempt.target);
         try {
-            ContactReactions.show(turn, attempt.target, attempt.actor.getReference(), attempt.store);
+            ContactReactions.show(control, turn, attempt.target, attempt.actor.getReference(), attempt.store);
         } catch (RuntimeException cosmetic) {
             logger.atWarning().withCause(cosmetic).log("Genesis contact reaction was not shown");
         }
@@ -460,7 +461,7 @@ final class RetamingGameplay {
                     || !contact.active(attempt.request.npc(), attempt.actor)) return result("FINISH_REQUIRES_CONTACT");
             Optional<ControlRoleBinding> binding = Optional.empty();
             if (attempt.wild) {
-                var entity = attempt.store.getComponent(attempt.target, NPCEntity.getComponentType());
+                var entity = attempt.store.getComponent(attempt.target, NPCComponent.getComponentType());
                 if (entity == null) return result("FINISH_REQUIRES_CONTACT");
                 binding = java.util.Arrays.stream(ControlRoleBinding.values())
                         .filter(value -> value.source().equals(entity.getRoleName())).findFirst();
@@ -498,13 +499,21 @@ final class RetamingGameplay {
                         logger.atInfo().log("Genesis wild taming ADOPTED, native role confirmed on original UUID");
                         return result("ADOPTED");
                     }
-                    if (System.nanoTime() >= deadline) return result("ADOPTION_PENDING");
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) return result("ADOPTION_PENDING");
                     var next = new CompletableFuture<String>();
-                    attempt.world.scheduleAfter(() -> awaitOwnedRole(attempt, deadline).whenComplete((message, failure) -> {
-                        if (failure == null) next.complete(message);
-                        else next.completeExceptionally(failure);
-                    }), 250, java.util.concurrent.TimeUnit.MILLISECONDS);
-                    return next;
+                    try {
+                        control.scheduleOnWorld(attempt.world, () -> {
+                            if (next.isDone()) return;
+                            awaitOwnedRole(attempt, deadline).whenComplete((message, failure) -> {
+                                if (failure == null) next.complete(message);
+                                else next.completeExceptionally(failure);
+                            });
+                        }, 250, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    } catch (java.util.concurrent.RejectedExecutionException stopping) {
+                        return result("ADOPTION_PENDING");
+                    }
+                    return next.completeOnTimeout("ADOPTION_PENDING", remaining, java.util.concurrent.TimeUnit.NANOSECONDS);
                 }, attempt.world);
     }
 

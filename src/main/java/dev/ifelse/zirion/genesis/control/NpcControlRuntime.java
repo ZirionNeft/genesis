@@ -3,6 +3,8 @@ package dev.ifelse.zirion.genesis.control;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
+import com.hypixel.hytale.builtin.mounts.MountPlugin;
+import com.hypixel.hytale.builtin.mounts.MountedByComponent;
 import com.hypixel.hytale.builtin.mounts.NPCMountComponent;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
@@ -11,7 +13,8 @@ import com.hypixel.hytale.server.core.universe.world.storage.provider.IndexedSto
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
+import com.hypixel.hytale.server.spawning.SpawningPlugin;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.control.NpcAuthority;
@@ -27,6 +30,8 @@ import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Version;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
 
+import java.lang.reflect.Field;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -43,6 +48,11 @@ public final class NpcControlRuntime implements AutoCloseable {
     private static final ContentId NATIVE = ContentId.parse("genesis:native_control_review");
     private static final ContentId DEPLOYABLE = ContentId.parse("hytale:deployable_controller");
     private static final ContentId MOUNT = ContentId.parse("hytale:mount_controller");
+    private static final NpcAuthority.Controller MOUNTED = controller(MOUNT);
+    private static final NpcAuthority.Controller SPAWNER = controller(ContentId.parse("hytale:spawn_controller"));
+    private static final NpcAuthority.Controller NO_NATIVE_LINK =
+            new NpcAuthority.Controller(ClaimState.UNCLAIMED, Optional.empty());
+    private static final Field MOUNT_PASSENGERS = mountPassengersField();
     private static final AtomicReference<NpcControlRuntime> ACTIVE = new AtomicReference<>();
     private final NpcAuthority authority = new NpcAuthority(Map.of(CREATION, Set.of(NpcAuthority.Domain.PROVENANCE),
             GENESIS, Set.of(NpcAuthority.Domain.OWNERSHIP, NpcAuthority.Domain.CONTROL),
@@ -66,6 +76,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private NativeFoodPersistence nativeFood;
     private OwnedScanCommand ownedScan;
     private WildObservationCommand wildObservation;
+    private com.hypixel.hytale.server.core.task.TaskRegistry tasks;
     private volatile Map<String, NativeOwnedRole> ownedBindings = Map.of();
     private TamingEmotes tamingEmotes;
     private OfferFoodInteraction offerFood;
@@ -119,6 +130,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     public void installNativeTracking(com.hypixel.hytale.server.core.plugin.JavaPlugin plugin,
                                       Supplier<dev.ifelse.zirion.genesis.persistence.StorageRuntime> storage) {
         this.storage = storage;
+        tasks = plugin.getTaskRegistry();
         vanillaScope = new VanillaControlScope(plugin);
         subjects.install(plugin);
         projection = new NpcControlProjection(plugin, storage, this);
@@ -142,6 +154,12 @@ public final class NpcControlRuntime implements AutoCloseable {
             plugin.getCommandRegistry().registerCommand(new RetamingContactCommand(this, plugin.getLogger()));
         }
     }
+
+    void scheduleOnWorld(World world, Runnable task, long delay, java.util.concurrent.TimeUnit unit) {
+        if (closed) throw new RejectedExecutionException("Genesis NPC runtime closed");
+        tasks.schedule(task, delay, unit, world);
+    }
+
     public void startProjection() {
         tamingFoods.freeze();
         if (vanillaScope != null && externalSources.needsSource(ExternalNpcControl.UNCONFIGURED)) {
@@ -270,7 +288,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         observations.forget(target);
     }
 
-    boolean canShowFoodCue(NpcIdentity npc, Ref<EntityStore> ref, NPCEntity entity, World world, Store<EntityStore> store,
+    boolean canShowFoodCue(NpcIdentity npc, Ref<EntityStore> ref, NPCComponent entity, World world, Store<EntityStore> store,
                            boolean recoveringThreat) {
         if (!qualifiedWildRole(npc, ref, entity, store) || NativeWildFocus.installed(entity)) return false;
         var subject = subjects.read(npc, world, store);
@@ -278,10 +296,10 @@ public final class NpcControlRuntime implements AutoCloseable {
                 && canUseWildFocus(ref, entity, store, world, recoveringThreat);
     }
 
-    boolean qualifiedWildRole(NpcIdentity npc, Ref<EntityStore> ref, NPCEntity entity, Store<EntityStore> store) {
+    boolean qualifiedWildRole(NpcIdentity npc, Ref<EntityStore> ref, NPCComponent entity, Store<EntityStore> store) {
         var deployable = DeployableComponent.getComponentType();
         return !closed && !diagnostic(npc) && wildBindings != null && deployable != null
-                && store.getComponent(ref, deployable) == null && nativeMountClear(ref, store)
+                && store.getComponent(ref, deployable) == null && nativeLinksClear(ref, store)
                 && projection.confirmedUnclaimed(ref, storage.get())
                 && wildBindings.check(ref, entity, store) != null && roleCoverage(npc).isPresent();
     }
@@ -308,13 +326,13 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     public void registerTamingFood(TamingFoodRegistry.Food food) { tamingFoods.register(food); }
 
-    WolfFood heldFood(Store<EntityStore> store, Ref<EntityStore> player, NPCEntity entity) {
+    WolfFood heldFood(Store<EntityStore> store, Ref<EntityStore> player, NPCComponent entity) {
         if (entity == null) return null;
         var held = WolfFood.selected(store, player);
         return held != null && foodForRole(entity.getRoleName(), held.stack().getItemId()) != null ? held : null;
     }
 
-    int foodSuitability(Store<EntityStore> store, Ref<EntityStore> player, NPCEntity entity) {
+    int foodSuitability(Store<EntityStore> store, Ref<EntityStore> player, NPCComponent entity) {
         if (entity == null) return 0;
         var held = WolfFood.selected(store, player);
         var food = held == null ? null : foodForRole(entity.getRoleName(), held.stack().getItemId());
@@ -327,7 +345,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         return species == null ? null : tamingFoods.get(species.founder(), itemId);
     }
 
-    boolean eatingTamingFood(NPCEntity entity, String itemId, String root) {
+    boolean eatingTamingFood(NPCComponent entity, String itemId, String root) {
         if (entity == null || root == null) return false;
         var species = ObservableCanid.forRole(entity.getRoleName()).orElse(null);
         var food = species == null ? null : tamingFoods.get(species.founder(), itemId);
@@ -382,7 +400,7 @@ public final class NpcControlRuntime implements AutoCloseable {
                     .orTimeout(budget.toNanos(), TimeUnit.NANOSECONDS).thenApplyAsync(found -> {
                         var observed = found.orElseThrow(() -> new IllegalStateException("OBSERVE_FIRST"));
                         var target = world.getEntityStore().getRefFromUUID(request.npc().entityId());
-                        var npc = target == null || !target.isValid() ? null : store.getComponent(target, NPCEntity.getComponentType());
+                        var npc = target == null || !target.isValid() ? null : store.getComponent(target, NPCComponent.getComponentType());
                         var candidate = observed.candidate().snapshot().candidate();
                         if (npc == null || ObservableCanid.forRole(npc.getRoleName())
                                 .filter(canid -> canid.founder().equals(candidate.founder())).isEmpty())
@@ -449,7 +467,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         if (!version.version().equals(initial.frame().conditions().subjectVersion()) || version.available() != Gate.PASS
                 || version.unreserved() != Gate.PASS || ref == null || !ref.isValid()) return false;
         var deployable = DeployableComponent.getComponentType();
-        if (deployable == null || store.getComponent(ref, deployable) != null || !nativeMountClear(ref, store)) return false;
+        if (deployable == null || store.getComponent(ref, deployable) != null || !nativeLinksClear(ref, store)) return false;
         var scope = roleCoverage(request.npc());
         var expected = Optional.ofNullable(initial.frame().authority().observations().get(EXTERNAL))
                 .flatMap(NpcAuthority.Observation::backendVersion);
@@ -532,7 +550,7 @@ public final class NpcControlRuntime implements AutoCloseable {
                             return CompletableFuture.failedFuture(new IllegalStateException("Fresh adoption admission denied"));
                         var ref = world.getEntityStore().getRefFromUUID(request.npc().entityId());
                         if (ref == null || !ref.isValid()) return CompletableFuture.failedFuture(new IllegalStateException("NPC unloaded"));
-                        var npc = store.getComponent(ref, NPCEntity.getComponentType());
+                        var npc = store.getComponent(ref, NPCComponent.getComponentType());
                         boolean retained = passed.frame().conditions().releasedGenesis();
                         var binding = Arrays.stream(ControlRoleBinding.values()).filter(pair -> npc != null
                                 && (retained ? pair.controlled() : pair.source()).equals(npc.getRoleName())).findFirst();
@@ -577,16 +595,57 @@ public final class NpcControlRuntime implements AutoCloseable {
         return HytaleContactAuthorization.collect(request,actor,world,store,permissions);
     }
     synchronized NpcAuthority.Snapshot refreshExternal(NpcIdentity npc, DeployableComponent deployable) {
-        return refreshExternal(npc, deployable, null, false);
+        return refreshExternal(npc, deployable, null, NpcAuthority.Controller.unknown());
     }
 
-    static boolean nativeMountClear(Ref<EntityStore> ref, Store<EntityStore> store) {
-        var type = NPCMountComponent.getComponentType();
-        return type != null && store.getComponent(ref, type) == null;
+    static boolean nativeLinksClear(Ref<EntityStore> ref, Store<EntityStore> store) {
+        var mounts = MountPlugin.getInstance();
+        var mountType = mounts == null ? null : mounts.getMountComponentType();
+        return mountType != null && store.getComponent(ref, mountType) == null && otherNativeLink(ref, store) == NO_NATIVE_LINK;
+    }
+
+    private static NpcAuthority.Controller otherNativeLink(Ref<EntityStore> ref, Store<EntityStore> store) {
+        var spawning = SpawningPlugin.get();
+        var marker = spawning == null ? null : spawning.getSpawnMarkerReferenceComponentType();
+        var beacon = spawning == null ? null : spawning.getSpawnBeaconReferenceComponentType();
+        // The NPC-side references survive when the controlling marker or beacon is unloaded.
+        if (marker != null && store.getComponent(ref, marker) != null
+                || beacon != null && store.getComponent(ref, beacon) != null) return SPAWNER;
+        var mounts = MountPlugin.getInstance();
+        var mounted = mounts == null ? null : mounts.getMountedComponentType();
+        if (mounted != null && store.getComponent(ref, mounted) != null) return MOUNTED;
+        var mountedBy = mounts == null ? null : mounts.getMountedByComponentType();
+        var riders = mountedBy == null ? null : store.getComponent(ref, mountedBy);
+        if (riders != null) {
+            if (MOUNT_PASSENGERS == null || riders.getClass() != MountedByComponent.class) return NpcAuthority.Controller.unknown();
+            try {
+                if (!(MOUNT_PASSENGERS.get(riders) instanceof List<?> passengers)) return NpcAuthority.Controller.unknown();
+                for (Object passenger : passengers) {
+                    if (!(passenger instanceof Ref<?> rider)) return NpcAuthority.Controller.unknown();
+                    if (rider.isValid()) return MOUNTED;
+                }
+            } catch (IllegalAccessException unavailable) {
+                return NpcAuthority.Controller.unknown();
+            }
+        }
+        return marker != null && beacon != null && mounted != null && mountedBy != null
+                ? NO_NATIVE_LINK : NpcAuthority.Controller.unknown();
+    }
+
+    private static Field mountPassengersField() {
+        // The native getter prunes its list. Observation and eligibility checks must not mutate the NPC.
+        try (var bytes = MountedByComponent.class.getResourceAsStream("MountedByComponent.class")) {
+            if (bytes == null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.readAllBytes()))
+                    .equals("3fb7e8c726c53c4d7fa11e68a68b5e3fdfc5686dff0c65c5bb3c8af10c34caa3")) return null;
+            var field = MountedByComponent.class.getDeclaredField("passengers");
+            return field.getType() == List.class && field.trySetAccessible() ? field : null;
+        } catch (Exception | LinkageError unavailable) {
+            return null;
+        }
     }
 
     private synchronized NpcAuthority.Snapshot refreshExternal(NpcIdentity npc, DeployableComponent deployable,
-                                                                NPCMountComponent mount, boolean nativeScope) {
+                                                                NPCMountComponent mount, NpcAuthority.Controller otherLink) {
         if (closed) throw new IllegalStateException("Control runtime closed");
         var review = externalSources.collect(npc);
         boolean externalFacts = review.version().isPresent() || review.ownership().state() == OwnerState.CONFLICT;
@@ -600,10 +659,12 @@ public final class NpcControlRuntime implements AutoCloseable {
             var rider = Optional.ofNullable(mount.getOwnerPlayerRef()).map(PlayerRef::getUuid);
             publish(nativeControl, npc, new NpcAuthority.Observation(Optional.empty(),
                     Optional.of(ownership(rider)), Optional.of(controller(MOUNT))));
-        } else if (deployable == null && nativeScope) {
+        } else if (deployable == null && otherLink.state() == ClaimState.CLAIMED) {
             publish(nativeControl, npc, new NpcAuthority.Observation(Optional.empty(),
-                    Optional.of(new Ownership(OwnerState.UNOWNED, Optional.empty())),
-                    Optional.of(new NpcAuthority.Controller(ClaimState.UNCLAIMED, Optional.empty()))));
+                    Optional.of(ownership(Optional.empty())), Optional.of(otherLink)));
+        } else if (deployable == null && otherLink == NO_NATIVE_LINK) {
+            publish(nativeControl, npc, new NpcAuthority.Observation(Optional.empty(),
+                    Optional.of(new Ownership(OwnerState.UNOWNED, Optional.empty())), Optional.of(NO_NATIVE_LINK)));
         } else if (deployable == null) {
             withdraw(nativeControl, npc);
         } else {
@@ -710,27 +771,28 @@ public final class NpcControlRuntime implements AutoCloseable {
         var ref = world.getEntityStore().getRefFromUUID(request.npc().entityId());
         DeployableComponent deployable = null;
         NPCMountComponent mount = null;
-        boolean nativeScope = false;
-        NPCEntity liveNpc = null;
+        var otherLink = NpcAuthority.Controller.unknown();
+        NPCComponent liveNpc = null;
         if (ref != null && ref.isValid()) {
             var identity = store.getComponent(ref, UUIDComponent.getComponentType());
             if (identity != null && request.npc().entityId().equals(identity.getUuid())) {
-                liveNpc = store.getComponent(ref, NPCEntity.getComponentType());
+                liveNpc = store.getComponent(ref, NPCComponent.getComponentType());
                 var type = DeployableComponent.getComponentType();
-                var mountType = NPCMountComponent.getComponentType();
+                var mounts = MountPlugin.getInstance();
+                var mountType = mounts == null ? null : mounts.getMountComponentType();
                 if (liveNpc != null) {
-                    nativeScope = type != null && mountType != null;
                     if (type != null) deployable = store.getComponent(ref, type);
                     if (mountType != null) mount = store.getComponent(ref, mountType);
+                    if (type != null && mountType != null) otherLink = otherNativeLink(ref, store);
                 }
             }
         }
         refreshGenesis(request.npc(), backend, claim, confirmedAbsent);
-        // A pinned wild role without any owner or controller can be observed and adopted regardless of spawn source.
+        // A pinned wild role can serve as fallback provenance when no native controller or ownership is known.
         boolean qualifiedWild = wildGame && confirmedAbsent && claim.isEmpty() && liveNpc != null
                 && qualifiedWildRole(request.npc(), ref, liveNpc, store);
         if (qualifiedWild) nativeWild(request.npc());
-        var snapshot = refreshExternal(request.npc(), deployable, mount, nativeScope);
+        var snapshot = refreshExternal(request.npc(), deployable, mount, otherLink);
         var subject = subjects.read(request.npc(), world, store);
         var retained = claim.filter(value -> value.npc().equals(request.npc()) && value.roleInstalled());
         var roleName = liveNpc == null ? null : liveNpc.getRoleName();
@@ -765,15 +827,14 @@ public final class NpcControlRuntime implements AutoCloseable {
                 config == null ? Gate.UNKNOWN : config.config().taming().enabled() ? Gate.PASS : Gate.BLOCKED);
     }
 
-    private Optional<RegistryFingerprint> wildFocusBinding(Ref<EntityStore> ref, NPCEntity npc, Store<EntityStore> store, World world) {
+    private Optional<RegistryFingerprint> wildFocusBinding(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store, World world) {
         return wildBindings != null && canUseWildFocus(ref, npc, store, world, false)
                 ? Optional.ofNullable(wildBindings.check(ref, npc, store)) : Optional.empty();
     }
 
-    private boolean canUseWildFocus(Ref<EntityStore> ref, NPCEntity npc, Store<EntityStore> store, World world,
+    private boolean canUseWildFocus(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store, World world,
                                     boolean recoveringThreat) {
-        if (!world.getWorldConfig().canSaveChunks()
-                || !(world.getChunkStore().getSaver() instanceof IndexedStorageChunkSaver)) return false;
+        if (!supportsWildRoleStorage(world)) return false;
         var role = npc.getRole();
         var state = store.getComponent(ref, StateSupport.getComponentType());
         var interactions = store.getComponent(ref, InteractionModule.get().getInteractionManagerComponent());
@@ -790,6 +851,11 @@ public final class NpcControlRuntime implements AutoCloseable {
         }
         var binding = ControlRoleBinding.forSource(roleName);
         return binding != null && projection.qualifies(binding);
+    }
+
+    static boolean supportsWildRoleStorage(World world) {
+        return world.getWorldConfig().canSaveChunks()
+                && world.getChunkStore().getSaver() instanceof IndexedStorageChunkSaver;
     }
     @Override public synchronized void close() {
         closed = true;

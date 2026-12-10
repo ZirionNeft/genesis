@@ -21,7 +21,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 
 import java.lang.ref.WeakReference;
@@ -72,7 +72,7 @@ final class OfferFoodInteraction {
 
     /** World thread. Shows the prompt to the selected food holder if the client tracks the animal. */
     void sync(Ref<EntityStore> target, Ref<EntityStore> player, boolean tired, Store<EntityStore> store) {
-        var npc = store.getComponent(target, NPCEntity.getComponentType());
+        var npc = store.getComponent(target, NPCComponent.getComponentType());
         double range = control.contactRange();
         if (!player.isValid() || player.getStore() != store || npc == null || !PredatorFoodCue.acceptsMeat(npc.getRoleName())
                 || !(ReleasedWolfContact.distanceSquared(store, target, player) <= range * range)
@@ -115,7 +115,7 @@ final class OfferFoodInteraction {
     private void offer(Ref<EntityStore> target, PlayerRef actor, Store<EntityStore> store) {
         if (actor == null || !actor.isValid() || !actor.hasPermission(HytaleContactAuthorization.PERMISSION, false)
                 || !ReleasedWolfContact.canTarget(store, target, actor.getReference(), control.contactRange())
-                || control.heldFood(store, actor.getReference(), store.getComponent(target, NPCEntity.getComponentType())) == null) return;
+                || control.heldFood(store, actor.getReference(), store.getComponent(target, NPCComponent.getComponentType())) == null) return;
         var world = store.getExternalData().getWorld();
         var identity = store.getComponent(target, UUIDComponent.getComponentType());
         if (!control.canOfferWildFood(target, actor)) {
@@ -155,7 +155,7 @@ final class OfferFoodInteraction {
                     || !ReleasedWolfContact.canTarget(store, target, actor, control.contactRange())) return;
             var player = chunk.getComponent(index, PlayerRef.getComponentType());
             if (player == null || !player.hasPermission(HytaleContactAuthorization.PERMISSION, false)
-                    || control.heldFood(store, actor, store.getComponent(target, NPCEntity.getComponentType())) == null) return;
+                    || control.heldFood(store, actor, store.getComponent(target, NPCComponent.getComponentType())) == null) return;
             event.setCancelled(true);
             buffer.run(world -> {
                 if (actor.isValid()) offer(target, world.getComponent(actor, PlayerRef.getComponentType()), world);

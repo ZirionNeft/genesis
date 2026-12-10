@@ -20,7 +20,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Covers the external domain only while the audited server and Genesis are the sole code providers. */
 final class VanillaControlScope implements ExternalNpcControl.Source {
-    private static final String SERVER_SHA256 = "6f87420b524162d27dc7cd734e5575850e5dbf5eb94b659f17d6cac4df932d4d";
+    private static final String SERVER_SHA256 = "53c45cdc641b88372d38ac701c437ca5779d5d55ea830c67df4752edab4f848f";
     private static final Ownership UNOWNED = new Ownership(OwnerState.UNOWNED, Optional.empty());
     private static final Ownership UNKNOWN = new Ownership(OwnerState.UNKNOWN, Optional.empty());
     private static final NpcAuthority.Controller UNCLAIMED = new NpcAuthority.Controller(ClaimState.UNCLAIMED, Optional.empty());
@@ -82,7 +82,7 @@ final class VanillaControlScope implements ExternalNpcControl.Source {
         var lock = readLock;
         if (!booted || foreignSeen || lock == null || !lock.tryLock()) return false;
         try {
-            // In 0.7.7 the manager stays in START after BootEvent. Individual plugins become ENABLED.
+            // In 0.8.0 the manager stays in START after BootEvent. Individual plugins become ENABLED.
             if (manager != PluginManager.get() || manager.getState() != PluginState.START || !genesis.isEnabled()) return false;
             var installed = manager.getPlugins();
             if (installed.stream().anyMatch(plugin -> !audited(plugin))) foreignSeen = true;

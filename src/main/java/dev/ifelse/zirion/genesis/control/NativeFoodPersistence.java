@@ -144,7 +144,7 @@ final class NativeFoodPersistence {
             var disk = Class.forName("com.hypixel.hytale.server.core.universe.playerdata.DiskPlayerStorageProvider$DiskPlayerStorage",
                     false, PlayerStorage.class.getClassLoader());
             if (!matches(disk, "714612d75f09d51290bc4014d956f51fd41139e504baf81b2f2b7572838e1325")
-                    || !matches(BsonUtil.class, "f7cbf212ba987e92afbc8a4538443e22f45e58d97f35de760a6365cc8803f790")
+                    || !matches(BsonUtil.class, "7648db95fa004de4264bbf70b44ac665046bd4808a7813cb485b5404919f46e0")
                     || !matches(StorageManager.class, "9000cb36b791ad0dbea279fcacb88fd8fa7d0b806498b1159b7084e466ed0cc8")) return null;
             var field = disk.getDeclaredField("path");
             return field.getType() == Path.class && field.trySetAccessible() ? field : null;

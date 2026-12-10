@@ -13,7 +13,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntitySta
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Gate;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.StateVersion;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
@@ -25,14 +25,14 @@ import java.util.*;
 /** Live contact target and native reservation evidence. Reads and ECS callbacks run on the world executor. */
 final class NativeSubjectVersions implements AutoCloseable {
     record Reading(Optional<StateVersion> version, Gate available, Gate unreserved) {}
-    private record Baseline(NpcIdentity identity, NPCEntity npc, UUIDComponent uuid, EntityStatMap stats,
+    private record Baseline(NpcIdentity identity, NPCComponent npc, UUIDComponent uuid, EntityStatMap stats,
                             Object role, ReservationFence reservation, Reading reading) {}
 
     private static final Reading UNAVAILABLE = new Reading(Optional.empty(), Gate.BLOCKED, Gate.UNKNOWN);
     private static final Reading UNKNOWN = new Reading(Optional.empty(), Gate.UNKNOWN, Gate.UNKNOWN);
     private static final Map<Class<?>, String> PINS = Map.of(
-            NPCEntity.class, "f82db11aa82a3d570e801279b6279b3dd93c00a4637baaa71ddd9b4ed120c1b9",
-            Store.class, "2d1ffdfdf143f1f004612f12d7b4a3382c4ed4dacea9d1d3d073ceca531085c4",
+            NPCComponent.class, "5defafd754bfd06ec784a9b854689a5f31349232b69074f7b85e0981af51d4cc",
+            Store.class, "0b1b4f7db8b2701963b5407fdb8e52263580fbd0c49d96dad2f920fc878d0082",
             Ref.class, "cea38c853d4ff6c0c0bbd762dc1a6ce7e8a684a7b37ecffac0dd8f6da8414ca7",
             EntityStore.class, "2b872b75996253a378893be29754fdda7676b381bda54afa07a879b0af98fd96");
 
@@ -50,7 +50,7 @@ final class NativeSubjectVersions implements AutoCloseable {
         }
         var registry = plugin.getEntityStoreRegistry();
         registry.registerSystem(new RefSystem<EntityStore>() {
-            @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+            @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
             @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
                 invalidate(ref);
             }
@@ -58,7 +58,7 @@ final class NativeSubjectVersions implements AutoCloseable {
                 invalidate(ref);
             }
         });
-        registry.registerSystem(new Guard<>(NPCEntity.getComponentType()) {});
+        registry.registerSystem(new Guard<>(NPCComponent.getComponentType()) {});
         registry.registerSystem(new Guard<>(UUIDComponent.getComponentType()) {});
         registry.registerSystem(new Guard<>(EntityStatMap.getComponentType()) {});
         registry.registerSystem(new Guard<>(DeathComponent.getComponentType()) {});
@@ -92,7 +92,7 @@ final class NativeSubjectVersions implements AutoCloseable {
         try {
             if (!ref.isValid() || ref.getStore() != store) return discard(ref, UNAVAILABLE);
             var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
-            var npc = store.getComponent(ref, NPCEntity.getComponentType());
+            var npc = store.getComponent(ref, NPCComponent.getComponentType());
             var stats = store.getComponent(ref, EntityStatMap.getComponentType());
             if (uuid == null || !identity.entityId().equals(uuid.getUuid()) || npc == null || stats == null) return discard(ref, UNAVAILABLE);
             var hp = stats.get(DefaultEntityStatTypes.getHealth());
@@ -103,7 +103,7 @@ final class NativeSubjectVersions implements AutoCloseable {
                     || store.getComponent(ref, DeferredCorpseRemoval.getComponentType()) != null
                     || store.getComponent(ref, Frozen.getComponentType()) != null) return discard(ref, UNAVAILABLE);
             var field = reservationField;
-            if (field == null || npc.getClass() != NPCEntity.class) return discard(ref, new Reading(Optional.empty(), Gate.PASS, Gate.UNKNOWN));
+            if (field == null || npc.getClass() != NPCComponent.class) return discard(ref, new Reading(Optional.empty(), Gate.PASS, Gate.UNKNOWN));
             if (npc.isReserved()) return discard(ref, new Reading(Optional.empty(), Gate.PASS, Gate.BLOCKED));
 
             var reservations = field.get(npc);
@@ -148,7 +148,7 @@ final class NativeSubjectVersions implements AutoCloseable {
                     if (bytes == null || !pin.getValue().equals(HexFormat.of().formatHex(digest.digest(bytes.readAllBytes())))) return null;
                 }
             }
-            var reservations = NPCEntity.class.getDeclaredField("reservedBy");
+            var reservations = NPCComponent.class.getDeclaredField("reservedBy");
             return reservations.trySetAccessible() && ReservationFence.supported() ? reservations : null;
         } catch (Exception | LinkageError unavailable) {
             return null;

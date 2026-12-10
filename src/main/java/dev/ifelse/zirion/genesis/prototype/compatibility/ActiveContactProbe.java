@@ -28,11 +28,12 @@ import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntitySta
 import com.hypixel.hytale.server.core.modules.entitystats.modifier.Modifier;
 import com.hypixel.hytale.server.core.modules.entitystats.modifier.StaticModifier;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
+import com.hypixel.hytale.server.core.task.TaskRegistry;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.universe.world.storage.GetChunkFlags;
 import com.hypixel.hytale.server.npc.NPCPlugin;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.EntitySupport;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
@@ -45,7 +46,6 @@ import javax.annotation.Nonnull;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Isolated console experiment on NEW active fixtures only. Never grants Native Ready or adopts an arbitrary animal. */
@@ -60,7 +60,7 @@ public final class ActiveContactProbe {
             Path directory = Path.of("").toRealPath(); Path sentinel = directory.resolve(SENTINEL);
             if (Files.size(sentinel) > 128) throw new IllegalArgumentException("Oversized sentinel");
             UUID world = validateScope(directory, System.getProperty("genesis.contactResetWorldId", ""), Files.readString(sentinel));
-            var state = new State(world, type, plugin.getLogger(), authority);
+            var state = new State(world, type, plugin.getLogger(), authority, plugin.getTaskRegistry());
             plugin.getEntityStoreRegistry().registerSystem(new Boundaries(state));
             plugin.getEntityStoreRegistry().registerSystem(new HolderBoundary(state));
             plugin.getCommandRegistry().registerCommand(new Command(state));
@@ -76,14 +76,14 @@ public final class ActiveContactProbe {
         return world;
     }
     private static final class Fixture {
-        final RoleProbeProfile profile; final UUID id; final NPCEntity npc;
+        final RoleProbeProfile profile; final UUID id; final NPCComponent npc;
         DiagnosticControlGate.Baseline transfer;
         Role lastRole; ContactDataSnapshot requested, detached; Ref<EntityStore> previousRef;
         int removes, adds, callbacks, suppressed, nativeDeferred, nativeTicks, nativeCanary, phase;
         boolean pending, contact, closed, focusArmed; String failure;
         String headBefore; Vector3d positionBefore, resetPosition;
         EntityStatMap detachedStats; com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue detachedHealth; float healthAtDetach;
-        Fixture(RoleProbeProfile profile, UUID id, NPCEntity npc) { this.profile = profile; this.id = id; this.npc = npc; }
+        Fixture(RoleProbeProfile profile, UUID id, NPCComponent npc) { this.profile = profile; this.id = id; this.npc = npc; }
         String contactRole() { return "Genesis_ContactProbe_" + profile.sourceRole(); }
     }
     private static final class State {
@@ -92,9 +92,11 @@ public final class ActiveContactProbe {
         Ref<EntityStore> actor;
         final DiagnosticControlGate control = new DiagnosticControlGate();
         final dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority;
+        final TaskRegistry tasks;
         State(UUID world, ComponentType<EntityStore, ContactPreservationWitness> witness, HytaleLogger log,
-              dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority) {
+              dev.ifelse.zirion.genesis.control.DiagnosticAuthorityObserver authority, TaskRegistry tasks) {
             this.world = world; this.witness = witness; this.log = log; this.authority = authority;
+            this.tasks = tasks;
         }
         boolean scope(Store<EntityStore> store) {
             var w = store.getExternalData().getWorld();
@@ -108,18 +110,22 @@ public final class ActiveContactProbe {
             return control.read(identity(store, ref), contact, type == null || store.getComponent(ref, type) != null);
         }
         void check(Fixture f, Ref<EntityStore> ref, Store<EntityStore> store, String boundary) {
-            var npc = store.getComponent(ref, NPCEntity.getComponentType());
+            var npc = store.getComponent(ref, NPCComponent.getComponentType());
             boolean identity = npc == f.npc && f.id.equals(store.getComponent(ref, UUIDComponent.getComponentType()).getUuid());
             boolean active = store.getComponent(ref, Frozen.getComponentType()) == null;
             boolean alive = store.getComponent(ref, DeathComponent.getComponentType()) == null
                     && store.getComponent(ref, EntityStatMap.getComponentType()).get(DefaultEntityStatTypes.getHealth()).get() > 0;
-            Set<String> differences = f.detached == null ? Set.of("<no-checkpoint>") : f.detached.differences(snapshot(store, ref));
-            Set<String> paths = f.detached == null ? Set.of() : f.detached.paths(snapshot(store, ref));
+            var current = snapshot(store, ref);
+            Set<String> differences = f.detached == null ? Set.of("<no-checkpoint>") : f.detached.differences(current);
+            Set<String> paths = f.detached == null ? Set.of() : f.detached.paths(current);
             var stats = store.getComponent(ref, EntityStatMap.getComponentType()); var hp = stats.get(DefaultEntityStatTypes.getHealth());
             boolean sameStats = stats == f.detachedStats && hp == f.detachedHealth;
-            boolean expectedRegen = boundary.equals("LATER_OBSERVATION") && sameStats && hp.get() >= f.healthAtDetach && hp.get() <= hp.getMax()
-                    && paths.equals(Set.of("/Components/EntityStats/Stats/Health/Value"));
-            if (!identity || !active || !alive || !differences.isEmpty() && !expectedRegen) f.failure = boundary + ":" + differences;
+            boolean later = f.detached != null && boundary.equals("LATER_OBSERVATION");
+            var unexpected = later ? f.detached.laterPaths(current, f.closed && f.profile.sourceRole().startsWith("Wolf_")) : paths;
+            boolean expectedRegen = later && sameStats && hp.get() >= f.healthAtDetach && hp.get() <= hp.getMax()
+                    && unexpected.equals(Set.of("/Components/EntityStats/Stats/Health/Value"));
+            boolean preserved = later ? unexpected.isEmpty() || expectedRegen : differences.isEmpty();
+            if (!identity || !active || !alive || !preserved) f.failure = boundary + ":" + differences;
             log.atInfo().log("Genesis contact boundary: profile=%s boundary=%s sameNpc=%s active=%s alive=%s differences=%s sameStats=%s hpAtDetach=%s hpNow=%s expectedNativeRegen=%s storeThread=%s",
                     f.profile.key(), boundary, identity, active, alive, differences, sameStats, f.healthAtDetach, hp.get(), expectedRegen, store.isInThread());
             log.atInfo().log("Genesis contact changed paths: profile=%s boundary=%s paths=%s", f.profile.key(), boundary, paths);
@@ -184,7 +190,7 @@ public final class ActiveContactProbe {
                 var f = state.fixtures.values().stream().filter(v -> v.profile == p).findFirst().orElse(null);
                 if (f == null) { reply(context, "no_created_fixture"); return; }
                 var ref = world.getEntityStore().getRefFromUUID(f.id);
-                if (ref == null || !ref.isValid() || f.npc != store.getComponent(ref, NPCEntity.getComponentType()) || f.pending) { reply(context, "missing_or_pending"); return; }
+                if (ref == null || !ref.isValid() || f.npc != store.getComponent(ref, NPCComponent.getComponentType()) || f.pending) { reply(context, "missing_or_pending"); return; }
                 if (command.equals("status")) { status(context, store, ref, f); return; }
                 if (command.startsWith("coverage_")) {
                     var coverage = switch (command) {
@@ -206,6 +212,10 @@ public final class ActiveContactProbe {
                 if (command.equals("focus")) {
                     if (f.failure != null || !f.contact || f.closed || f.focusArmed || !f.contactRole().equals(f.npc.getRoleName()) || state.actor == null || !state.actor.isValid()) { reply(context, "focus_denied"); return; }
                     if (state.control(ref, store, true).isEmpty()) { reply(context, "control_denied"); return; }
+                    state.tasks.schedule(() -> {
+                        // Own callback is fenced before requesting reset; it can never revive an expired contact.
+                        if (f.closed || !f.contact) { f.suppressed++; return; } f.callbacks++;
+                    }, 5, TimeUnit.SECONDS, world);
                     f.npc.getRole().setMarkedTarget(ref, store, "GenesisContactActor", state.actor);
                     f.focusArmed = true;
                     seed(store, ref, f, 2);
@@ -217,10 +227,6 @@ public final class ActiveContactProbe {
                     entitySupport.addDeferredAction((target, execution, dt, currentStore) -> {
                         f.nativeTicks++; if (System.nanoTime() < deadline) return false; f.nativeDeferred++; return true;
                     });
-                    CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute(() -> world.execute(() -> {
-                        // Own callback is fenced before requesting reset; it can never revive an expired contact.
-                        if (f.closed || !f.contact) { f.suppressed++; return; } f.callbacks++;
-                    }));
                     reply(context, "focus_bound_to_lab_anchor_current_data_mutated_pending_effects_armed"); return;
                 }
                 if (command.equals("reset")) {
@@ -326,12 +332,12 @@ public final class ActiveContactProbe {
                 store.getExternalData().getWorld().getWorldConfig().getUuid(), store.getComponent(ref, UUIDComponent.getComponentType()).getUuid());
     }
     private static BsonDocument snapshot(Store<EntityStore> store, Ref<EntityStore> ref) {
-        return canonicalLeash(EntityStore.REGISTRY.serialize(store.copyEntity(ref)), store.getComponent(ref, NPCEntity.getComponentType()));
+        return canonicalLeash(EntityStore.REGISTRY.serialize(store.copyEntity(ref)), store.getComponent(ref, NPCComponent.getComponentType()));
     }
     private static BsonDocument snapshot(Holder<EntityStore> holder) {
-        return canonicalLeash(EntityStore.REGISTRY.serialize(holder), holder.getComponent(NPCEntity.getComponentType()));
+        return canonicalLeash(EntityStore.REGISTRY.serialize(holder), holder.getComponent(NPCComponent.getComponentType()));
     }
-    private static BsonDocument canonicalLeash(BsonDocument doc, NPCEntity npc) {
+    private static BsonDocument canonicalLeash(BsonDocument doc, NPCComponent npc) {
         // The native codec omits these fields when the temporary role does not require a leash.
         // Read the actual live values in both roles instead of mistaking codec omission for data loss.
         var point = npc.getLeashPoint(); var data = doc.getDocument("Components").getDocument("NPC");

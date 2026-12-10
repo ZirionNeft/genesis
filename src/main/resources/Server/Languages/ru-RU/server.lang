@@ -78,6 +78,7 @@ genesis.emote.cue.wary = Настороженность
 genesis.emote.cue.frightened = Испуг
 genesis.emote.adopted = Зверь стал вашим питомцем.
 genesis.emote.adoptionPending = Зверь принял вас. Приручение завершается.
+genesis.emote.wildRoleStorageUnavailable = Дикое приручение недоступно при текущих настройках сохранения мира.
 genesis.emote.observeFirst = Сначала осмотрите этого зверя.
 genesis.emote.noTarget = Наведите прицел на зверя с близкого расстояния.
 genesis.emote.noContact = Наведите прицел на зверя и выберите действие приручения.

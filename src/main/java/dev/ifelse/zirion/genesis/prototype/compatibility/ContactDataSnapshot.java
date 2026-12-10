@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.prototype.compatibility;
 
+import dev.ifelse.zirion.genesis.control.NativeHitInterrupt;
 import org.bson.BsonDocument;
 import java.util.Set;
 import java.util.TreeSet;
@@ -19,6 +20,22 @@ final class ContactDataSnapshot {
     }
     Set<String> paths(BsonDocument source) {
         var result = new TreeSet<String>(); paths("", value, project(source), result); return Set.copyOf(result);
+    }
+    Set<String> laterPaths(BsonDocument source, boolean resumedWolf) {
+        var before = value.clone();
+        var current = project(source);
+        NativeHitInterrupt.ignoreEligibility(before);
+        NativeHitInterrupt.ignoreEligibility(current);
+        if (resumedWolf) {
+            // The vanilla flock AI can update its working leash once it is running again.
+            for (var image : java.util.List.of(before, current)) {
+                var npc = image.getDocument("Components").getDocument("NPC");
+                for (String field : Set.of("LeashPos", "LeashHdg", "LeashPtch")) npc.remove(field);
+            }
+        }
+        var result = new TreeSet<String>();
+        paths("", before, current, result);
+        return result;
     }
     private static void paths(String path, org.bson.BsonValue before, org.bson.BsonValue after, Set<String> result) {
         if (java.util.Objects.equals(before, after)) return;

@@ -28,7 +28,7 @@ import com.hypixel.hytale.server.npc.corecomponents.entity.SensorTarget;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorAnd;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorMany;
 import com.hypixel.hytale.server.npc.corecomponents.utility.SensorOr;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.instructions.Instruction;
 import com.hypixel.hytale.server.npc.instructions.Sensor;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
@@ -68,7 +68,7 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
         plugin.getEntityStoreRegistry().registerSystem(new NpcRemoval());
     }
 
-    @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+    @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
     @Override public boolean isParallel(int archetypeIndex, int size) { return false; }
 
     @Override public Set<Dependency<EntityStore>> getDependencies() {
@@ -79,7 +79,7 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
     @Override public void tick(float dt, int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
                                CommandBuffer<EntityStore> buffer) {
         if (closed || !camouflage.hasWearers(store)) return;
-        var npc = chunk.getComponent(index, NPCEntity.getComponentType());
+        var npc = chunk.getComponent(index, NPCComponent.getComponentType());
         var role = npc.getRole();
         if (role == null || role.isRoleChangeRequested()) return;
         var root = NativeWildFocus.ordinaryRoot(role);
@@ -255,7 +255,7 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
     }
 
     private final class NpcRemoval extends RefSystem<EntityStore> {
-        @Override public Query<EntityStore> getQuery() { return NPCEntity.getComponentType(); }
+        @Override public Query<EntityStore> getQuery() { return NPCComponent.getComponentType(); }
 
         @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store,
                                             CommandBuffer<EntityStore> buffer) {}
@@ -289,12 +289,12 @@ final class NativeBushDetection extends EntityTickingSystem<EntityStore> impleme
                           Field sensorChildren, Field beaconMessage, Field beaconRange, Field beaconConsume, Field once) {
         static Fields open() {
             try {
-                if (!pinned(Instruction.class, "26942dfda03058ec77e3ff00aa169bdff02e8607768d9e2771a21b0fe0d515cd")
-                        || !pinned(SensorMany.class, "f924e73c311bbe325ea497dfefe06f2c5dc92f9f0a3cef5c8ef392c682e175a1")
+                if (!pinned(Instruction.class, "76910884bd2a85d7fd5babbca5776ae3a1544cb334ee498e987b8e363ff0b545")
+                        || !pinned(SensorMany.class, "4155b2bb1495886a44e20a31d2c52ff60bac44a01af1998e9fa22c849583f200")
                         || !pinned(SensorAnd.class, "45b38a20e4726bab2ebefe9d407b851a5a8b98813ca9cc6aec4a8e396450df70")
                         || !pinned(SensorOr.class, "6eb6223d3e697eda3f6cf9f37ca19ea4079335c6f383609237373602704fc34d")
-                        || !pinned(SensorWithEntityFilters.class, "23275bea648f52d604f2baa339ccf3a23f46f6918c114963abf0aff34a83c4d2")
-                        || !pinned(SensorEntityBase.class, "8c7136f341184581d5fa1d364bc4d635e4be3a4ebe256763d030aa66a73fad37")
+                        || !pinned(SensorWithEntityFilters.class, "01ed3979963b20a884dd7122bfc16b30de73dad6d7110b14d37b07b63a5c9332")
+                        || !pinned(SensorEntityBase.class, "48e45f9fe319bd3bb1d8352a464cd821822415bb60e0c64965181a0af2e54504")
                         || !pinned(SensorEntity.class, "ed0b1f9a7d81e89ba3d810321a933bb62a0323cf9106e30c9b80e7a0736a2e31")
                         || !pinned(SensorPlayer.class, "f078c586ae1ffa2ec922ac0db123b0240d9a31f91a8ee0dcf4f9453173fc1409")
                         || !pinned(SensorTarget.class, "cf37a32ca4048f78fe942603a2faa97b598cddc652860f72231e4cf231a5a84a")

@@ -12,7 +12,7 @@ import com.hypixel.hytale.server.core.modules.entity.damage.DamageModule;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 
 import java.util.Set;
@@ -27,7 +27,7 @@ final class RetamingDamageSystem extends DamageEventSystem {
         this.foodCue = foodCue;
     }
 
-    @Override public Query<EntityStore> getQuery() { return Query.and(NPCEntity.getComponentType(), EntityStatMap.getComponentType()); }
+    @Override public Query<EntityStore> getQuery() { return Query.and(NPCComponent.getComponentType(), EntityStatMap.getComponentType()); }
     @Override public SystemGroup<EntityStore> getGroup() { return DamageModule.get().getInspectDamageGroup(); }
     @Override public Set<Dependency<EntityStore>> getDependencies() {
         return Set.of(new SystemDependency<>(Order.AFTER, DamageSystems.ApplyDamage.class));

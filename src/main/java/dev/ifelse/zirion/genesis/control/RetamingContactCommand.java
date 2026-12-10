@@ -11,7 +11,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Intent;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.Request;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
@@ -33,7 +33,7 @@ final class RetamingContactCommand extends AbstractPlayerCommand {
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player, PlayerRef actor, World world) {
         double range = control.contactRange();
         var target = range > 0 ? TargetUtil.getTargetEntity(player, (float) range, store) : null;
-        if (target == null || !target.isValid() || store.getComponent(target, NPCEntity.getComponentType()) == null) {
+        if (target == null || !target.isValid() || store.getComponent(target, NPCComponent.getComponentType()) == null) {
             context.sendMessage(Message.translation("server.genesis.compat.target"));
             return;
         }

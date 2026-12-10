@@ -1,6 +1,7 @@
 package dev.ifelse.zirion.genesis.control;
 
 import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.logger.sentry.SkipSentryException;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.packets.entities.PlayEmote;
 import com.hypixel.hytale.server.core.Message;
@@ -66,7 +67,7 @@ final class TamingEmotes implements AutoCloseable {
                     queued.remove(actor);
                 }
             });
-        } catch (java.util.concurrent.RejectedExecutionException stopping) {
+        } catch (SkipSentryException | java.util.concurrent.RejectedExecutionException stopping) {
             queued.remove(actor);
         }
         return true;
@@ -114,6 +115,7 @@ final class TamingEmotes implements AutoCloseable {
         return switch (code) {
             case "ADOPTED" -> "adopted";
             case "ADOPTION_PENDING" -> "adoptionPending";
+            case "WILD_ROLE_STORAGE_UNAVAILABLE" -> "wildRoleStorageUnavailable";
             case "OBSERVE_FIRST" -> "observeFirst";
             case "NO_TARGET" -> "noTarget";
             case "NO_CONTACT", "CONTACT_ENDED", "FINISH_REQUIRES_CONTACT", "TURN" -> "noContact";

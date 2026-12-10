@@ -17,7 +17,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
@@ -123,7 +123,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
 
         double range = config.catalogs().gameplayRules().taming().contactRange().doubleValue();
         var target = TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
-        if (target == null || !target.isValid() || store.getComponent(target, NPCEntity.getComponentType()) == null) return null;
+        if (target == null || !target.isValid() || store.getComponent(target, NPCComponent.getComponentType()) == null) return null;
 
         var uuid = store.getComponent(target, UUIDComponent.getComponentType());
         if (uuid == null) return null;
@@ -178,7 +178,12 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         }
         var rules = pet.configuration().catalogs().gameplayRules().geneticScan();
         if (System.nanoTime() - startedNanos < rules.duration().toNanos()) {
-            pet.world().scheduleAfter(() -> tick(context, scan, found, started, startedNanos), 250, TimeUnit.MILLISECONDS);
+            try {
+                control.scheduleOnWorld(pet.world(), () -> tick(context, scan, found, started, startedNanos),
+                        250, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException stopping) {
+                finish(context, scan, "cancelled");
+            }
             return;
         }
         var access = found.access(pet.actor(), DisclosureAccess.Permission.RECORD_ANALYSIS);
@@ -264,7 +269,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 || store.getComponent(target, DeployableComponent.getComponentType()) != null
                 || !projection.hasAppliedOwner(target, state, actor.getUuid(), store)
                 || control.roleCoverage(npc).filter(pet.external()::equals).isEmpty()) return false;
-        var entity = store.getComponent(target, NPCEntity.getComponentType());
+        var entity = store.getComponent(target, NPCComponent.getComponentType());
         return entity != null && state.roleBinding().filter(binding -> binding.controlled().equals(entity.getRoleName())).isPresent()
                 && ReleasedWolfContact.distance(store, target, actor.getReference()) <= pet.range()
                 && TargetUtil.getTargetEntity(actor.getReference(), (float)pet.range(), store) == target;
