@@ -18,12 +18,22 @@ final class BushDetectionFilter extends EntityFilterBase {
     private final BushCamouflage camouflage;
     private final double range;
     private final boolean projected;
+    private final int existingTargetSlot;
 
     BushDetectionFilter(BushCamouflage camouflage, double range, boolean projected) {
+        this(camouflage, range, projected, -1);
+    }
+
+    BushDetectionFilter(BushCamouflage camouflage, int existingTargetSlot) {
+        this(camouflage, 0, false, existingTargetSlot);
+    }
+
+    private BushDetectionFilter(BushCamouflage camouflage, double range, boolean projected, int existingTargetSlot) {
         if (!Double.isFinite(range) || range < 0) throw new IllegalArgumentException("Invalid sensor range");
         this.camouflage = camouflage;
         this.range = range;
         this.projected = projected;
+        this.existingTargetSlot = existingTargetSlot;
     }
 
     @Override public int cost() { return MID_COST; }
@@ -31,8 +41,15 @@ final class BushDetectionFilter extends EntityFilterBase {
     @Override
     public boolean matchesEntity(Ref<EntityStore> npc, Ref<EntityStore> target, ExecutionSupport support,
                                  Store<EntityStore> store) {
-        if (!target.isValid() || target.getStore() != store || !camouflage.wearsBush(store, target)) return true;
-
+        if (existingTargetSlot >= 0) {
+            if (!camouflage.concealsActively(store, npc, target)) return true;
+            var marked = support.getMarkedEntitySupport();
+            return marked == null || !NativeBushPursuit.isTransientPursuitSlot(npc, marked, existingTargetSlot, store);
+        }
+        var active = camouflage.mode(store, target);
+        if (active == null) return true;
+        // The active cap applies even to previously seen targets; inside it let the native sense decide.
+        if (active) return !BushCamouflage.outsideActiveRange(ReleasedWolfContact.distanceSquared(store, npc, target));
         var marked = support.getMarkedEntitySupport();
         if (marked != null && marked.getEntityTargets() != null) {
             for (var remembered : marked.getEntityTargets()) if (target.equals(remembered)) return true;

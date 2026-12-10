@@ -129,7 +129,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         bushCamouflage = new BushCamouflage(plugin);
         tamingEmotes = new TamingEmotes(wildObservation, gameplay);
         offerFood = OfferFoodInteraction.install(plugin, this, gameplay, tamingEmotes::feedback);
-        predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood, bushCamouflage);
+        predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood);
         nativeFood = new NativeFoodPersistence(plugin);
         plugin.getEntityStoreRegistry().registerSystem(new RetamingDamageSystem(releasedContact, predatorFoodCue));
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay));
