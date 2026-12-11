@@ -339,7 +339,7 @@ public final class TamingRepository {
         return ledger.acknowledge(delivery.event());
     }
 
-    private static Key candidateKey(UUID value) { return new Key(CANDIDATES, value); }
+    static Key candidateKey(UUID value) { return new Key(CANDIDATES, value); }
     private static Key sessionKey(UUID value) { return new Key(SESSIONS, value); }
     private static Key slotKey(UUID value) { return new Key(SLOTS, value); }
     private static void format(Row row, RulesetVersion format, boolean bound) {
