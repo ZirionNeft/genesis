@@ -6,6 +6,7 @@ import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
 import dev.ifelse.zirion.genesis.persistence.rocksdb.RocksLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
@@ -117,5 +118,24 @@ class StorageRuntimeTest {
     }
     @Test void preexistingUnselectedFileIsNotAdopted()throws Exception{
         var file=dir.resolve(CONFIG.sqlite().file());Files.writeString(file,"unselected");var runtime=start();failure(runtime.ready());await(runtime.closeAsync());assertEquals("unselected",Files.readString(file));assertFalse(Files.exists(dir.resolve(StorageRuntime.SELECTION)));
+    }
+
+    @Test void failedOpenReleasesFileLockBeforeNotifyingCallers() throws Exception {
+        Files.writeString(dir.resolve(StorageRuntime.SELECTION), "malformed");
+        var runtime = start();
+        try {
+            var unlocked = runtime.ready().handle((identity, failure) -> {
+                assertNotNull(failure);
+                try (var channel = FileChannel.open(dir.resolve(StorageRuntime.LOCK), StandardOpenOption.WRITE);
+                     var lock = channel.tryLock()) {
+                    return lock != null;
+                } catch (java.io.IOException error) {
+                    throw new CompletionException(error);
+                }
+            });
+            assertTrue(await(unlocked));
+        } finally {
+            await(runtime.closeAsync());
+        }
     }
 }
