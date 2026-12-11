@@ -5,6 +5,7 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
+import com.hypixel.hytale.server.core.modules.entitystats.asset.EntityStatType;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.corecomponents.EntityFilterBase;
 import com.hypixel.hytale.server.npc.instructions.ExecutionSupport;
@@ -77,7 +78,9 @@ final class BushDetectionFilter extends EntityFilterBase {
             distance = origin.getPosition().distanceSquared(destination.getPosition());
         }
         var stats = store.getComponent(target, EntityStatMap.getComponentType());
-        var stat = stats == null ? null : stats.get(DETECTION_RANGE_STAT);
+        if (stats == null) return true;
+        int statIndex = EntityStatType.getAssetMap().getIndex(DETECTION_RANGE_STAT);
+        var stat = statIndex < 0 ? null : stats.get(statIndex);
         return withinRange(range, distance, stat == null ? Double.NaN : stat.getMax());
     }
 

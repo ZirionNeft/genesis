@@ -1,6 +1,7 @@
 package dev.ifelse.zirion.genesis.control;
 
 import com.hypixel.hytale.builtin.deployables.component.DeployableComponent;
+import com.hypixel.hytale.codec.ExtraInfo;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
@@ -374,7 +375,7 @@ final class NpcRoleTransition {
         var healthIndex = DefaultEntityStatTypes.getHealth();
         savedStats.setStatValue(healthIndex, savedStats.get(healthIndex).getMin());
         var image = EntityStore.REGISTRY.serialize(savedNpc);
-        image.getDocument("Components").put("Death", DeathComponent.CODEC.encode(new SavedDeath(pending.damage())));
+        image.getDocument("Components").put("Death", DeathComponent.CODEC.encode(new SavedDeath(pending.damage()), new ExtraInfo()));
         replaceSavedNpc(writes.getFirst().holder(), savedNpc, EntityStore.REGISTRY.deserialize(image));
         for (long index : footprint.columns) {
             if (index != chunk.getIndex() && !captureOtherColumn(id, footprint, index, writes, true)) return;
@@ -402,7 +403,7 @@ final class NpcRoleTransition {
 
     private static void replaceSavedNpc(Holder<ChunkStore> column, Holder<EntityStore> old,
                                         Holder<EntityStore> replacement) {
-        for (var section : column.getComponent(ChunkColumn.getComponentType()).getSectionHolders()) {
+        for (var section : savedSections(column)) {
             if (section == null) continue;
             var entities = section.getComponent(EntitySection.getComponentType());
             if (entities == null || !entities.getEntityHolders().contains(old)) continue;
@@ -456,7 +457,7 @@ final class NpcRoleTransition {
     }
 
     private static void removeSavedNpc(Holder<ChunkStore> column, UUID target) {
-        for (var section : column.getComponent(ChunkColumn.getComponentType()).getSectionHolders()) {
+        for (var section : savedSections(column)) {
             if (section == null) continue;
             var entities = section.getComponent(EntitySection.getComponentType());
             if (entities == null) continue;
@@ -534,10 +535,14 @@ final class NpcRoleTransition {
         return preserveCheckpointStats(findSavedNpc(column, target), live);
     }
 
+    @SuppressWarnings("deprecation") // IndexedStorage 0.8.0 stores detached sections in the legacy column.
+    private static Holder<ChunkStore>[] savedSections(Holder<ChunkStore> column) {
+        return column.getComponent(ChunkColumn.getComponentType()).getSectionHolders();
+    }
+
     private static Holder<EntityStore> findSavedNpc(Holder<ChunkStore> column, UUID target) {
-        var sections = column.getComponent(ChunkColumn.getComponentType()).getSectionHolders();
         Holder<EntityStore> match = null;
-        for (var section : sections) {
+        for (var section : savedSections(column)) {
             if (section == null) continue;
             var entities = section.getComponent(EntitySection.getComponentType());
             if (entities == null) continue;
@@ -563,7 +568,7 @@ final class NpcRoleTransition {
                 copy.setStatValue(index, value.get());
             }
         }
-        return EntityStatMap.CODEC.encode(live).equals(EntityStatMap.CODEC.encode(copy));
+        return EntityStatMap.CODEC.encode(live, new ExtraInfo()).equals(EntityStatMap.CODEC.encode(copy, new ExtraInfo()));
     }
 
     void removed(NpcIdentity id, Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store) {
@@ -673,7 +678,7 @@ final class NpcRoleTransition {
         var data = EntityStore.REGISTRY.serialize(store.copyEntity(ref));
         var components = data.getDocument("Components");
         var stats = store.getComponent(ref, EntityStatMap.getComponentType());
-        if (stats != null) components.put("EntityStats", EntityStatMap.CODEC.encode(stats));
+        if (stats != null) components.put("EntityStats", EntityStatMap.CODEC.encode(stats, new ExtraInfo()));
         // Those fields represent native execution state. Keep all serialized durable and unknown data.
         components.remove("MarkedEntitySupport");
         var nativeNpc = components.getDocument("NPC");

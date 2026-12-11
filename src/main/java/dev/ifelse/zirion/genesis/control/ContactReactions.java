@@ -10,7 +10,6 @@ import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.universe.world.ParticleUtil;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.animations.NPCAnimationSlot;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
@@ -30,7 +29,6 @@ import java.util.concurrent.TimeUnit;
  */
 final class ContactReactions {
     private static final long STATUS_SECONDS = 2;
-    private static final AnimationSlot STATUS = NPCAnimationSlot.Status.getMappedSlot();
     // Both vanilla canids fall in Mid on 0.8.0, including their random scale.
     private static final float PET_MID_MIN_EYE_HEIGHT = 0.70f;
     private static final float PET_HIGH_MIN_EYE_HEIGHT = 1.05f;
@@ -95,13 +93,13 @@ final class ContactReactions {
         var active = store.getComponent(npc, ActiveAnimationComponent.getComponentType());
         if (active == null || !target.getAnimationSetMap().containsKey(animation)) return;
         var previous = POSES.get(npc);
-        var current = active.getActiveAnimations()[STATUS.ordinal()];
+        var current = active.getActiveAnimations()[AnimationSlot.Status.ordinal()];
         if (current != null && !ownsPose(entity, active, previous) && !finishedWake(npc, entity, current, store)) return;
         var pose = new Pose(entity.getRole(), animation);
         control.scheduleOnWorld(store.getExternalData().getWorld(), () -> {
             if (POSES.get(npc) == pose) clearStatus(npc, store);
         }, STATUS_SECONDS, TimeUnit.SECONDS);
-        entity.playAnimation(npc, STATUS, animation, false, store);
+        entity.playAnimation(npc, AnimationSlot.Status, animation, false, store);
         POSES.put(npc, pose);
     }
 
@@ -111,12 +109,12 @@ final class ContactReactions {
         if (pose == null || !npc.isValid() || npc.getStore() != store) return;
         var entity = store.getComponent(npc, NPCComponent.getComponentType());
         var active = store.getComponent(npc, ActiveAnimationComponent.getComponentType());
-        if (ownsPose(entity, active, pose)) entity.playAnimation(npc, STATUS, null, store);
+        if (ownsPose(entity, active, pose)) entity.playAnimation(npc, AnimationSlot.Status, null, store);
     }
 
     private static boolean ownsPose(NPCComponent entity, ActiveAnimationComponent active, Pose pose) {
         return pose != null && entity != null && entity.getRole() == pose.role() && active != null
-                && pose.animation().equals(active.getActiveAnimations()[STATUS.ordinal()]);
+                && pose.animation().equals(active.getActiveAnimations()[AnimationSlot.Status.ordinal()]);
     }
 
     private static boolean finishedWake(Ref<EntityStore> npc, NPCComponent entity, String animation, Store<EntityStore> store) {
