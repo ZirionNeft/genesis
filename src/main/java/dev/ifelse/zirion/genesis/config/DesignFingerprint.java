@@ -15,6 +15,8 @@ import java.util.TreeSet;
  * This is NOT RFC8785 or a new GEN1 encoding; unsupported profiles fail explicitly.
  */
 final class DesignFingerprint {
+    private static final BigDecimal MAX_SAFE_INTEGER = new BigDecimal("9007199254740991");
+
     private DesignFingerprint() {}
 
     static String sha256(JsonNode source) {
@@ -29,21 +31,9 @@ final class DesignFingerprint {
     private static void write(JsonNode source, StringBuilder output) {
         JsonElement value = source.value();
         if (value.isJsonObject()) {
-            output.append('{');
-            boolean first = true;
-            for (String key : new TreeSet<>(value.getAsJsonObject().keySet())) {
-                source.require(key.chars().allMatch(ch -> ch < 128), "FINGERPRINT_PROFILE", "Non-ASCII object keys need a new fingerprint contract");
-                if (!first) output.append(','); first = false;
-                quote(key, output); output.append(':'); write(source.field(key), output);
-            }
-            output.append('}');
+            writeObject(source, output);
         } else if (value.isJsonArray()) {
-            output.append('[');
-            boolean first = true;
-            for (JsonNode item : source.array()) {
-                if (!first) output.append(','); first = false; write(item, output);
-            }
-            output.append(']');
+            writeArray(source, output);
         } else if (value.isJsonNull()) {
             output.append("null");
         } else if (value.getAsJsonPrimitive().isBoolean()) {
@@ -51,21 +41,49 @@ final class DesignFingerprint {
         } else if (value.getAsJsonPrimitive().isString()) {
             quote(value.getAsString(), output);
         } else {
-            String token = value.getAsString();
-            source.require(!token.contains("e") && !token.contains("E"), "FINGERPRINT_PROFILE", "Exponent tokens need an explicit fingerprint contract");
-            BigDecimal number = source.number(false);
-            source.require(number.abs().compareTo(new BigDecimal("9007199254740991")) <= 0,
-                    "FINGERPRINT_PROFILE", "Numeric token exceeds this source profile");
-            boolean floating = token.contains(".");
-            if (floating) {
-                source.require(BigDecimal.valueOf(number.doubleValue()).compareTo(number) == 0,
-                        "FINGERPRINT_PROFILE", "High precision numeric token needs an explicit fingerprint contract");
-            }
-            String decimal = number.stripTrailingZeros().toPlainString();
-            if (floating && number.signum() == 0 && token.startsWith("-")) decimal = "-0";
-            output.append(decimal);
-            if (floating && !decimal.contains(".")) output.append(".0");
+            writeNumber(source, output);
         }
+    }
+
+    private static void writeObject(JsonNode source, StringBuilder output) {
+        output.append('{');
+        boolean first = true;
+        for (String key : new TreeSet<>(source.object().keySet())) {
+            source.require(key.chars().allMatch(ch -> ch < 128), "FINGERPRINT_PROFILE", "Non-ASCII object keys need a new fingerprint contract");
+            if (!first) output.append(',');
+            first = false;
+            quote(key, output);
+            output.append(':');
+            write(source.field(key), output);
+        }
+        output.append('}');
+    }
+
+    private static void writeArray(JsonNode source, StringBuilder output) {
+        output.append('[');
+        boolean first = true;
+        for (JsonNode item : source.array()) {
+            if (!first) output.append(',');
+            first = false;
+            write(item, output);
+        }
+        output.append(']');
+    }
+
+    private static void writeNumber(JsonNode source, StringBuilder output) {
+        String token = source.value().getAsString();
+        source.require(!token.contains("e") && !token.contains("E"), "FINGERPRINT_PROFILE", "Exponent tokens need an explicit fingerprint contract");
+        BigDecimal number = source.number(false);
+        source.require(number.abs().compareTo(MAX_SAFE_INTEGER) <= 0, "FINGERPRINT_PROFILE", "Numeric token exceeds this source profile");
+        boolean floating = token.contains(".");
+        if (floating) {
+            source.require(BigDecimal.valueOf(number.doubleValue()).compareTo(number) == 0,
+                    "FINGERPRINT_PROFILE", "High precision numeric token needs an explicit fingerprint contract");
+        }
+        String decimal = number.stripTrailingZeros().toPlainString();
+        if (floating && number.signum() == 0 && token.startsWith("-")) decimal = "-0";
+        output.append(decimal);
+        if (floating && !decimal.contains(".")) output.append(".0");
     }
 
     private static void quote(String value, StringBuilder output) {
