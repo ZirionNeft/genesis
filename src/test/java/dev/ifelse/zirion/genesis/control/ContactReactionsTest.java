@@ -54,10 +54,10 @@ class ContactReactionsTest {
 
     @Test
     void playerAndAnimalAnimationsFollowTheCommittedAction() {
-        assertEquals("Genesis_Tame_Play_Invite", ContactReactions.playerEmote(ActionId.PLAY_INVITE, 0.9f));
-        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.SOFT_VOICE, 0.9f));
-        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.GENTLE_APPROACH, 0.9f));
-        assertEquals("Genesis_Tame_Give_Space", ContactReactions.playerEmote(ActionId.GIVE_SPACE, 0.9f));
+        assertEquals("Genesis_Tame_Play_Invite", ContactReactions.playerEmote(ActionId.PLAY_INVITE));
+        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.SOFT_VOICE));
+        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.GENTLE_APPROACH));
+        assertEquals("Genesis_Tame_Give_Space", ContactReactions.playerEmote(ActionId.GIVE_SPACE));
         var context = frightened();
         assertEquals("Track", ContactReactions.animalAnimation(turn(context, ActionId.SOFT_VOICE, Band.SAFE), "Wolf_Black"));
         assertEquals("TiltHead", ContactReactions.animalAnimation(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS), "Fox"));
@@ -77,10 +77,8 @@ class ContactReactionsTest {
     }
 
     @Test
-    void gentleTouchAndOfferFoodUseTheRegisteredMidForAllHeights() {
-        for (float height : new float[]{0.5f, 0.9f, 1.3f, Float.NaN}) {
-            assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.GENTLE_TOUCH, height));
-            assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.OFFER_FOOD, height));
-        }
+    void gentleTouchFallbackAndOfferFoodUseTheRegisteredMid() {
+        assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.GENTLE_TOUCH));
+        assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.OFFER_FOOD));
     }
 }

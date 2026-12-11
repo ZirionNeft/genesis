@@ -395,8 +395,12 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     }
 
     boolean hasAppliedOwner(Ref<EntityStore> target, NpcControlState state, UUID owner, Store<EntityStore> store) {
-        return attachments.containsKey(target)
-                && new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(store.getComponent(target, type));
+        return new GenesisNpcControl(state.npc(), owner, state.storeId(), state.version()).equals(projectedOwner(target, store));
+    }
+
+    GenesisNpcControl projectedOwner(Ref<EntityStore> target, Store<EntityStore> store) {
+        return target != null && target.isValid() && target.getStore() == store && attachments.containsKey(target)
+                ? store.getComponent(target, type) : null;
     }
 
     boolean confirmedUnclaimed(Ref<EntityStore> target, StorageRuntime backend) {

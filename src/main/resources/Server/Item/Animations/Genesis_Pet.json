@@ -1,0 +1,17 @@
+{
+  "WiggleWeights": {},
+  "Animations": {
+    "Genesis_Pet_Kneel": {
+      "ThirdPerson": "Characters/Genesis/Animations/Genesis_Pet_Low_Kneel.blockyanim",
+      "Speed": 1,
+      "BlendingDuration": 0.15,
+      "Looping": false
+    },
+    "Genesis_Pet_Kneel_Loop": {
+      "ThirdPerson": "Characters/Genesis/Animations/Genesis_Pet_Low_Kneel_Loop.blockyanim",
+      "Speed": 1,
+      "BlendingDuration": 0.2,
+      "Looping": true
+    }
+  }
+}

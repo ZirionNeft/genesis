@@ -1,6 +1,6 @@
 {
   "Name": "server.genesis.emote.label.petLoop",
   "Animation": "Characters/Genesis/Animations/Genesis_Pet_Mid_Loop.blockyanim",
-  "Icon": "Icons/Emotes/Genesis_Tame_Gentle_Touch@2x.png",
+  "Icon": "Icons/Emotes/Genesis_Pet_Loop@2x.png",
   "IsLooping": true
 }

@@ -33,8 +33,6 @@ final class ContactReactions {
     private static final float PET_MID_MIN_EYE_HEIGHT = 0.70f;
     private static final float PET_HIGH_MIN_EYE_HEIGHT = 1.05f;
     private static final String PET_MID_EMOTE = "Genesis_Tame_Gentle_Touch";
-    // Every registered emote is visible to the client. Only Mid is registered for this slice.
-    private static final Map<PetHeight, String> PET_EMOTES = Map.of(PetHeight.MID, PET_MID_EMOTE);
     private static final Map<Ref<EntityStore>, Pose> POSES = Collections.synchronizedMap(new WeakHashMap<>());
 
     enum PetHeight { LOW, MID, HIGH }
@@ -57,10 +55,10 @@ final class ContactReactions {
         return eyeHeight < PET_HIGH_MIN_EYE_HEIGHT ? PetHeight.MID : PetHeight.HIGH;
     }
 
-    static String playerEmote(ActionId action, float targetEyeHeight) {
+    static String playerEmote(ActionId action) {
         return switch (action) {
             // Presenting food and gentle touch share the player's reaching gesture.
-            case OFFER_FOOD, GENTLE_TOUCH -> PET_EMOTES.getOrDefault(petHeight(targetEyeHeight), PET_MID_EMOTE);
+            case OFFER_FOOD, GENTLE_TOUCH -> PET_MID_EMOTE;
             case PLAY_INVITE -> "Genesis_Tame_Play_Invite";
             case SOFT_VOICE, GENTLE_APPROACH -> "Genesis_Tame_Soft_Voice";
             case GIVE_SPACE -> "Genesis_Tame_Give_Space";
@@ -78,8 +76,13 @@ final class ContactReactions {
         var target = model == null ? null : model.getModel();
         if (player != null && player.isValid() && player.getStore() == store
                 && store.getComponent(player, PreventEmotes.getComponentType()) == null) {
-            float eyeHeight = target == null ? Float.NaN : target.getEyeHeight();
-            AnimationUtils.playAnimation(player, AnimationSlot.Emote, null, playerEmote(turn.action(), eyeHeight), true, store);
+            var pet = control.petAnimations();
+            pet.stop(player, store);
+            if (turn.action() == ActionId.GENTLE_TOUCH) {
+                pet.playTouch(player, npc, store);
+            } else {
+                AnimationUtils.playAnimation(player, AnimationSlot.Emote, playerEmote(turn.action()), true, store);
+            }
         }
         if (!npc.isValid()) return;
         var entity = store.getComponent(npc, NPCComponent.getComponentType());

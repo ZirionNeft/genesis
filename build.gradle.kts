@@ -163,29 +163,50 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 check((data["duration"] as Number).toInt() > 0)
                 check((data["nodeAnimations"] as Map<*, *>).isNotEmpty())
             }
-            val pet = readJson("Server/Emote/Genesis_Tame_Gentle_Touch.json")
-            val petPath = "Characters/Genesis/Animations/Genesis_Pet_Mid.blockyanim"
-            check(pet["Animation"] == petPath) { "Gentle touch must point to the packaged Pet Mid clip." }
-            val petClip = readJson("Common/$petPath")
-            check((petClip["duration"] as Number).toInt() == 120)
-            check(petClip["holdLastKeyframe"] == false)
-            val petTracks = petClip["nodeAnimations"] as Map<*, *>
-            check(petTracks.keys.containsAll(listOf("Head", "R-Arm", "R-Forearm", "R-Hand")))
-            val petLoop = readJson("Server/Emote/Genesis_Pet_Loop.json")
-            val petLoopPath = "Characters/Genesis/Animations/Genesis_Pet_Mid_Loop.blockyanim"
-            check(petLoop["Animation"] == petLoopPath && petLoop["IsLooping"] == true)
-            val petLoopClip = readJson("Common/$petLoopPath")
-            check(petLoopClip["holdLastKeyframe"] == false)
-            val loopDuration = (petLoopClip["duration"] as Number).toInt()
-            val loopTracks = petLoopClip["nodeAnimations"] as Map<*, *>
-            check(loopTracks.keys.containsAll(listOf("Head", "R-Arm", "R-Forearm", "R-Hand")))
-            for ((node, track) in loopTracks) {
-                val rotations = (track as Map<*, *>)["orientation"] as List<*>
-                val first = rotations.first() as Map<*, *>
-                val last = rotations.last() as Map<*, *>
-                check(first["time"] == 0 && last["time"] == loopDuration && first["delta"] == last["delta"]) {
-                    "Pet loop must close the $node rotation track."
+            fun checkPetEmote(id: String, clip: String, looping: Boolean): Map<*, *> {
+                val emote = readJson("Server/Emote/$id.json")
+                val path = "Characters/Genesis/Animations/$clip.blockyanim"
+                check(emote["Animation"] == path && (emote["IsLooping"] ?: false) == looping) {
+                    "$id must use $clip with IsLooping=$looping."
                 }
+                return emote
+            }
+            fun checkPetClip(clip: String, duration: Int, kneeling: Boolean) {
+                val animation = readJson("Common/Characters/Genesis/Animations/$clip.blockyanim")
+                check(animation["duration"] == duration && animation["holdLastKeyframe"] == false)
+                val tracks = animation["nodeAnimations"] as Map<*, *>
+                check(tracks.keys.containsAll(listOf("Head", "R-Arm", "R-Forearm", "R-Hand")))
+                val positionNodes = tracks.filterValues { ((it as Map<*, *>)["position"] as List<*>).isNotEmpty() }.keys
+                check(positionNodes == if (kneeling) setOf("Pelvis") else emptySet<String>()) {
+                    "$clip must only translate the pelvis when kneeling."
+                }
+                for ((node, track) in tracks) {
+                    for (channel in listOf("orientation", "position")) {
+                        val keys = (track as Map<*, *>)[channel] as List<*>
+                        if (keys.isEmpty()) continue
+                        val first = keys.first() as Map<*, *>
+                        val last = keys.last() as Map<*, *>
+                        check(first["time"] == 0 && last["time"] == duration && first["delta"] == last["delta"]) {
+                            "$clip must match the poses at both ends of $node.$channel."
+                        }
+                    }
+                }
+            }
+            checkPetEmote("Genesis_Tame_Gentle_Touch", "Genesis_Pet_Mid", looping = false)
+            val petLoop = checkPetEmote("Genesis_Pet_Loop", "Genesis_Pet_Mid_Loop", looping = true)
+            val petLoopIcon = "Icons/Emotes/Genesis_Pet_Loop@2x.png"
+            check(petLoop["Icon"] == petLoopIcon && jar.getJarEntry("Common/$petLoopIcon") != null)
+            checkPetClip("Genesis_Pet_Mid", 120, kneeling = false)
+            checkPetClip("Genesis_Pet_Mid_Loop", 108, kneeling = false)
+            val petAnimations = readJson("Server/Item/Animations/Genesis_Pet.json")["Animations"] as Map<*, *>
+            for ((id, suffix) in mapOf("Genesis_Pet_Kneel" to "", "Genesis_Pet_Kneel_Loop" to "_Loop")) {
+                val looping = suffix.isNotEmpty()
+                val clip = "Genesis_Pet_Low_Kneel$suffix"
+                val kneel = petAnimations[id] as Map<*, *>
+                check(kneel["ThirdPerson"] == "Characters/Genesis/Animations/$clip.blockyanim")
+                check(kneel["Looping"] == looping)
+                check(jar.getJarEntry("Server/Emote/$id.json") == null)
+                checkPetClip(clip, if (looping) 108 else 222, kneeling = true)
             }
             for (locale in listOf("en-US", "ru-RU")) {
                 val entry = checkNotNull(jar.getJarEntry("Server/Languages/$locale/server.lang"))
