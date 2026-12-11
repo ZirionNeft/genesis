@@ -2,6 +2,7 @@ package dev.ifelse.zirion.genesis.control;
 
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
+import dev.ifelse.zirion.genesis.control.ContactReactions.PetHeight;
 import dev.ifelse.zirion.genesis.core.content.v2.CatalogBundle;
 import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
@@ -16,7 +17,7 @@ import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Every accepted band answers with a vanilla emotion; nothing is invented for the client to display. */
+/** Committed turns select an animal reaction and a registered player emote. */
 class ContactReactionsTest {
     private static final CatalogBundle BUNDLE = new CatalogLoader().loadBundled(ContactReactionsTest.class.getClassLoader());
 
@@ -53,15 +54,33 @@ class ContactReactionsTest {
 
     @Test
     void playerAndAnimalAnimationsFollowTheCommittedAction() {
-        assertEquals("Genesis_Tame_Play_Invite", ContactReactions.playerEmote(ActionId.PLAY_INVITE));
-        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.SOFT_VOICE));
-        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.GENTLE_APPROACH));
-        assertEquals("Genesis_Tame_Give_Space", ContactReactions.playerEmote(ActionId.GIVE_SPACE));
-        assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.OFFER_FOOD));
+        assertEquals("Genesis_Tame_Play_Invite", ContactReactions.playerEmote(ActionId.PLAY_INVITE, 0.9f));
+        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.SOFT_VOICE, 0.9f));
+        assertEquals("Genesis_Tame_Soft_Voice", ContactReactions.playerEmote(ActionId.GENTLE_APPROACH, 0.9f));
+        assertEquals("Genesis_Tame_Give_Space", ContactReactions.playerEmote(ActionId.GIVE_SPACE, 0.9f));
         var context = frightened();
         assertEquals("Track", ContactReactions.animalAnimation(turn(context, ActionId.SOFT_VOICE, Band.SAFE), "Wolf_Black"));
         assertEquals("TiltHead", ContactReactions.animalAnimation(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS), "Fox"));
         assertEquals("Track", ContactReactions.animalAnimation(turn(context, ActionId.GIVE_SPACE, Band.SUCCESS), "Wolf_Black"));
         assertEquals("Alerted", ContactReactions.animalAnimation(turn(context, ActionId.GENTLE_TOUCH, Band.MISMATCH), "Fox"));
+    }
+
+    @Test
+    void petHeightUsesEyeHeightAndDefaultsToMid() {
+        assertEquals(PetHeight.LOW, ContactReactions.petHeight(Math.nextDown(0.70f)));
+        assertEquals(PetHeight.MID, ContactReactions.petHeight(0.70f));
+        assertEquals(PetHeight.MID, ContactReactions.petHeight(Math.nextDown(1.05f)));
+        assertEquals(PetHeight.HIGH, ContactReactions.petHeight(1.05f));
+        assertEquals(PetHeight.MID, ContactReactions.petHeight(Float.NaN));
+        assertEquals(PetHeight.MID, ContactReactions.petHeight(Float.POSITIVE_INFINITY));
+        assertEquals(PetHeight.MID, ContactReactions.petHeight(0));
+    }
+
+    @Test
+    void gentleTouchAndOfferFoodUseTheRegisteredMidForAllHeights() {
+        for (float height : new float[]{0.5f, 0.9f, 1.3f, Float.NaN}) {
+            assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.GENTLE_TOUCH, height));
+            assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.OFFER_FOOD, height));
+        }
     }
 }

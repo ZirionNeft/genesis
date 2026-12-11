@@ -2,7 +2,8 @@
 
 Источники: [официальный changelog, For Plugin Developers](https://hytale.com/news/2026/12/2026-12-07-update-8-patch-notes#full-update-8-changelog-for-plugin-developers),
 [сервер и исходники в Maven](https://maven.hytale.com/release/com/hypixel/hytale/Server/0.8.0/).
-Целевой release закреплён в `gradle.properties`; манифест использует точный диапазон `=0.8.0`.
+Текущая цель — [0.8.1](hytale-0.8.1.md). Ниже — изменения и результаты
+перехода на `=0.8.0`.
 
 | Область API | Что затронуто в Genesis |
 | --- | --- |

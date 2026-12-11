@@ -69,6 +69,7 @@ genesis.emote.label.playInvite = Предложить поиграть
 genesis.emote.label.softVoice = Заговорить тихо
 genesis.emote.label.giveSpaceAction = Замереть
 genesis.emote.label.gentleTouch = Осторожно погладить
+genesis.emote.label.petLoop = Продолжать гладить
 genesis.emote.turn = {cue} · Доверие {trust} · Тревога {fear}
 genesis.emote.cue.hungry = Голод
 genesis.emote.cue.curious = Любопытство
