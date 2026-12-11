@@ -424,8 +424,9 @@ caller-supplied Before=PASS игнорируется.
 [BeforeContactChecks](../src/main/java/dev/ifelse/zirion/genesis/control/BeforeContactChecks.java)
 — замороженный реестр необязательных серверных checks (уникальные namespaced ID);
 immutable Request, вне tick; false, throw, null, ошибка future, незамороженный реестр,
-timeout — отказ; поздний результат не отменяет отказ и не запускает следующие checks;
-чужой исполняемый callback не останавливается. Budget задаёт сервер, GDD-баланс
+timeout — отказ; просроченный callback в очереди не запускается, а поздний результат
+уже запущенного callback не отменяет отказ и не запускает следующие проверки.
+Исполняемый callback не прерывается. Budget задаёт сервер, GDD-баланс
 не дублируется. Listeners в текущем runtime нет; native/policy проверки идут независимо
 от пустого frozen реестра.
 

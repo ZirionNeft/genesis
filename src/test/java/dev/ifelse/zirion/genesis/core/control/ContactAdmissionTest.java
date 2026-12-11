@@ -90,6 +90,23 @@ class ContactAdmissionTest {
             assertEquals(0, later.get()); assertSame(failure, result.get()); assertEquals(1, scene.reads);
         }
     }
+    @Test void callbackStillQueuedWhenAdmissionTimesOutIsNotInvoked() throws Exception {
+        var queued = new ArrayDeque<Runnable>();
+        var calls = new AtomicInteger();
+        var scene = new Scene(queued::addLast);
+        scene.checks.register(SOURCE, request -> {
+            calls.incrementAndGet();
+            return CompletableFuture.completedFuture(true);
+        });
+        scene.checks.freeze();
+
+        var result = scene.service.prepare(REQUEST, scene::frame, Runnable::run, Duration.ofMillis(100));
+        var failure = denied(result);
+        assertEquals(Optional.of(BeforeContactChecks.Outcome.TIMEOUT), failure.beforeOutcome());
+        queued.removeFirst().run();
+        assertEquals(0, calls.get());
+        assertEquals(1, scene.reads);
+    }
     @Test void ownerControllerAbaDuringBeforeInvalidatesTheResult() throws Exception {
         var scene = new Scene(Runnable::run); var pending = new CompletableFuture<Boolean>(); scene.checks.register(SOURCE, request -> pending); scene.checks.freeze();
         var result = scene.prepare(); scene.known.write(owned(Origin.VANILLA_WILD, UUID.randomUUID(), OTHER)); scene.known.write(free(Origin.VANILLA_WILD)); pending.complete(true);
