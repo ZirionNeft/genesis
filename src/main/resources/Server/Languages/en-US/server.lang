@@ -69,6 +69,7 @@ genesis.emote.label.playInvite = Invite to Play
 genesis.emote.label.softVoice = Speak Softly
 genesis.emote.label.giveSpaceAction = Stay Still
 genesis.emote.label.gentleTouch = Pet Gently
+genesis.emote.label.petLoop = Keep Petting
 genesis.emote.turn = {cue} · Trust {trust} · Fear {fear}
 genesis.emote.cue.hungry = Hungry
 genesis.emote.cue.curious = Curious

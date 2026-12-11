@@ -31,7 +31,15 @@ import java.util.concurrent.TimeUnit;
 final class ContactReactions {
     private static final long STATUS_SECONDS = 2;
     private static final AnimationSlot STATUS = NPCAnimationSlot.Status.getMappedSlot();
+    // Both vanilla canids fall in Mid on 0.8.0, including their random scale.
+    private static final float PET_MID_MIN_EYE_HEIGHT = 0.70f;
+    private static final float PET_HIGH_MIN_EYE_HEIGHT = 1.05f;
+    private static final String PET_MID_EMOTE = "Genesis_Tame_Gentle_Touch";
+    // Every registered emote is visible to the client. Only Mid is registered for this slice.
+    private static final Map<PetHeight, String> PET_EMOTES = Map.of(PetHeight.MID, PET_MID_EMOTE);
     private static final Map<Ref<EntityStore>, Pose> POSES = Collections.synchronizedMap(new WeakHashMap<>());
+
+    enum PetHeight { LOW, MID, HIGH }
 
     private record Pose(Role role, String animation) {}
 
@@ -45,9 +53,16 @@ final class ContactReactions {
         };
     }
 
-    static String playerEmote(ActionId action) {
+    static PetHeight petHeight(float eyeHeight) {
+        if (!Float.isFinite(eyeHeight) || eyeHeight <= 0) return PetHeight.MID;
+        if (eyeHeight < PET_MID_MIN_EYE_HEIGHT) return PetHeight.LOW;
+        return eyeHeight < PET_HIGH_MIN_EYE_HEIGHT ? PetHeight.MID : PetHeight.HIGH;
+    }
+
+    static String playerEmote(ActionId action, float targetEyeHeight) {
         return switch (action) {
-            case OFFER_FOOD, GENTLE_TOUCH -> "Genesis_Tame_Gentle_Touch";
+            // Presenting food and gentle touch share the player's reaching gesture.
+            case OFFER_FOOD, GENTLE_TOUCH -> PET_EMOTES.getOrDefault(petHeight(targetEyeHeight), PET_MID_EMOTE);
             case PLAY_INVITE -> "Genesis_Tame_Play_Invite";
             case SOFT_VOICE, GENTLE_APPROACH -> "Genesis_Tame_Soft_Voice";
             case GIVE_SPACE -> "Genesis_Tame_Give_Space";
@@ -61,22 +76,24 @@ final class ContactReactions {
 
     static void show(NpcControlRuntime control, TamingResolver.Turn turn, Ref<EntityStore> npc,
                      Ref<EntityStore> player, Store<EntityStore> store) {
+        var model = npc.isValid() ? store.getComponent(npc, ModelComponent.getComponentType()) : null;
+        var target = model == null ? null : model.getModel();
         if (player != null && player.isValid() && player.getStore() == store
                 && store.getComponent(player, PreventEmotes.getComponentType()) == null) {
-            AnimationUtils.playAnimation(player, AnimationSlot.Emote, null, playerEmote(turn.action()), true, store);
+            float eyeHeight = target == null ? Float.NaN : target.getEyeHeight();
+            AnimationUtils.playAnimation(player, AnimationSlot.Emote, null, playerEmote(turn.action(), eyeHeight), true, store);
         }
         if (!npc.isValid()) return;
         var entity = store.getComponent(npc, NPCComponent.getComponentType());
-        var model = store.getComponent(npc, ModelComponent.getComponentType());
         var transform = store.getComponent(npc, TransformComponent.getComponentType());
-        if (entity == null || entity.getRoleName() == null || model == null || model.getModel() == null || transform == null) return;
+        if (entity == null || entity.getRoleName() == null || target == null || transform == null) return;
         var reaction = particle(turn);
         if (reaction != null) ParticleUtil.spawnParticleEffect(reaction, new Vector3d(transform.getPosition())
-                .add(0, model.getModel().getEyeHeight() + 0.3, 0), store);
+                .add(0, target.getEyeHeight() + 0.3, 0), store);
         if (turn.after().outcome() != TamingResolver.Outcome.ACTIVE || !PredatorFoodCue.idle(npc, store)) return;
         var animation = animalAnimation(turn, entity.getRoleName());
         var active = store.getComponent(npc, ActiveAnimationComponent.getComponentType());
-        if (active == null || !model.getModel().getAnimationSetMap().containsKey(animation)) return;
+        if (active == null || !target.getAnimationSetMap().containsKey(animation)) return;
         var previous = POSES.get(npc);
         var current = active.getActiveAnimations()[STATUS.ordinal()];
         if (current != null && !ownsPose(entity, active, previous) && !finishedWake(npc, entity, current, store)) return;

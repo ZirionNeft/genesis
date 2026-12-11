@@ -117,7 +117,7 @@ tasks.test {
 
 val verifyPluginJar = tasks.register("verifyPluginJar") {
     group = "verification"
-    description = "Checks the Hytale manifest, plugin entry point and prototype NPC resources."
+    description = "Checks the Hytale manifest, plugin entry point and game assets."
     dependsOn(pluginJar)
     inputs.file(pluginJar.flatMap { it.archiveFile })
     doLast {
@@ -143,7 +143,7 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 "Blockbench source projects must not be included in the plugin JAR."
             }
             fun readJson(path: String): Map<*, *> {
-                val entry = checkNotNull(jar.getJarEntry(path)) { "Missing NPC asset: $path" }
+                val entry = checkNotNull(jar.getJarEntry(path)) { "Missing JSON asset: $path" }
                 return jar.getInputStream(entry).use { JsonSlurper().parse(it) as Map<*, *> }
             }
             val role = readJson("Server/NPC/Roles/Genesis/Genesis_TestNPC.json")
@@ -162,6 +162,30 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 val data = readJson(path)
                 check((data["duration"] as Number).toInt() > 0)
                 check((data["nodeAnimations"] as Map<*, *>).isNotEmpty())
+            }
+            val pet = readJson("Server/Emote/Genesis_Tame_Gentle_Touch.json")
+            val petPath = "Characters/Genesis/Animations/Genesis_Pet_Mid.blockyanim"
+            check(pet["Animation"] == petPath) { "Gentle touch must point to the packaged Pet Mid clip." }
+            val petClip = readJson("Common/$petPath")
+            check((petClip["duration"] as Number).toInt() == 120)
+            check(petClip["holdLastKeyframe"] == false)
+            val petTracks = petClip["nodeAnimations"] as Map<*, *>
+            check(petTracks.keys.containsAll(listOf("Head", "R-Arm", "R-Forearm", "R-Hand")))
+            val petLoop = readJson("Server/Emote/Genesis_Pet_Loop.json")
+            val petLoopPath = "Characters/Genesis/Animations/Genesis_Pet_Mid_Loop.blockyanim"
+            check(petLoop["Animation"] == petLoopPath && petLoop["IsLooping"] == true)
+            val petLoopClip = readJson("Common/$petLoopPath")
+            check(petLoopClip["holdLastKeyframe"] == false)
+            val loopDuration = (petLoopClip["duration"] as Number).toInt()
+            val loopTracks = petLoopClip["nodeAnimations"] as Map<*, *>
+            check(loopTracks.keys.containsAll(listOf("Head", "R-Arm", "R-Forearm", "R-Hand")))
+            for ((node, track) in loopTracks) {
+                val rotations = (track as Map<*, *>)["orientation"] as List<*>
+                val first = rotations.first() as Map<*, *>
+                val last = rotations.last() as Map<*, *>
+                check(first["time"] == 0 && last["time"] == loopDuration && first["delta"] == last["delta"]) {
+                    "Pet loop must close the $node rotation track."
+                }
             }
             for (locale in listOf("en-US", "ru-RU")) {
                 val entry = checkNotNull(jar.getJarEntry("Server/Languages/$locale/server.lang"))
