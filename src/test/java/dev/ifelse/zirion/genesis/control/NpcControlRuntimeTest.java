@@ -1,9 +1,12 @@
 package dev.ifelse.zirion.genesis.control;
 
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
+import dev.ifelse.zirion.genesis.core.control.NpcAuthority;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -60,6 +63,26 @@ class NpcControlRuntimeTest {
             assertEquals(Origin.UNKNOWN, reloaded.provenance());
             assertEquals(OwnerState.UNKNOWN, reloaded.ownership().state());
             assertNotEquals(version.epoch(), reloaded.version().epoch());
+        }
+    }
+
+    @Test void duplicateInstallationDoesNotCloseSourcesOfActiveRuntime() {
+        var npc = npc();
+        var sourceId = ExternalNpcControl.UNCONFIGURED;
+        var sources = new ExternalNpcControl(Set.of(sourceId));
+        var reading = new ExternalNpcControl.Reading(npc, Optional.of(new StateVersion(UUID.randomUUID(), 1)),
+                new Ownership(OwnerState.UNOWNED, Optional.empty()),
+                new NpcAuthority.Controller(ClaimState.UNCLAIMED, Optional.empty()));
+        sources.register(sourceId, new ExternalNpcControl.Source() {
+            @Override public ExternalNpcControl.Reading read(NpcIdentity ignored) { return reading; }
+            @Override public boolean isCurrent(ExternalNpcControl.Reading current) { return reading.equals(current); }
+        });
+
+        try (var runtime = NpcControlRuntime.install(() -> null, sources)) {
+            var coverage = runtime.roleCoverage(npc);
+            assertTrue(coverage.isPresent());
+            assertThrows(IllegalStateException.class, () -> NpcControlRuntime.install(() -> null, sources));
+            assertEquals(coverage, runtime.roleCoverage(npc));
         }
     }
 }

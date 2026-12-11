@@ -81,7 +81,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private TamingEmotes tamingEmotes;
     private OfferFoodInteraction offerFood;
     private VanillaControlScope vanillaScope;
-    private NativeWildFocus.Bindings wildBindings;
+    private volatile NativeWildFocus.Bindings wildBindings;
     private final TamingFoodRegistry tamingFoods = new TamingFoodRegistry();
     private Supplier<StorageRuntime> storage = () -> null;
 
@@ -97,17 +97,19 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
     /** Explicit trusted startup integrations only; default missing coverage remains unknown. */
     public static NpcControlRuntime install(Supplier<ConfigurationRuntime.Snapshot> configuration,ExternalNpcControl externalSources) {
-        externalSources.freeze();
-        return installRuntime(configuration, externalSources);
+        return installRuntime(configuration, externalSources, true);
     }
 
     public static NpcControlRuntime installForPlugin(Supplier<ConfigurationRuntime.Snapshot> configuration) {
-        return installRuntime(configuration, new ExternalNpcControl(Set.of(ExternalNpcControl.UNCONFIGURED)));
+        return installRuntime(configuration, new ExternalNpcControl(Set.of(ExternalNpcControl.UNCONFIGURED)), false);
     }
 
-    private static NpcControlRuntime installRuntime(Supplier<ConfigurationRuntime.Snapshot> configuration, ExternalNpcControl externalSources) {
-        var runtime = new NpcControlRuntime(configuration,externalSources);
-        if (!ACTIVE.compareAndSet(null, runtime)) { runtime.close(); throw new IllegalStateException("Control runtime already installed"); }
+    private static synchronized NpcControlRuntime installRuntime(Supplier<ConfigurationRuntime.Snapshot> configuration,
+                                                                 ExternalNpcControl externalSources, boolean freezeSources) {
+        if (ACTIVE.get() != null) throw new IllegalStateException("Control runtime already installed");
+        var runtime = new NpcControlRuntime(configuration, externalSources);
+        if (freezeSources) externalSources.freeze();
+        ACTIVE.set(runtime);
         return runtime;
     }
 
@@ -184,8 +186,10 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
 
     Optional<StateVersion> roleCoverage(NpcIdentity npc) {
-        if (closed) return Optional.empty();
-        var review = externalSources.collect(npc);
+        return closed ? Optional.empty() : unclaimedCoverage(externalSources.collect(npc));
+    }
+
+    private static Optional<StateVersion> unclaimedCoverage(ExternalNpcControl.Review review) {
         if (!review.failures().isEmpty() || review.ownership().state() != OwnerState.UNOWNED
                 || review.controller().state() != ClaimState.UNCLAIMED) return Optional.empty();
         return review.version();
@@ -216,13 +220,12 @@ public final class NpcControlRuntime implements AutoCloseable {
                 Optional.of(new NpcAuthority.Controller(ClaimState.CLAIMED, Optional.of(controller)))));
     }
     public CompletableFuture<ContactAdmission.Result> prepare(Request request, PlayerRef actor, World world, Store<EntityStore> store, Duration budget) {
-        return prepare(request, actor, world, store, budget, false);
+        return prepare(request, actor, world, store, storage.get(), budget, false);
     }
 
     private CompletableFuture<ContactAdmission.Result> prepare(Request request, PlayerRef actor, World world, Store<EntityStore> store,
-                                                               Duration budget, boolean wildGame) {
+                                                                StorageRuntime backend, Duration budget, boolean wildGame) {
         if (!store.isInThread()) throw new IllegalStateException("World thread required");
-        var backend = storage.get();
         return readControl(backend, request.npc(), budget).thenComposeAsync(reading ->
                 admission.prepare(request, () -> collect(request, actor, world, store, backend,
                         reading.state(), reading.confirmedAbsent(), wildGame), world, budget).thenCompose(result -> {
@@ -235,20 +238,26 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     private record ControlReading(Optional<NpcControlState> state, boolean confirmedAbsent) {
         private static final ControlReading UNKNOWN = new ControlReading(Optional.empty(), false);
+        private static final ControlReading ABSENT = new ControlReading(Optional.empty(), true);
     }
 
     private static CompletableFuture<ControlReading> readControl(StorageRuntime backend, NpcIdentity npc, Duration budget) {
         if (backend == null) return CompletableFuture.completedFuture(ControlReading.UNKNOWN);
-        return backend.use(repo -> repo.loadNpcControlState(npc).thenCompose(found -> {
-            if (found.isEmpty()) return CompletableFuture.completedFuture(new ControlReading(found, true));
-            var state = found.orElseThrow();
-            if (!state.roleInstalled() || state.claim().isPresent())
-                return CompletableFuture.completedFuture(new ControlReading(found, false));
-            return repo.findCandidate(npc).thenApply(candidate -> candidate
-                    .filter(value -> value.snapshot().extensions().isEmpty()).isPresent()
-                    ? new ControlReading(found, false) : ControlReading.UNKNOWN);
-        })).completeOnTimeout(ControlReading.UNKNOWN, budget.toNanos(), TimeUnit.NANOSECONDS)
+        return backend.use(repo -> loadControl(repo, npc))
+                .completeOnTimeout(ControlReading.UNKNOWN, budget.toNanos(), TimeUnit.NANOSECONDS)
                 .exceptionally(unavailable -> ControlReading.UNKNOWN);
+    }
+
+    private static CompletableFuture<ControlReading> loadControl(TamingRepository repo, NpcIdentity npc) {
+        return repo.loadNpcControlState(npc).thenCompose(found -> {
+            if (found.isEmpty()) return CompletableFuture.completedFuture(ControlReading.ABSENT);
+            var stored = new ControlReading(found, false);
+            var state = found.orElseThrow();
+            if (!state.roleInstalled() || state.claim().isPresent()) return CompletableFuture.completedFuture(stored);
+            return repo.findCandidate(npc).thenApply(candidate ->
+                    candidate.filter(value -> value.snapshot().extensions().isEmpty()).isPresent()
+                            ? stored : ControlReading.UNKNOWN);
+        });
     }
 
     double contactRange() {
@@ -298,10 +307,16 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     boolean qualifiedWildRole(NpcIdentity npc, Ref<EntityStore> ref, NPCComponent entity, Store<EntityStore> store) {
         var deployable = DeployableComponent.getComponentType();
-        return !closed && !diagnostic(npc) && wildBindings != null && deployable != null
+        return !closed && deployable != null
                 && store.getComponent(ref, deployable) == null && nativeLinksClear(ref, store)
-                && projection.confirmedUnclaimed(ref, storage.get())
-                && wildBindings.check(ref, entity, store) != null && roleCoverage(npc).isPresent();
+                && qualifiedWildBinding(npc, ref, entity, store, storage.get()) != null && roleCoverage(npc).isPresent();
+    }
+
+    private RegistryFingerprint qualifiedWildBinding(NpcIdentity npc, Ref<EntityStore> ref, NPCComponent entity,
+                                                      Store<EntityStore> store, StorageRuntime backend) {
+        var bindings = wildBindings;
+        if (bindings == null || diagnostic(npc) || !projection.confirmedUnclaimed(ref, backend)) return null;
+        return bindings.check(ref, entity, store);
     }
 
     NativeFoodPersistence nativeFood() { return nativeFood; }
@@ -353,9 +368,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
 
     TamingRepository.RetamingRules rulesFor(GameAdmission permit) {
-        var config = configuration.get();
-        if (config == null || !permit.frame().configurationVersion().equals(Optional.of(new StateVersion(configurationEpoch, config.revision()))))
-            throw new IllegalStateException("Taming configuration changed");
+        var config = admittedConfiguration(permit);
         var previous = permit.state().session();
         return new TamingRepository.RetamingRules(config.revision(), config.config().taming(),
                 previous.snapshot().sessionId(), previous.version());
@@ -371,8 +384,7 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     private static CompletableFuture<Optional<GameState>> gameState(StorageRuntime backend, NpcIdentity npc) {
         return backend.use(repo -> repo.loadNpcControlState(npc).thenCompose(found -> {
-            var released = found.filter(state -> state.claim().isEmpty() && state.roleInstalled()
-                    && state.roleBinding().isPresent());
+            var released = found.filter(NpcControlRuntime::releasedWithRole);
             if (released.isEmpty()) return CompletableFuture.completedFuture(Optional.<GameState>empty());
             var release = released.orElseThrow();
             return repo.findCandidate(npc).thenCompose(candidate -> {
@@ -393,7 +405,7 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     CompletableFuture<GameAdmission> prepareWildGame(Request request, PlayerRef actor, World world, Store<EntityStore> store, Duration budget) {
         var backend = checkedControlActor(request, actor, world, store);
-        return prepare(request, actor, world, store, budget, true).thenCompose(result -> {
+        return prepare(request, actor, world, store, backend, budget, true).thenCompose(result -> {
             if (!(result instanceof ContactAdmission.Passed passed) || passed.frame().conditions().releasedGenesis())
                 return CompletableFuture.failedFuture(new IllegalStateException("ADMISSION_DENIED " + result));
             return backend.use(repo -> repo.observedWildAttempt(request.npc(), actor.getUuid()))
@@ -414,7 +426,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         });
     }
 
-    ConfigurationRuntime.Snapshot wildConfiguration(GameAdmission permit) {
+    ConfigurationRuntime.Snapshot admittedConfiguration(GameAdmission permit) {
         var config = configuration.get();
         if (config == null || !permit.frame().configurationVersion().equals(Optional.of(new StateVersion(configurationEpoch, config.revision()))))
             throw new IllegalStateException("Taming configuration changed");
@@ -479,14 +491,17 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     private static CompletableFuture<Optional<ReleasedEvidence>> releasedEvidence(StorageRuntime backend, NpcIdentity npc, Duration budget) {
         return backend.use(repo -> repo.loadNpcControlState(npc).thenCompose(found -> {
-            var released = found.filter(state -> state.roleInstalled() && state.claim().isEmpty()
-                    && state.roleBinding().isPresent());
+            var released = found.filter(NpcControlRuntime::releasedWithRole);
             if (released.isEmpty()) return CompletableFuture.completedFuture(Optional.<ReleasedEvidence>empty());
             return repo.findCandidate(npc).thenCompose(candidate -> candidate
                     .filter(value -> value.snapshot().extensions().isEmpty())
                     .map(value -> previousAttempt(repo, released.orElseThrow(), value))
                     .orElseGet(() -> CompletableFuture.completedFuture(Optional.empty())));
         })).completeOnTimeout(Optional.empty(), budget.toNanos(), TimeUnit.NANOSECONDS);
+    }
+
+    private static boolean releasedWithRole(NpcControlState state) {
+        return state.roleInstalled() && state.claim().isEmpty() && state.roleBinding().isPresent();
     }
 
     private static CompletableFuture<Optional<ReleasedEvidence>> previousAttempt(
@@ -545,19 +560,19 @@ public final class NpcControlRuntime implements AutoCloseable {
         return backend.use(repo -> repo.adoptionReceipt(request.operationId(), request.actorId(), request.npc(), successfulSession, expected))
                 .thenComposeAsync(prior -> {
                     if (prior.isPresent()) return CompletableFuture.completedFuture(prior.orElseThrow());
-                    return prepare(request, actor, world, store, budget).thenCompose(result -> {
+                    return prepare(request, actor, world, store, backend, budget, false).thenCompose(result -> {
                         if (!(result instanceof ContactAdmission.Passed passed))
                             return CompletableFuture.failedFuture(new IllegalStateException("Fresh adoption admission denied"));
                         var ref = world.getEntityStore().getRefFromUUID(request.npc().entityId());
                         if (ref == null || !ref.isValid()) return CompletableFuture.failedFuture(new IllegalStateException("NPC unloaded"));
                         var npc = store.getComponent(ref, NPCComponent.getComponentType());
                         boolean retained = passed.frame().conditions().releasedGenesis();
-                        var binding = Arrays.stream(ControlRoleBinding.values()).filter(pair -> npc != null
-                                && (retained ? pair.controlled() : pair.source()).equals(npc.getRoleName())).findFirst();
-                        if (binding.isEmpty() || !projection.qualifies(binding.orElseThrow()) || roleCoverage(request.npc()).isEmpty())
+                        var role = npc == null ? null : npc.getRoleName();
+                        var binding = retained ? ControlRoleBinding.forControlled(role) : ControlRoleBinding.forSource(role);
+                        if (binding == null || !projection.qualifies(binding) || roleCoverage(request.npc()).isEmpty())
                             return CompletableFuture.failedFuture(new IllegalStateException("Native role transition is not qualified"));
                         return backend.use(repo -> repo.commitAdoption(request.operationId(), request.actorId(), request.npc(),
-                                successfulSession, expected, retained ? Optional.empty() : binding));
+                                successfulSession, expected, retained ? Optional.empty() : Optional.of(binding)));
                     });
                 }, world);
     }
@@ -565,7 +580,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     public CompletableFuture<TamingRepository.StoredSession> beginRetaming(
             Request request, UUID session, Version released, PlayerRef actor, World world, Store<EntityStore> store, Duration budget) {
         var backend = checkedControlActor(request, actor, world, store);
-        return prepare(request, actor, world, store, budget).thenCompose(result -> {
+        return prepare(request, actor, world, store, backend, budget, false).thenCompose(result -> {
             if (!(result instanceof ContactAdmission.Passed passed) || !passed.frame().conditions().releasedGenesis())
                 return CompletableFuture.failedFuture(new IllegalStateException("Fresh retaming admission denied"));
             return backend.use(repo -> repo.beginRetaming(request.operationId(), request.actorId(), request.npc(), session, released,
@@ -595,7 +610,8 @@ public final class NpcControlRuntime implements AutoCloseable {
         return HytaleContactAuthorization.collect(request,actor,world,store,permissions);
     }
     synchronized NpcAuthority.Snapshot refreshExternal(NpcIdentity npc, DeployableComponent deployable) {
-        return refreshExternal(npc, deployable, null, NpcAuthority.Controller.unknown());
+        if (closed) throw new IllegalStateException("Control runtime closed");
+        return refreshExternal(npc, deployable, null, NpcAuthority.Controller.unknown(), externalSources.collect(npc));
     }
 
     static boolean nativeLinksClear(Ref<EntityStore> ref, Store<EntityStore> store) {
@@ -645,9 +661,9 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
 
     private synchronized NpcAuthority.Snapshot refreshExternal(NpcIdentity npc, DeployableComponent deployable,
-                                                                NPCMountComponent mount, NpcAuthority.Controller otherLink) {
+                                                                NPCMountComponent mount, NpcAuthority.Controller otherLink,
+                                                                ExternalNpcControl.Review review) {
         if (closed) throw new IllegalStateException("Control runtime closed");
-        var review = externalSources.collect(npc);
         boolean externalFacts = review.version().isPresent() || review.ownership().state() == OwnerState.CONFLICT;
         if (externalFacts) {
             publish(external, npc, new NpcAuthority.Observation(Optional.empty(), Optional.of(review.ownership()),
@@ -720,25 +736,15 @@ public final class NpcControlRuntime implements AutoCloseable {
     private static CompletableFuture<Optional<NpcControlState>> lookupSessionControl(
             StorageRuntime storage, UUID session, Duration budget) {
         if (storage == null) return CompletableFuture.completedFuture(Optional.empty());
-        var result = storage.use(repo -> {
-            return repo.loadSession(session).thenCompose(saved -> saved.isEmpty()
-                    ? CompletableFuture.completedFuture(Optional.empty())
-                    : repo.loadCandidate(saved.orElseThrow().snapshot().candidateId()).thenCompose(candidate -> candidate.isEmpty()
-                            ? CompletableFuture.completedFuture(Optional.empty())
-                            : loadRetamingEvidence(repo, candidate.orElseThrow().snapshot().candidate().npc())));
-        });
+        CompletableFuture<Optional<NpcControlState>> result = storage.use(repo -> repo.loadSession(session).thenCompose(saved -> {
+            if (saved.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
+            return repo.loadCandidate(saved.orElseThrow().snapshot().candidateId()).thenCompose(candidate -> {
+                if (candidate.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
+                return loadControl(repo, candidate.orElseThrow().snapshot().candidate().npc()).thenApply(ControlReading::state);
+            });
+        }));
         return result.completeOnTimeout(Optional.empty(), budget.toNanos(), TimeUnit.NANOSECONDS)
                 .exceptionally(unavailable -> Optional.empty());
-    }
-
-    private static CompletableFuture<Optional<NpcControlState>> loadRetamingEvidence(
-            TamingRepository repo, NpcIdentity npc) {
-        return repo.loadNpcControlState(npc).thenCompose(found -> {
-            if (found.isEmpty() || !found.orElseThrow().roleInstalled() || found.orElseThrow().claim().isPresent())
-                return CompletableFuture.completedFuture(found);
-            return repo.findCandidate(npc).thenApply(candidate -> candidate
-                    .filter(value -> value.snapshot().extensions().isEmpty()).isPresent() ? found : Optional.empty());
-        });
     }
 
     /** Explicit resume only. SQLite data does not fill unknown native authorization or restoration facts. */
@@ -788,11 +794,13 @@ public final class NpcControlRuntime implements AutoCloseable {
             }
         }
         refreshGenesis(request.npc(), backend, claim, confirmedAbsent);
+        var review = externalSources.collect(request.npc());
         // A pinned wild role can serve as fallback provenance when no native controller or ownership is known.
-        boolean qualifiedWild = wildGame && confirmedAbsent && claim.isEmpty() && liveNpc != null
-                && qualifiedWildRole(request.npc(), ref, liveNpc, store);
-        if (qualifiedWild) nativeWild(request.npc());
-        var snapshot = refreshExternal(request.npc(), deployable, mount, otherLink);
+        var wildFingerprint = wildGame && confirmedAbsent && claim.isEmpty() && liveNpc != null
+                && deployable == null && mount == null && otherLink == NO_NATIVE_LINK && unclaimedCoverage(review).isPresent()
+                ? qualifiedWildBinding(request.npc(), ref, liveNpc, store, backend) : null;
+        if (wildFingerprint != null) nativeWild(request.npc());
+        var snapshot = refreshExternal(request.npc(), deployable, mount, otherLink, review);
         var subject = subjects.read(request.npc(), world, store);
         var retained = claim.filter(value -> value.npc().equals(request.npc()) && value.roleInstalled());
         var roleName = liveNpc == null ? null : liveNpc.getRoleName();
@@ -801,12 +809,14 @@ public final class NpcControlRuntime implements AutoCloseable {
                         && value.roleBinding().filter(pair -> pair.controlled().equals(roleName)).isPresent()).isPresent()
                 && snapshot.provenance() != Origin.ADMIN_FIXTURE;
         var available = retained.isPresent() && !releasedGenesis ? Gate.BLOCKED : subject.available();
-        var wildBinding = qualifiedWild && snapshot.provenance() == Origin.VANILLA_WILD
-                && subject.available() == Gate.PASS && subject.unreserved() == Gate.PASS
-                && subject.version().isPresent() ? wildFocusBinding(ref, liveNpc, store, world) : Optional.<RegistryFingerprint>empty();
+        boolean subjectReady = subject.available() == Gate.PASS && subject.unreserved() == Gate.PASS
+                && subject.version().isPresent();
+        var wildBinding = wildFingerprint != null && snapshot.provenance() == Origin.VANILLA_WILD
+                && subjectReady && canUseWildFocus(ref, liveNpc, store, world, false)
+                ? Optional.of(wildFingerprint) : Optional.<RegistryFingerprint>empty();
         var ownedBinding = roleName == null ? null : ownedBindings.get(roleName);
-        var binding = wildBinding.isPresent() ? wildBinding : releasedGenesis && ownedBinding != null && projection.hasAppliedRelease(request.npc(), ref, retained.orElseThrow(), store)
-                && subject.version().isPresent() && subject.available() == Gate.PASS && subject.unreserved() == Gate.PASS
+        var binding = wildBinding.isPresent() ? wildBinding : subjectReady && releasedGenesis && ownedBinding != null
+                && projection.hasAppliedRelease(request.npc(), ref, retained.orElseThrow(), store)
                 ? Optional.ofNullable(ownedBinding.check(ref, liveNpc, store)) : Optional.<RegistryFingerprint>empty();
         var restoration = binding.flatMap(qualified -> {
             var scope = new RestorationPolicy.Scope(request, subject.version().orElseThrow(), qualified);
@@ -825,11 +835,6 @@ public final class NpcControlRuntime implements AutoCloseable {
         return new ContactAdmission.Frame(snapshot, conditions, authorization(request, actor, world, store),
                 config == null ? Optional.empty() : Optional.of(new StateVersion(configurationEpoch, config.revision())),
                 config == null ? Gate.UNKNOWN : config.config().taming().enabled() ? Gate.PASS : Gate.BLOCKED);
-    }
-
-    private Optional<RegistryFingerprint> wildFocusBinding(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store, World world) {
-        return wildBindings != null && canUseWildFocus(ref, npc, store, world, false)
-                ? Optional.ofNullable(wildBindings.check(ref, npc, store)) : Optional.empty();
     }
 
     private boolean canUseWildFocus(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store, World world,
