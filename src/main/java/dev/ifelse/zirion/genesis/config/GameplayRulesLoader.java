@@ -107,7 +107,18 @@ final class GameplayRulesLoader {
                 scores.field("wrong").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
                 names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
-                observationRules, scanRules, breedingRules, source);
+                 observationRules, scanRules, breedingRules, gentlePlay(rules.field("growth")), source);
+    }
+
+    private static GameplayRules.GentlePlay gentlePlay(JsonNode growth) {
+        var actions = growth.field("careActions").array().stream()
+                .filter(action -> action.field("id").string().equals("gentle_play")).toList();
+        growth.require(actions.size() == 1, "GAMEPLAY_CARE", "Expected one gentle_play action");
+        var action = actions.getFirst();
+        equal(action.field("need"), "comfort");
+        return new GameplayRules.GentlePlay(growth.field("initialNeeds").field("comfort").integer(),
+                action.field("delta").integer(), action.field("bond").integer(),
+                Duration.ofMinutes(growth.field("sameCareCooldownMinutes").integer()));
     }
 
     private static JsonNode at(JsonNode node, String path) {

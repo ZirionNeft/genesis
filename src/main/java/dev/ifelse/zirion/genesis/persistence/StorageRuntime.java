@@ -6,6 +6,7 @@ import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import dev.ifelse.zirion.genesis.persistence.rocksdb.RocksLedger;
+import dev.ifelse.zirion.genesis.persistence.taming.GentlePlayRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.SessionResumeCoordinator;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
@@ -42,6 +43,7 @@ public final class StorageRuntime {
     private volatile ServerConfig.Provider provider;
     private TamingRepository repository;
     private BreedingRepository breedingRepository;
+    private GentlePlayRepository gentlePlayRepository;
     private static Thread daemon(Runnable r,String name) { var thread=new Thread(r,name); thread.setDaemon(true); return thread; }
     private StorageRuntime() {}
     public static StorageRuntime start(Path directory, ServerConfig.Storage config, Duration busyTimeout) {
@@ -131,6 +133,11 @@ public final class StorageRuntime {
         return submit(() -> work.apply(breedingRepository));
     }
 
+    public <T> CompletableFuture<T> useGentlePlay(Function<GentlePlayRepository, CompletableFuture<T>> work) {
+        Objects.requireNonNull(work);
+        return submit(() -> work.apply(gentlePlayRepository));
+    }
+
     private synchronized <T> CompletableFuture<T> submit(Supplier<CompletableFuture<T>> work) {
         Objects.requireNonNull(work);
         if(state!=State.READY)return CompletableFuture.failedFuture(new IllegalStateException("Storage not ready: "+state));
@@ -218,6 +225,7 @@ public final class StorageRuntime {
         }
         repository=TamingRepository.openRuntime(ledger,codecs).get();
         breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
+        gentlePlayRepository = new GentlePlayRepository(ledger, repository, codecs, Clock.systemUTC());
     }
 
     static PortableLedger openLedger(Path directory, ServerConfig.Storage config, ServerConfig.Provider provider,
