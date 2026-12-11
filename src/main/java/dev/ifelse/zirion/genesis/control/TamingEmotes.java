@@ -19,24 +19,27 @@ import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 
-/** Treats Genesis entries in the native Hytale emote wheel as gameplay input. */
+/** Routes Genesis wheel entries to taming actions or cosmetic playback. */
 final class TamingEmotes implements AutoCloseable {
     private static final String KEY = "server.genesis.emote.";
     private final WildObservationCommand observation;
     private final RetamingGameplay game;
+    private final PetAnimations petAnimations;
     private final Set<PlayerRef> queued = ConcurrentHashMap.newKeySet();
     private final PacketFilter filter;
     private volatile boolean closed;
 
-    TamingEmotes(WildObservationCommand observation, RetamingGameplay game) {
+    TamingEmotes(WildObservationCommand observation, RetamingGameplay game, PetAnimations petAnimations) {
         this.observation = observation;
         this.game = game;
+        this.petAnimations = petAnimations;
         filter = PacketAdapters.registerInbound((PlayerPacketFilter) this::receive);
     }
 
     enum Input {
-        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH;
+        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH, PET_LOOP;
 
         static Input forEmote(String id) {
             if (id == null) return null;
@@ -47,6 +50,7 @@ final class TamingEmotes implements AutoCloseable {
                 case "Genesis_Tame_Soft_Voice" -> SOFT_VOICE;
                 case "Genesis_Tame_Give_Space" -> GIVE_SPACE;
                 case "Genesis_Tame_Gentle_Touch" -> GENTLE_TOUCH;
+                case PetAnimations.LOOP_EMOTE -> PET_LOOP;
                 default -> null;
             };
         }
@@ -55,10 +59,21 @@ final class TamingEmotes implements AutoCloseable {
     private boolean receive(PlayerRef actor, Packet packet) {
         if (closed || !(packet instanceof PlayEmote emote)) return false;
         var input = Input.forEmote(emote.emoteId);
-        if (input == null) return false;
         var ref = actor.getReference();
-        if (ref == null || !ref.isValid() || !queued.add(actor)) return true;
-        var world = ref.getStore().getExternalData().getWorld();
+        if (ref == null || !ref.isValid()) return input != null;
+        var store = ref.getStore();
+        var world = store.getExternalData().getWorld();
+        if (input == null) {
+            if (petAnimations.active(ref) || queued.contains(actor)) {
+                try {
+                    world.execute(() -> petAnimations.stop(ref, store));
+                } catch (SkipSentryException | RejectedExecutionException stopping) {
+                    // The player's world is already stopping.
+                }
+            }
+            return false; // Native cancel and other emotes must still reach Hytale.
+        }
+        if (!queued.add(actor)) return true;
         try {
             world.execute(() -> {
                 try {
@@ -67,7 +82,7 @@ final class TamingEmotes implements AutoCloseable {
                     queued.remove(actor);
                 }
             });
-        } catch (SkipSentryException | java.util.concurrent.RejectedExecutionException stopping) {
+        } catch (SkipSentryException | RejectedExecutionException stopping) {
             queued.remove(actor);
         }
         return true;
@@ -80,6 +95,14 @@ final class TamingEmotes implements AutoCloseable {
                 || store.getComponent(ref, DeathComponent.getComponentType()) != null
                 || store.getComponent(ref, PreventEmotes.getComponentType()) != null) return;
 
+        if (input == Input.PET_LOOP) {
+            petAnimations.playLoop(actor, ref, store);
+            return;
+        }
+        if (input == Input.GENTLE_TOUCH && petAnimations.tryOwnedTouch(actor, ref, store,
+                () -> notify(actor, Message.translation(KEY + "unavailable")))) return;
+
+        petAnimations.stop(ref, store);
         String permission = input == Input.OBSERVE ? WildObservationCommand.PERMISSION : HytaleContactAuthorization.PERMISSION;
         if (!actor.hasPermission(permission, false)) {
             notify(actor, Message.translation(KEY + "unavailable"));

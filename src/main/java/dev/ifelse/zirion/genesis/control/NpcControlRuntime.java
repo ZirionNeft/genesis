@@ -19,10 +19,12 @@ import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.*;
 import dev.ifelse.zirion.genesis.core.control.NpcAuthority;
 import dev.ifelse.zirion.genesis.core.control.RestorationPolicy;
+import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
+import dev.ifelse.zirion.genesis.persistence.taming.GentlePlayRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.ControlReceipt;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
@@ -79,6 +81,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private com.hypixel.hytale.server.core.task.TaskRegistry tasks;
     private volatile Map<String, NativeOwnedRole> ownedBindings = Map.of();
     private TamingEmotes tamingEmotes;
+    private final PetAnimations petAnimations = new PetAnimations(this);
     private OfferFoodInteraction offerFood;
     private VanillaControlScope vanillaScope;
     private volatile NativeWildFocus.Bindings wildBindings;
@@ -141,7 +144,8 @@ public final class NpcControlRuntime implements AutoCloseable {
         wildObservation = new WildObservationCommand(this, storage, configuration);
         plugin.getCommandRegistry().registerCommand(wildObservation);
         bushCamouflage = new BushCamouflage(plugin);
-        tamingEmotes = new TamingEmotes(wildObservation, gameplay);
+        petAnimations.install(plugin);
+        tamingEmotes = new TamingEmotes(wildObservation, gameplay, petAnimations);
         offerFood = OfferFoodInteraction.install(plugin, this, gameplay, tamingEmotes::feedback);
         predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood);
         nativeFood = new NativeFoodPersistence(plugin);
@@ -160,6 +164,62 @@ public final class NpcControlRuntime implements AutoCloseable {
     void scheduleOnWorld(World world, Runnable task, long delay, TimeUnit unit) {
         if (closed) throw new RejectedExecutionException("Genesis NPC runtime closed");
         tasks.schedule(task, delay, unit, world);
+    }
+
+    PetAnimations petAnimations() { return petAnimations; }
+
+    GenesisNpcControl projectedPet(Ref<EntityStore> target, Store<EntityStore> store) {
+        return closed || projection == null ? null : projection.projectedOwner(target, store);
+    }
+
+    record PetCare(StorageRuntime backend, GentlePlayRepository.Start start) {}
+
+    CompletableFuture<Optional<PetCare>> preparePetCare(GenesisNpcControl owner, Ref<EntityStore> target, Store<EntityStore> store) {
+        var backend = storage.get();
+        var config = configuration.get();
+        if (backend == null || config == null) return CompletableFuture.completedFuture(Optional.empty());
+        var rules = config.catalogs().gameplayRules().gentlePlay();
+        return verifyPetOwner(owner, target, store).thenCompose(allowed -> {
+            if (!allowed || backend != storage.get()) return CompletableFuture.completedFuture(Optional.empty());
+            return backend.useGentlePlay(repo -> repo.prepare(owner.npc(), owner.owner(), owner.version(), rules))
+                    .thenApply(start -> Optional.of(new PetCare(backend, start)));
+        });
+    }
+
+    boolean canContinuePetCare(GenesisNpcControl owner, Ref<EntityStore> target, Store<EntityStore> store, StorageRuntime backend) {
+        var deployable = DeployableComponent.getComponentType();
+        if (storage.get() != backend || backend.state() != StorageRuntime.State.READY
+                || !owner.equals(projectedPet(target, store)) || deployable == null
+                || store.getComponent(target, deployable) != null || !nativeLinksClear(target, store)) return false;
+        var npc = store.getComponent(target, NPCComponent.getComponentType());
+        var binding = npc == null ? null : ControlRoleBinding.forControlled(npc.getRoleName());
+        return binding != null && npc.getRole() != null && projection.qualifies(binding)
+                && roleCoverage(owner.npc()).isPresent();
+    }
+
+    CompletableFuture<Boolean> verifyPetOwner(GenesisNpcControl expected, Ref<EntityStore> target, Store<EntityStore> store) {
+        var backend = storage.get();
+        var npc = expected.npc();
+        var world = store.getExternalData().getWorld();
+        return readControl(backend, npc, Duration.ofSeconds(2)).thenApplyAsync(reading -> {
+            var state = reading.state().orElse(null);
+            var deployable = DeployableComponent.getComponentType();
+            return backend != null && backend == storage.get() && backend.state() == StorageRuntime.State.READY
+                    && state != null && expected.equals(projectedPet(target, store))
+                    && world.getEntityStore().getRefFromUUID(npc.entityId()) == target
+                    && matchesPetOwner(expected, state, store.getComponent(target, NPCComponent.getComponentType()))
+                    && deployable != null && store.getComponent(target, deployable) == null
+                    && nativeLinksClear(target, store) && roleCoverage(npc).isPresent();
+        }, world);
+    }
+
+    private boolean matchesPetOwner(GenesisNpcControl expected, NpcControlState state, NPCComponent npc) {
+        return npc != null && npc.getRole() != null && state.roleInstalled() && state.npc().equals(expected.npc())
+                && state.storeId().equals(expected.store()) && state.version().equals(expected.version())
+                && state.roleBinding().filter(binding -> binding.controlled().equals(npc.getRoleName())
+                        && projection.qualifies(binding)).isPresent()
+                && state.claim().filter(claim -> claim.owner().filter(expected.owner()::equals).isPresent()
+                        && claim.controller().equals(WildAdoptionPolicy.GENESIS_CONTROLLER)).isPresent();
     }
 
     public void startProjection() {
@@ -866,6 +926,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         closed = true;
         observations.clear();
         if (tamingEmotes != null) tamingEmotes.close();
+        petAnimations.close();
         if (bushCamouflage != null) bushCamouflage.close();
         if (predatorFoodCue != null) predatorFoodCue.close();
         if (ownedScan != null) ownedScan.close();
