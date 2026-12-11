@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -92,26 +93,10 @@ public final class Pedigree {
         Objects.requireNonNull(a, "parent A");
         Objects.requireNonNull(b, "parent B");
         if (maxGenerations < 0) throw new IllegalArgumentException("Generation limit must be nonnegative");
-        Map<UUID, Integer> reached = new TreeMap<>();
-        var queue = new ArrayDeque<Visit>();
-        reached.put(a, 0);
-        reached.put(b, 0);
-        queue.add(new Visit(a, 0));
-        if (!a.equals(b)) queue.add(new Visit(b, 0));
-        while (!queue.isEmpty()) {
-            Visit visit = queue.remove();
-            if (visit.depth() >= maxGenerations) continue;
-            for (UUID parent : parents(entries.get(visit.id()))) {
-                if (!reached.containsKey(parent)) {
-                    if (reached.size() >= MAX_CALCULATION_NODES) throw new IllegalArgumentException("Pedigree calculation node limit exceeded");
-                    reached.put(parent, visit.depth() + 1);
-                    queue.add(new Visit(parent, visit.depth() + 1));
-                }
-            }
-        }
+        var reached = ancestorIds(a, b, maxGenerations);
         EnumSet<Uncertainty> uncertainty = EnumSet.noneOf(Uncertainty.class);
         Map<UUID, List<UUID>> edges = new TreeMap<>();
-        for (UUID id : reached.keySet()) {
+        for (UUID id : reached) {
             PedigreeEntry entry = entries.get(id);
             if (entry == null) {
                 uncertainty.add(Uncertainty.MISSING_RECORD);
@@ -119,29 +104,58 @@ public final class Pedigree {
                 uncertainty.add(Uncertainty.UNKNOWN_PARENT);
             }
             List<UUID> parents = parents(entry);
-            if (parents.stream().anyMatch(parent -> !reached.containsKey(parent))) uncertainty.add(Uncertainty.DEPTH_LIMIT);
-            edges.put(id, parents.stream().filter(reached::containsKey).toList());
+            var retainedParents = parents.stream().filter(reached::contains).toList();
+            if (retainedParents.size() != parents.size()) uncertainty.add(Uncertainty.DEPTH_LIMIT);
+            edges.put(id, retainedParents);
         }
         List<UUID> order = topologicalOrder(edges);
         Map<UUID, Integer> index = new HashMap<>();
         for (int i = 0; i < order.size(); i++) index.put(order.get(i), i);
-        BigDecimal[][] matrix = new BigDecimal[order.size()][order.size()];
+        var matrix = kinshipMatrix(order, index);
+        BigDecimal lower = coefficient(matrix, index.get(a), index.get(b));
+        return new Estimate(lower, uncertainty.isEmpty() ? lower : BigDecimal.ONE,
+                uncertainty, reached.size(), maxGenerations);
+    }
+
+    private Set<UUID> ancestorIds(UUID a, UUID b, int maxGenerations) {
+        Set<UUID> reached = new HashSet<>();
+        var queue = new ArrayDeque<Visit>();
+        reached.add(a);
+        queue.add(new Visit(a, 0));
+        if (reached.add(b)) queue.add(new Visit(b, 0));
+        while (!queue.isEmpty()) {
+            Visit visit = queue.remove();
+            if (visit.depth() >= maxGenerations) continue;
+            for (UUID parent : parents(entries.get(visit.id()))) {
+                if (!reached.add(parent)) continue;
+                if (reached.size() > MAX_CALCULATION_NODES) throw new IllegalArgumentException("Pedigree calculation node limit exceeded");
+                queue.add(new Visit(parent, visit.depth() + 1));
+            }
+        }
+        return reached;
+    }
+
+    private BigDecimal[][] kinshipMatrix(List<UUID> order, Map<UUID, Integer> index) {
+        // Kinship is symmetric: keep just the lower triangle, including self-kinship.
+        BigDecimal[][] matrix = new BigDecimal[order.size()][];
         for (int i = 0; i < order.size(); i++) {
+            var row = new BigDecimal[i + 1];
             PedigreeEntry entry = entries.get(order.get(i));
             Integer p = entry == null ? null : entry.parentA().map(index::get).orElse(null);
             Integer q = entry == null ? null : entry.parentB().map(index::get).orElse(null);
             for (int j = 0; j < i; j++) {
-                BigDecimal value = (p == null ? BigDecimal.ZERO : matrix[p][j])
-                        .add(q == null ? BigDecimal.ZERO : matrix[q][j]).divide(BigDecimal.TWO);
-                matrix[i][j] = value;
-                matrix[j][i] = value;
+                row[j] = (p == null ? BigDecimal.ZERO : coefficient(matrix, p, j))
+                        .add(q == null ? BigDecimal.ZERO : coefficient(matrix, q, j)).divide(BigDecimal.TWO);
             }
-            BigDecimal parentalKinship = p == null || q == null ? BigDecimal.ZERO : matrix[p][q];
-            matrix[i][i] = BigDecimal.ONE.add(parentalKinship).divide(BigDecimal.TWO);
+            BigDecimal parentalKinship = p == null || q == null ? BigDecimal.ZERO : coefficient(matrix, p, q);
+            row[i] = BigDecimal.ONE.add(parentalKinship).divide(BigDecimal.TWO);
+            matrix[i] = row;
         }
-        BigDecimal lower = matrix[index.get(a)][index.get(b)];
-        return new Estimate(lower, uncertainty.isEmpty() ? lower : BigDecimal.ONE,
-                uncertainty, reached.size(), maxGenerations);
+        return matrix;
+    }
+
+    private static BigDecimal coefficient(BigDecimal[][] matrix, int a, int b) {
+        return matrix[Math.max(a, b)][Math.min(a, b)];
     }
 
     private static List<UUID> parents(PedigreeEntry entry) {
