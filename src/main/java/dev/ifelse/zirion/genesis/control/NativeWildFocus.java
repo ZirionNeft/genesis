@@ -68,13 +68,15 @@ final class NativeWildFocus {
         }
 
         RegistryFingerprint check(Ref<EntityStore> ref, NPCComponent npc, Store<EntityStore> store) {
-            var qualified = roles.get(npc.getRoleName());
+            var roleName = npc.getRoleName();
+            if (roleName == null) return null;
+            var qualified = roles.get(roleName);
             if (qualified == null || !qualified.current() || !template.current()
-                    || ("Wolf_White".equals(npc.getRoleName()) && !roles.get("Wolf_Black").current())
+                    || ("Wolf_White".equals(roleName) && !roles.get("Wolf_Black").current())
                     || qualified.info().getIndex() != npc.getRoleIndex()) return null;
             var model = store.getComponent(ref, ModelComponent.getComponentType());
             var role = npc.getRole();
-            return model != null && model.getModel() != null && npc.getRoleName().equals(model.getModel().getModelAssetId())
+            return model != null && model.getModel() != null && roleName.equals(model.getModel().getModelAssetId())
                     && role != null && role.getRootInstruction() != null && !role.isRoleChangeRequested()
                     ? qualified.fingerprint() : null;
         }

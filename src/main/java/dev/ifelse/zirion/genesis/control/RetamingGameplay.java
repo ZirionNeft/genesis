@@ -153,7 +153,7 @@ final class RetamingGameplay {
         var request = attempt.request;
         var state = permit.state();
         var previous = state.session();
-        var config = control.wildConfiguration(permit);
+        var config = control.admittedConfiguration(permit);
         boolean attach = previous != null && previous.snapshot().retryAt().isEmpty();
         boolean retainedRetry = previous != null && previous.snapshot().state().outcome() == TamingResolver.Outcome.INTERRUPTED
                 && actor.getUuid().equals(previous.snapshot().actorId());
