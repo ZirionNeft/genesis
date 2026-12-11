@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.codec.ExtraInfo;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent.Hotbar;
@@ -16,9 +17,9 @@ record WolfFood(Hotbar hotbar, short slot, ItemStack stack) {
         var inventory = hotbar.getInventory();
         if (slot < 0 || slot >= inventory.getCapacity()) return null;
         var stack = inventory.getItemStack(slot);
-        return !ItemStack.isEmpty(stack) && stack.isValid()
-                && (stack.getMetadata() == null || stack.getMetadata().isEmpty())
-                ? new WolfFood(hotbar, slot, stack) : null;
+        if (ItemStack.isEmpty(stack) || !stack.isValid()) return null;
+        var metadata = ItemStack.CODEC.encode(stack, new ExtraInfo()).getDocument("Metadata", null);
+        return metadata == null || metadata.isEmpty() ? new WolfFood(hotbar, slot, stack) : null;
     }
 
     /** Runs on the player's world thread after a new admission and exact inventory check. */

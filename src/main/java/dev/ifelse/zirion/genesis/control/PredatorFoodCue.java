@@ -15,7 +15,6 @@ import com.hypixel.hytale.protocol.AnimationSlot;
 import com.hypixel.hytale.server.core.asset.type.attitude.Attitude;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.ActiveAnimationComponent;
-import com.hypixel.hytale.server.npc.animations.NPCAnimationSlot;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
 import com.hypixel.hytale.server.core.modules.interaction.event.InteractionChainStartEvent;
@@ -58,7 +57,6 @@ final class PredatorFoodCue {
     private static final long CLAIM_NANOS = Duration.ofMillis(500).toNanos();
     private static final long TIRED_REFRESH_NANOS = Duration.ofSeconds(3).toNanos();
     private static final long WAKE_RETRY_NANOS = Duration.ofSeconds(2).toNanos();
-    private static final AnimationSlot STATUS = NPCAnimationSlot.Status.getMappedSlot();
     private static final Set<String> SLEEP_STATUS = Set.of("Sleep", "Laydown", "Wake");
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
@@ -589,8 +587,8 @@ final class PredatorFoodCue {
         var entity = store.getComponent(target, NPCComponent.getComponentType());
         var active = store.getComponent(target, ActiveAnimationComponent.getComponentType());
         if (entity == null || active == null) return;
-        var current = active.getActiveAnimations()[STATUS.ordinal()];
-        if (sleepStatus(current)) entity.playAnimation(target, STATUS, null, store);
+        var current = active.getActiveAnimations()[AnimationSlot.Status.ordinal()];
+        if (sleepStatus(current)) entity.playAnimation(target, AnimationSlot.Status, null, store);
     }
 
     private synchronized Signal signal(Ref<EntityStore> npc, Ref<EntityStore> player) {
