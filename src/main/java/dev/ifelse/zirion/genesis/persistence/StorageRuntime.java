@@ -46,23 +46,51 @@ public final class StorageRuntime {
     private StorageRuntime() {}
     public static StorageRuntime start(Path directory, ServerConfig.Storage config, Duration busyTimeout) {
         var runtime = new StorageRuntime();
-        runtime.lifecycle.execute(() -> {
-            try {
-                runtime.initialize(directory,config,busyTimeout);
-                synchronized(runtime) {
-                    if(runtime.state==State.OPENING) { runtime.state=State.READY; runtime.ready.complete(runtime.ledger.storeId()); }
-                    else {
-                        runtime.ready.completeExceptionally(new IllegalStateException("Storage closing"));
-                    }
-                }
-            } catch(Throwable failure) {
-                synchronized(runtime) { if(runtime.state==State.OPENING)runtime.state=State.FAILED; runtime.ready.completeExceptionally(failure); }
-                if(runtime.state!=State.CLOSING)runtime.releaseLock();
-            }
-        });
+        runtime.lifecycle.execute(() -> runtime.open(directory, config, busyTimeout));
         return runtime;
     }
-    public synchronized State state() { return state; }
+
+    private void open(Path directory, ServerConfig.Storage config, Duration busyTimeout) {
+        UUID identity;
+        try {
+            initialize(directory, config, busyTimeout);
+            identity = ledger.storeId();
+        } catch (Throwable failure) {
+            failOpen(failure);
+            return;
+        }
+        boolean opened;
+        synchronized (this) {
+            opened = state == State.OPENING;
+            if (opened) state = State.READY;
+        }
+        if (opened) {
+            ready.complete(identity);
+        } else {
+            ready.completeExceptionally(new IllegalStateException("Storage closing"));
+        }
+    }
+
+    private void failOpen(Throwable failure) {
+        boolean cleanUp;
+        synchronized (this) {
+            cleanUp = state == State.OPENING;
+            if (cleanUp) state = State.FAILED;
+        }
+        if (cleanUp) {
+            try {
+                closeResources();
+            } catch (Throwable cleanupFailure) {
+                if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
+            } finally {
+                codecs.shutdown();
+            }
+        }
+        // When startup owns cleanup, callers can retry from the failure handler.
+        ready.completeExceptionally(failure);
+    }
+
+    public State state() { return state; }
     public ServerConfig.Provider provider() { return provider; }
     public CompletableFuture<UUID> ready() { return ready.copy(); }
     /** Runtime-facing handle: every continuation is admitted and drained by the plugin lifecycle. */
@@ -120,21 +148,31 @@ public final class StorageRuntime {
         return actual.copy(); // Cancellation of a caller's view must not hide accepted work from shutdown.
     }
     public synchronized CompletableFuture<Void> closeAsync() {
-        if(closing!=null)return closing.copy();
-        state=State.CLOSING; closing=new CompletableFuture<>();
-        var drain=CompletableFuture.allOf(accepted.stream().map(f->f.handle((v,e)->null)).toArray(CompletableFuture[]::new));
-        lifecycle.execute(()->{
-            Throwable error=null;
-            try { drain.join(); if(ledger!=null)ledger.closeAsync().join(); }
-            catch(Throwable failure){error=failure;}
-            finally { codecs.shutdown(); releaseLock(); synchronized(this){state=State.CLOSED;} }
-            if(error==null) {
-                closing.complete(null);
-            } else {
-                closing.completeExceptionally(error);
-            }
-        });
-        lifecycle.shutdown(); return closing.copy();
+        if (closing != null) return closing.copy();
+        state = State.CLOSING;
+        closing = new CompletableFuture<>();
+        var drain = CompletableFuture.allOf(accepted.toArray(CompletableFuture[]::new)).handle((value, failure) -> null);
+        lifecycle.execute(() -> finishClose(drain));
+        lifecycle.shutdown();
+        return closing.copy();
+    }
+
+    private void finishClose(CompletableFuture<?> drain) {
+        Throwable error = null;
+        try {
+            drain.join();
+            closeResources();
+        } catch (Throwable failure) {
+            error = failure;
+        } finally {
+            codecs.shutdown();
+            state = State.CLOSED;
+        }
+        if (error == null) {
+            closing.complete(null);
+        } else {
+            closing.completeExceptionally(error);
+        }
     }
     private void initialize(Path directory,ServerConfig.Storage config,Duration busyTimeout) throws Exception {
         if(config.provider()==ServerConfig.Provider.POSTGRESQL)throw new IOException("Configured provider unavailable; no fallback");
@@ -233,10 +271,13 @@ public final class StorageRuntime {
         }
     }
     static void syncDirectory(Path path)throws IOException {try(var channel=FileChannel.open(path,StandardOpenOption.READ)){channel.force(true);}}
-    private void releaseLock() {
-        try { if(ledger!=null)ledger.closeAsync().join(); }
-        catch(Throwable ignored) { }
-        try { if(lock!=null && lock.isValid())lock.release(); } catch(IOException ignored) { }
-        try { if(lockChannel!=null)lockChannel.close(); } catch(IOException ignored) { }
+    private void closeResources() throws IOException {
+        try (var _ = lockChannel; var _ = lock) {
+            if (ledger != null) ledger.closeAsync().join();
+        } finally {
+            ledger = null;
+            lock = null;
+            lockChannel = null;
+        }
     }
 }
