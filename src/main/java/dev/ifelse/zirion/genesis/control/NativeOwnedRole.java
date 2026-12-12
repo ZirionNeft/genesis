@@ -82,24 +82,25 @@ final class NativeOwnedRole {
         var model = store.getComponent(ref, ModelComponent.getComponentType());
         var marked = store.getComponent(ref, MarkedEntitySupport.getComponentType());
         int slot = ReleasedWolfContact.targetSlot(marked);
+        int followSlot = ReleasedWolfContact.targetSlot(marked, PetMovementCommand.FOLLOW_SLOT);
         if (model == null || model.getModel() == null || !binding.source().equals(model.getModel().getModelAssetId())
-                || slot < 0 || marked.isRebindSlot(slot)) return null;
+                || slot < 0 || marked.isRebindSlot(slot) || followSlot < 0 || marked.isRebindSlot(followSlot)) return null;
         return FINGERPRINTS.get(binding);
     }
 
     private static Map<ControlRoleBinding, RegistryFingerprint> fingerprints() {
         var fingerprints = new EnumMap<ControlRoleBinding, RegistryFingerprint>(ControlRoleBinding.class);
         fingerprints.put(ControlRoleBinding.WOLF_BLACK, fingerprint("released_wolf_black",
-                "e27793ccbf6d57e09628b48bb86664226ebf9fb267bd263eae19b3e70bf4effa"));
+                "c296e0324dd444b33eb63a822629121d58e07dd5de2a2d32643470de7d62fd98"));
         fingerprints.put(ControlRoleBinding.WOLF_WHITE, fingerprint("released_wolf_white",
-                "3deccd9634dbf86789b23c6d1dfa5c9a6283cd65af5ac96ad0eb8ac037da3b65"));
+                "1b8898bd3705aeee0571aff0a0866c0660bf49562e0855e382d2c53497087c7f"));
         fingerprints.put(ControlRoleBinding.FOX, fingerprint("released_fox",
-                "b01687e1ee0171ce222d1efaf51ad7437f47ce44e0e656d4977a7fb800699a24"));
+                "62341e9d905dcdd5dedd5c515dee6abef7c7f5f3fd3313d317a60dafbd86b89d"));
         return Map.copyOf(fingerprints);
     }
 
     private static RegistryFingerprint fingerprint(String id, String sha256) {
-        return new RegistryFingerprint(new RulesetVersion(ContentId.parse("genesis:" + id), 1), sha256);
+        return new RegistryFingerprint(new RulesetVersion(ContentId.parse("genesis:" + id), 2), sha256);
     }
 
     private static String sha256(byte[] bytes) throws Exception {

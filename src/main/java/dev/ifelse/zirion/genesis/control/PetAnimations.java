@@ -145,7 +145,7 @@ final class PetAnimations implements AutoCloseable {
                 return;
             }
             var admission = prepared.orElseThrow();
-            if (!control.canContinuePetCare(owner, target, store, admission.backend())) return;
+            if (!control.isCurrentPet(owner, target, store, admission.backend())) return;
             var remaining = admission.start().cooldown();
             if (!remaining.isZero()) {
                 tell(actor, Message.translation("server.genesis.emote.petCooldown").param("seconds", remaining.toSeconds()
@@ -185,7 +185,7 @@ final class PetAnimations implements AutoCloseable {
     private void checkCare(Ref<EntityStore> player, Care care, Store<EntityStore> store) {
         if (caring.get(player) != care) return;
         if (!canKeepPetting(care.actor, player, care.target, store)
-                || !control.canContinuePetCare(care.owner, care.target, store, care.admission.backend())) {
+                || !control.isCurrentPet(care.owner, care.target, store, care.admission.backend())) {
             stop(player, store);
             return;
         }

@@ -96,6 +96,13 @@ genesis.emote.tired = Зверь устал от приручения. Дайт�
 genesis.emote.unavailable = Сейчас это действие недоступно.
 genesis.emote.unverified = Не удалось подтвердить состояние зверя для приручения. Это не признак усталости; повторите осмотр или обратитесь к администратору.
 
+genesis.petMove.description = Дать своему питомцу Genesis команду движения
+genesis.petMove.action = Рядом или ждать
+genesis.petMove.usage = Для активного питомца используй /genesispet follow или /genesispet stay.
+genesis.petMove.denied = Команду можно дать только своему активному питомцу Genesis в этом мире.
+genesis.petMove.following = Питомец пойдёт за тобой, если сможет найти путь.
+genesis.petMove.staying = Питомец останется на месте.
+
 genesis.scan.description = Исследовать гены своего существа Genesis
 genesis.scan.action = Начать или отменить анализ, открыть карточку, отфильтровать или экспортировать
 genesis.scan.usage = Используйте /genesisscan start, cancel, card, export или filter --gene <ген>.

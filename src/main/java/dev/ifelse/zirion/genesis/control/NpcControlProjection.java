@@ -54,10 +54,13 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
             Thread.ofPlatform().daemon().name("genesis-control-outbox").factory());
     private final AtomicBoolean polling = new AtomicBoolean();
     private final Map<Ref<EntityStore>, Attachment> attachments = new ConcurrentHashMap<>();
+    private final Map<PlayerPets, Set<Ref<EntityStore>>> petsByPlayer = new ConcurrentHashMap<>();
     private final Queue<Runnable> hydration = new ConcurrentLinkedQueue<>();
     private final Set<Ref<EntityStore>> confirmedDeaths = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private volatile boolean closed;
     private long cursor;
+
+    private record PlayerPets(UUID owner, Store<EntityStore> world) {}
 
     /** Accessed only by the target world thread after insertion. */
     private static final class Attachment {
@@ -115,6 +118,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
         if (uuid == null || !confirmedDeaths.add(ref)) return;
         authority.forgetWildObservation(ref);
+        authority.invalidatePetMovement(ref);
         var worldId = store.getExternalData().getWorld().getWorldConfig().getUuid();
         persistCandidateDeath(new NpcIdentity(NpcControlRuntime.PROVIDER, worldId, uuid.getUuid()));
     }
@@ -251,7 +255,10 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
 
     @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store, CommandBuffer<EntityStore> buffer) {
         authority.forgetWildObservation(ref);
+        authority.invalidatePetMovement(ref);
         if (store.getComponent(ref, DeathComponent.getComponentType()) != null) confirmDeath(ref, store);
+        var owner = store.getComponent(ref, type);
+        if (owner != null) unindexPet(ref, new PlayerPets(owner.owner(), store));
         if (attachments.remove(ref) != null) {
             var uuid = store.getComponent(ref, UUIDComponent.getComponentType());
             if (uuid != null) {
@@ -348,7 +355,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
 
         if (state.isEmpty()) {
             // A missing-row read that started before a commit must not undo a newer applied revision.
-            if (attachment.version == null) store.removeComponentIfExists(ref, type);
+            if (attachment.version == null) projectOwner(ref, store, null);
             return false;
         }
         var desired = state.orElseThrow();
@@ -360,28 +367,65 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         if (desired.claim().isPresent()) authority.invalidateFocus(npc, ref, "control claimed");
         var claim = desired.claim().filter(value -> value.controller().equals(WildAdoptionPolicy.GENESIS_CONTROLLER));
         if (claim.isEmpty()) {
+            authority.invalidatePetMovement(ref);
             // A previously confirmed Genesis role may need replay after loading an older native save.
             if (desired.roleInstalled() && !roles.reconcile(npc, desired.roleBinding().orElseThrow(),
                     ref, attachment.npc, store)) return false;
-            store.removeComponentIfExists(ref, type);
+            projectOwner(ref, store, null);
         } else {
             var owner = claim.orElseThrow().owner();
             var deployableType = DeployableComponent.getComponentType();
             if (owner.isEmpty() || attachment.npc.isReserved() || deployableType == null || store.getComponent(ref, deployableType) != null
                     || !NpcControlRuntime.nativeLinksClear(ref, store)
                     || authority.projectionConflicts(npc)) {
-                store.removeComponentIfExists(ref, type);
+                projectOwner(ref, store, null);
                 return false;
             }
             if (desired.roleBinding().isPresent() && !roles.reconcile(npc, desired.roleBinding().orElseThrow(),
                     ref, attachment.npc, store)) return false;
-            var projected = new GenesisNpcControl(npc, owner.orElseThrow(), desired.storeId(), desired.version());
-            if (!projected.equals(store.getComponent(ref, type))) store.putComponent(ref, type, projected);
+            projectOwner(ref, store, new GenesisNpcControl(npc, owner.orElseThrow(), desired.storeId(), desired.version()));
         }
         attachment.store = desired.storeId();
         attachment.version = desired.version();
         attachment.released = desired.claim().isEmpty() && desired.roleInstalled();
         return true;
+    }
+
+    private void projectOwner(Ref<EntityStore> ref, Store<EntityStore> store, GenesisNpcControl owner) {
+        var previous = store.getComponent(ref, type);
+        if (Objects.equals(previous, owner)) return;
+        authority.invalidatePetMovement(ref);
+        if (owner == null) {
+            store.removeComponentIfExists(ref, type);
+        } else {
+            store.putComponent(ref, type, owner);
+            petsByPlayer.computeIfAbsent(new PlayerPets(owner.owner(), store), ignored -> new HashSet<>()).add(ref);
+        }
+        if (previous != null && (owner == null || !previous.owner().equals(owner.owner()))) {
+            unindexPet(ref, new PlayerPets(previous.owner(), store));
+        }
+    }
+
+    private void unindexPet(Ref<EntityStore> ref, PlayerPets player) {
+        petsByPlayer.computeIfPresent(player, (ignored, pets) -> {
+            pets.remove(ref);
+            return pets.isEmpty() ? null : pets;
+        });
+    }
+
+    /** World thread. Until there is explicit selection, only an unambiguous active pet can receive orders. */
+    NpcControlRuntime.ActivePet activePet(UUID player, Store<EntityStore> store) {
+        var pets = petsByPlayer.get(new PlayerPets(player, store));
+        if (pets == null) return null;
+        NpcControlRuntime.ActivePet selected = null;
+        for (var ref : pets) {
+            var owner = projectedOwner(ref, store);
+            if (owner == null || !owner.owner().equals(player)
+                    || store.getComponent(ref, DeathComponent.getComponentType()) != null) continue;
+            if (selected != null) return null;
+            selected = new NpcControlRuntime.ActivePet(ref, owner);
+        }
+        return selected;
     }
 
     boolean hasAppliedRelease(NpcIdentity npc, Ref<EntityStore> target, NpcControlState release, Store<EntityStore> store) {
@@ -416,5 +460,6 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         hydration.clear();
         confirmedDeaths.clear();
         attachments.clear();
+        petsByPlayer.clear();
     }
 }

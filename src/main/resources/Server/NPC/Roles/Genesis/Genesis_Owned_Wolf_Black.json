@@ -20,6 +20,19 @@
       "HeadMotion": { "Type": "Watch" }
     },
     {
+      "Sensor": { "Type": "Target", "TargetSlot": "GenesisFollowOwner", "Range": 24 },
+      "BodyMotion": {
+        "Type": "Seek",
+        "RelativeSpeed": 1,
+        "SlowDownDistance": 4,
+        "StopDistance": 2.5,
+        "AbortDistance": 24,
+        "RecomputeDistance": 1.25,
+        "UsePathfinder": true,
+        "UseBestPath": false
+      }
+    },
+    {
       "Sensor": { "Type": "Any" },
       "BodyMotion": { "Type": "Nothing" }
     }
