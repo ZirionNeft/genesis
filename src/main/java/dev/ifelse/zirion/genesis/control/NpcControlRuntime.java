@@ -143,6 +143,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         var gameplay = new RetamingGameplay(this, releasedContact, storage, plugin.getLogger());
         wildObservation = new WildObservationCommand(this, storage, configuration);
         plugin.getCommandRegistry().registerCommand(wildObservation);
+        plugin.getEntityStoreRegistry().registerSystem(new WildObservationGlow(wildObservation));
         bushCamouflage = new BushCamouflage(plugin);
         petAnimations.install(plugin);
         tamingEmotes = new TamingEmotes(wildObservation, gameplay, petAnimations);

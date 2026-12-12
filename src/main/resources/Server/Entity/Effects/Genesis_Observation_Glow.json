@@ -1,0 +1,22 @@
+{
+  "ApplicationEffects": {
+    "ModelVFXId": "Genesis_Observation_Glow",
+    "Particles": [
+      {
+        "SystemId": "Genesis_Observation_Glint",
+        "TargetNodeName": "L-Arm",
+        "PositionOffset": { "X": 0.11, "Y": 0.04, "Z": 0.0 },
+        "ClearParticlesOnRemove": true
+      },
+      {
+        "SystemId": "Genesis_Observation_Glint",
+        "TargetNodeName": "R-Arm",
+        "PositionOffset": { "X": -0.11, "Y": 0.04, "Z": 0.0 },
+        "ClearParticlesOnRemove": true
+      }
+    ]
+  },
+  "OverlapBehavior": "Overwrite",
+  "Duration": 4.0,
+  "RemovalBehavior": "Duration"
+}

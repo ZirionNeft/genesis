@@ -70,7 +70,9 @@ final class WildObservationCommand extends AbstractPlayerCommand {
 
     private record Target(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                           Request request, ObservableCanid canid, ConfigurationRuntime.Snapshot config,
-                          StorageRuntime backend, boolean research) {}
+                          StorageRuntime backend, Progress progress) {
+        boolean research() { return progress == null; }
+    }
 
     // Fraction is accumulated only while actively observing; elapsed wall time between attempts is excluded.
     static final class Progress {
@@ -199,7 +201,8 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         }
         var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), id.getUuid());
         var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.OBSERVE);
-        var selection = new Target(actor, world, store, target, request, canid.orElseThrow(), config, backend, research);
+        var progress = research ? null : new Progress(System.nanoTime());
+        var selection = new Target(actor, world, store, target, request, canid.orElseThrow(), config, backend, progress);
         if (!eligibleWild(selection)) {
             report(feedback, "wildUnverified");
             return;
@@ -225,13 +228,12 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         }
         if (!research) {
             report(feedback, "started");
-            long now = System.nanoTime();
+            progress.lastSample = System.nanoTime();
             var saved = interrupted.remove(progressKey(selection));
             var clues = new ArrayList<>(List.of("species", "traits", "behaviour"));
             Collections.shuffle(clues);
-            var progress = new Progress(now);
             progress.resume(saved == null ? 0 : saved.fraction(), clues);
-            tick(feedback, selection, progress);
+            tick(feedback, selection);
             return;
         }
         prepareResearch(feedback, selection, action, filter);
@@ -246,8 +248,9 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         return Math.max(rules.observation().rangeBlocks(), NATIVE_ALERTED_RANGE + rules.taming().contactRange().floatValue());
     }
 
-    private void tick(Consumer<Message> feedback, Target target, Progress progress) {
+    private void tick(Consumer<Message> feedback, Target target) {
         if (!current(target)) return;
+        var progress = target.progress();
         if (!valid(target)) {
             if (progress.fraction > 0) {
                 if (interrupted.size() >= 4096) interrupted.entrySet().stream()
@@ -277,7 +280,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         }
         if (percent < 100) {
             try {
-                control.scheduleOnWorld(target.world(), () -> tick(feedback, target, progress), 250, TimeUnit.MILLISECONDS);
+                control.scheduleOnWorld(target.world(), () -> tick(feedback, target), 250, TimeUnit.MILLISECONDS);
             } catch (java.util.concurrent.RejectedExecutionException stopping) {
                 finish(feedback, target, "interrupted");
             }
@@ -452,6 +455,21 @@ final class WildObservationCommand extends AbstractPlayerCommand {
 
     private boolean current(Target target) {
         return active.get(target.actor().getUuid()) == target;
+    }
+
+    /** The visual follows saved progress and the completed admission, independently of the player's aim. */
+    boolean showProgress(UUID actor, UUID world, Ref<EntityStore> target, Store<EntityStore> store) {
+        var entity = store.getComponent(target, NPCComponent.getComponentType());
+        if (entity == null || ObservableCanid.forRole(entity.getRoleName()).isEmpty()) return false;
+        var id = store.getComponent(target, UUIDComponent.getComponentType());
+        if (id == null) return false;
+        var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world, id.getUuid());
+        var observation = active.get(actor);
+        boolean inProgress = observation != null && observation.target() == target
+                && observation.progress() != null && observation.progress().fraction > 0;
+        return (inProgress || interrupted.containsKey(new ProgressKey(actor, npc)) || control.hasFreshWildObservation(target, actor))
+                && store.getComponent(target, DeathComponent.getComponentType()) == null
+                && control.qualifiedWildRole(npc, target, entity, store);
     }
 
     private static void openCard(Target observation) {

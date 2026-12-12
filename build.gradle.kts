@@ -163,6 +163,16 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 check((data["duration"] as Number).toInt() > 0)
                 check((data["nodeAnimations"] as Map<*, *>).isNotEmpty())
             }
+            val observationGlow = readJson("Server/Entity/Effects/Genesis_Observation_Glow.json")
+            val observationVisuals = observationGlow["ApplicationEffects"] as Map<*, *>
+            readJson("Server/Entity/ModelVFX/${observationVisuals["ModelVFXId"]}.json")
+            for (particle in observationVisuals["Particles"] as List<*>) {
+                val systemId = (particle as Map<*, *>)["SystemId"]
+                val system = readJson("Server/Particles/Genesis/$systemId.particlesystem")
+                for (spawner in system["Spawners"] as List<*>) {
+                    readJson("Server/Particles/Genesis/${(spawner as Map<*, *>)["SpawnerId"]}.particlespawner")
+                }
+            }
             fun checkPetEmote(id: String, clip: String, looping: Boolean): Map<*, *> {
                 val emote = readJson("Server/Emote/$id.json")
                 val path = "Characters/Genesis/Animations/$clip.blockyanim"

@@ -1,0 +1,16 @@
+{
+  "SwitchTo": "PostColor",
+  "EffectDirection": "BottomUp",
+  "AnimationDuration": 2.0,
+  "AnimationRange": { "X": 0.1, "Y": 0.95 },
+  "LoopOption": "Loop",
+  "CurveType": "Linear",
+  "HighlightColor": "#83E5D2",
+  "HighlightThickness": 0.65,
+  "UseBloomOnHighlight": true,
+  "UseProgessiveHighlight": false,
+  "NoiseScale": { "X": 17.0, "Y": 32.0 },
+  "NoiseScrollSpeed": { "X": 0.0, "Y": 0.1 },
+  "PostColor": "#64C7B5",
+  "PostColorOpacity": 0.10
+}
