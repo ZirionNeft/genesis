@@ -5,11 +5,13 @@ import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.mutation.v2.MutationCatalog.Category;
+import dev.ifelse.zirion.genesis.core.progression.GrowthRules;
 
+import java.time.Duration;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.time.Duration;
 
 /** Validates supported rules identity, algorithm order and mirrors before publication. */
 final class GameplayRulesLoader {
@@ -107,18 +109,41 @@ final class GameplayRulesLoader {
                 scores.field("wrong").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
                 names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
-                 observationRules, scanRules, breedingRules, gentlePlay(rules.field("growth")), source);
+                observationRules, scanRules, breedingRules, growth(rules.field("growth")), source);
     }
 
-    private static GameplayRules.GentlePlay gentlePlay(JsonNode growth) {
-        var actions = growth.field("careActions").array().stream()
-                .filter(action -> action.field("id").string().equals("gentle_play")).toList();
-        growth.require(actions.size() == 1, "GAMEPLAY_CARE", "Expected one gentle_play action");
-        var action = actions.getFirst();
-        equal(action.field("need"), "comfort");
-        return new GameplayRules.GentlePlay(growth.field("initialNeeds").field("comfort").integer(),
-                action.field("delta").integer(), action.field("bond").integer(),
-                Duration.ofMinutes(growth.field("sameCareCooldownMinutes").integer()));
+    private static GrowthRules growth(JsonNode growth) {
+        var range = growth.field("needsRange");
+        range.require(range.array().stream().map(JsonNode::integer).toList().equals(List.of(0, 100)),
+                "GAMEPLAY_GROWTH", "Unsupported needs range");
+        var welfare = growth.field("welfareMultiplier");
+        welfare.require(welfare.string().equals("0.90+0.001*mean(satiety,comfort,rest)"),
+                "GAMEPLAY_GROWTH", "Unsupported welfare formula");
+        var bonus = growth.field("stageMilestoneBonus");
+        bonus.require(bonus.string().equals("0.05 for each distinct care milestone, cap 0.25"),
+                "GAMEPLAY_GROWTH", "Unsupported care bonus formula");
+        var actions = growth.field("careActions");
+        var entries = actions.array();
+        var care = new EnumMap<GrowthRules.Action, GrowthRules.Care>(GrowthRules.Action.class);
+        actions.require(entries.size() == GrowthRules.Action.values().length, "GAMEPLAY_CARE", "Expected five care actions");
+        for (var action : GrowthRules.Action.values()) {
+            var matches = entries.stream().filter(entry -> entry.field("id").string().equals(action.id())).toList();
+            actions.require(matches.size() == 1, "GAMEPLAY_CARE", "Expected one care action " + action.id());
+            var match = matches.getFirst();
+            var need = match.field("need");
+            need.require(action.need() == null ? need.value().isJsonNull()
+                            : need.string().equals(action.need().name().toLowerCase(Locale.ROOT)),
+                    "GAMEPLAY_CARE", "Care action affects the wrong need");
+            care.put(action, new GrowthRules.Care(match.field("delta").integer(), match.field("bond").integer()));
+        }
+        return new GrowthRules(needs(growth.field("initialNeeds")), needs(growth.field("needDecayPer10ActiveMinutes")),
+                care, Duration.ofMinutes(growth.field("sameCareCooldownMinutes").integer()));
+    }
+
+    private static GrowthRules.Needs needs(JsonNode values) {
+        values.keys(Set.of("satiety", "comfort", "rest"), "GAMEPLAY_GROWTH");
+        return new GrowthRules.Needs(values.field("satiety").integer(), values.field("comfort").integer(),
+                values.field("rest").integer());
     }
 
     private static JsonNode at(JsonNode node, String path) {

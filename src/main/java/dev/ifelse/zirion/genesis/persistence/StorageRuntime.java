@@ -2,6 +2,7 @@ package dev.ifelse.zirion.genesis.persistence;
 
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.persistence.breeding.BreedingRepository;
+import dev.ifelse.zirion.genesis.persistence.progression.GrowthRepository;
 import dev.ifelse.zirion.genesis.persistence.hytale.HytaleLedger;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
@@ -43,6 +44,7 @@ public final class StorageRuntime {
     private volatile ServerConfig.Provider provider;
     private TamingRepository repository;
     private BreedingRepository breedingRepository;
+    private GrowthRepository growthRepository;
     private GentlePlayRepository gentlePlayRepository;
     private static Thread daemon(Runnable r,String name) { var thread=new Thread(r,name); thread.setDaemon(true); return thread; }
     private StorageRuntime() {}
@@ -131,6 +133,11 @@ public final class StorageRuntime {
     public <T> CompletableFuture<T> useBreeding(Function<BreedingRepository, CompletableFuture<T>> work) {
         Objects.requireNonNull(work);
         return submit(() -> work.apply(breedingRepository));
+    }
+
+    public <T> CompletableFuture<T> useGrowth(Function<GrowthRepository, CompletableFuture<T>> work) {
+        Objects.requireNonNull(work);
+        return submit(() -> work.apply(growthRepository));
     }
 
     public <T> CompletableFuture<T> useGentlePlay(Function<GentlePlayRepository, CompletableFuture<T>> work) {
@@ -225,6 +232,7 @@ public final class StorageRuntime {
         }
         repository=TamingRepository.openRuntime(ledger,codecs).get();
         breedingRepository = new BreedingRepository(ledger, codecs, Clock.systemUTC());
+        growthRepository = new GrowthRepository(ledger, codecs);
         gentlePlayRepository = new GentlePlayRepository(ledger, repository, codecs, Clock.systemUTC());
     }
 
