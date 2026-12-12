@@ -1,0 +1,7 @@
+{
+  "LifeSpan": 1.0,
+  "BoundingRadius": 1.0,
+  "Spawners": [
+    { "SpawnerId": "Genesis_Observation_Glint" }
+  ]
+}
