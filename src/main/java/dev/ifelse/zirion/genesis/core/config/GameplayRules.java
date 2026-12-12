@@ -4,6 +4,7 @@ import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.mutation.v2.MutationCatalog.Category;
 import dev.ifelse.zirion.genesis.core.progression.GrowthRules;
+import dev.ifelse.zirion.genesis.core.progression.TrainingRules;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules;
 
 import java.util.List;
@@ -13,7 +14,7 @@ import java.time.Duration;
 /** Pinned normative source and the rules currently used by the implementation. */
 public record GameplayRules(RulesetVersion reference, String sha256, List<Category> mutationOrder, TamingRules taming,
                             Observation observation, GeneticScan geneticScan, Breeding breeding, GrowthRules growth,
-                            ImmutableBytes source) {
+                            TrainingRules training, ImmutableBytes source) {
     public record GentlePlay(int initialComfort, int comfort, int bond, Duration cooldown) {
         public GentlePlay {
             if (initialComfort < 0 || initialComfort > 100 || comfort <= 0 || comfort > 100 || bond < 0 || bond > 100
@@ -48,7 +49,7 @@ public record GameplayRules(RulesetVersion reference, String sha256, List<Catego
     public GameplayRules {
         Objects.requireNonNull(reference); Objects.requireNonNull(sha256); Objects.requireNonNull(source); Objects.requireNonNull(taming);
         Objects.requireNonNull(observation); Objects.requireNonNull(geneticScan); Objects.requireNonNull(breeding);
-        Objects.requireNonNull(growth);
+        Objects.requireNonNull(growth); Objects.requireNonNull(training);
         mutationOrder = List.copyOf(mutationOrder);
         if (!mutationOrder.equals(List.of(Category.MAGICAL, Category.PHYSIOLOGICAL, Category.BEHAVIORAL, Category.COSMETIC))) {
             throw new IllegalArgumentException("Unsupported gameplay mutation order");

@@ -3,19 +3,22 @@ package dev.ifelse.zirion.genesis.config;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
 import dev.ifelse.zirion.genesis.core.mutation.v2.MutationCatalog.Category;
 import dev.ifelse.zirion.genesis.core.progression.GrowthRules;
+import dev.ifelse.zirion.genesis.core.progression.TrainingRules;
 
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 /** Validates supported rules identity, algorithm order and mirrors before publication. */
 final class GameplayRulesLoader {
-    static GameplayRules load(JsonNode rules, ServerConfig config, JsonNode configSource, ImmutableBytes source) {
+    static GameplayRules load(JsonNode rules, JsonNode content, ServerConfig config, JsonNode configSource, ImmutableBytes source) {
         var pin = config.gameplayRules();
         rules.require(pin.id().toString().equals("genesis:gameplay_rules") && pin.version() == 1,
                 "GAMEPLAY_VERSION", "Unsupported gameplay rules reference");
@@ -109,7 +112,7 @@ final class GameplayRulesLoader {
                 scores.field("wrong").integer());
         return new GameplayRules(new RulesetVersion(pin.id(), pin.version()), pin.sha256(),
                 names.stream().map(name -> Category.valueOf(name.toUpperCase(Locale.ROOT))).toList(), TamingRulesLoader.load(taming),
-                observationRules, scanRules, breedingRules, growth(rules.field("growth")), source);
+                observationRules, scanRules, breedingRules, growth(rules.field("growth")), training(rules.field("xp"), content), source);
     }
 
     private static GrowthRules growth(JsonNode growth) {
@@ -144,6 +147,25 @@ final class GameplayRulesLoader {
         values.keys(Set.of("satiety", "comfort", "rest"), "GAMEPLAY_GROWTH");
         return new GrowthRules.Needs(values.field("satiety").integer(), values.field("comfort").integer(),
                 values.field("rest").integer());
+    }
+
+    private static TrainingRules training(JsonNode xp, JsonNode content) {
+        xp.require(xp.field("eventIdDeduplication").bool() && !xp.field("passiveXp").bool() && !xp.field("globalDailyCap").bool(),
+                "GAMEPLAY_XP", "Unsupported experience policy");
+        var repeatable = xp.field("repeatableActions");
+        var actions = new EnumMap<TrainingRules.Action, Integer>(TrainingRules.Action.class);
+        for (var action : TrainingRules.Action.values()) actions.put(action, repeatable.field(action.key()).integer());
+        repeatable.require(repeatable.object().size() == actions.size(), "GAMEPLAY_XP", "Unknown repeatable training action");
+        var missions = new HashMap<ContentId, Integer>();
+        for (var mission : content.field("trainingMissions").array()) {
+            missions.put(mission.field("id").id(), mission.field("xp").integer());
+        }
+        var total = xp.field("missionXpTotal");
+        total.require(missions.values().stream().mapToLong(Integer::longValue).sum() == total.integer(),
+                "GAMEPLAY_XP", "Mission rewards do not add up to the pinned total");
+        var bond = xp.field("bondEvents");
+        return new TrainingRules(missions, actions, bond.field("firstMissionCompletion").integer(),
+                bond.field("successfulAdventure").integer(), xp.field("veteran").field("needsDistinctAchievements").integer());
     }
 
     private static JsonNode at(JsonNode node, String path) {

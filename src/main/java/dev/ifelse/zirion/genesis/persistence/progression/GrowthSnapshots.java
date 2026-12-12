@@ -66,6 +66,12 @@ final class GrowthSnapshots {
         return new ImmutableBytes(JSON.toJson(value).getBytes(StandardCharsets.UTF_8));
     }
 
+    static <T> T canonical(ImmutableBytes payload, Class<T> type) {
+        var value = JSON.fromJson(new String(payload.copy(), StandardCharsets.UTF_8), type);
+        if (value == null || !bytes(value).equals(payload)) throw new IllegalArgumentException("Invalid progression snapshot");
+        return value;
+    }
+
     private static void checkWork(BigDecimal work) {
         if (work == null || work.precision() > MAX_WORK_DIGITS || Math.abs((long) work.scale()) > MAX_WORK_DIGITS) {
             throw new IllegalArgumentException("Invalid growth work encoding");
