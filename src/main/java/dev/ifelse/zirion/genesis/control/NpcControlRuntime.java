@@ -7,6 +7,7 @@ import com.hypixel.hytale.builtin.mounts.MountPlugin;
 import com.hypixel.hytale.builtin.mounts.MountedByComponent;
 import com.hypixel.hytale.builtin.mounts.NPCMountComponent;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import com.hypixel.hytale.server.core.universe.world.storage.provider.IndexedStorageChunkStorageProvider.IndexedStorageChunkSaver;
@@ -77,6 +78,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private BushCamouflage bushCamouflage;
     private NativeFoodPersistence nativeFood;
     private OwnedScanCommand ownedScan;
+    private PetMovementCommand petMovement;
     private WildObservationCommand wildObservation;
     private com.hypixel.hytale.server.core.task.TaskRegistry tasks;
     private volatile Map<String, NativeOwnedRole> ownedBindings = Map.of();
@@ -155,6 +157,8 @@ public final class NpcControlRuntime implements AutoCloseable {
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay, true));
         ownedScan = new OwnedScanCommand(this, projection, storage, configuration);
         plugin.getCommandRegistry().registerCommand(ownedScan);
+        petMovement = new PetMovementCommand(this, storage);
+        plugin.getCommandRegistry().registerCommand(petMovement);
         NativeWildOrigins.install(plugin,this,storage);
         if (Boolean.getBoolean("genesis.compatibilityProbe")) {
             plugin.getCommandRegistry().registerCommand(new ContactCheckCommand(this, plugin.getLogger()));
@@ -173,6 +177,16 @@ public final class NpcControlRuntime implements AutoCloseable {
         return closed || projection == null ? null : projection.projectedOwner(target, store);
     }
 
+    record ActivePet(Ref<EntityStore> target, GenesisNpcControl owner) {}
+
+    ActivePet activePet(PlayerRef actor, Store<EntityStore> store) {
+        var player = actor.getReference();
+        if (closed || projection == null || player == null || !player.isValid() || player.getStore() != store
+                || store.getComponent(player, PlayerRef.getComponentType()) != actor
+                || store.getComponent(player, DeathComponent.getComponentType()) != null) return null;
+        return projection.activePet(actor.getUuid(), store);
+    }
+
     record PetCare(StorageRuntime backend, GentlePlayRepository.Start start) {}
 
     CompletableFuture<Optional<PetCare>> preparePetCare(GenesisNpcControl owner, Ref<EntityStore> target, Store<EntityStore> store) {
@@ -187,7 +201,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         });
     }
 
-    boolean canContinuePetCare(GenesisNpcControl owner, Ref<EntityStore> target, Store<EntityStore> store, StorageRuntime backend) {
+    boolean isCurrentPet(GenesisNpcControl owner, Ref<EntityStore> target, Store<EntityStore> store, StorageRuntime backend) {
         var deployable = DeployableComponent.getComponentType();
         if (storage.get() != backend || backend.state() != StorageRuntime.State.READY
                 || !owner.equals(projectedPet(target, store)) || deployable == null
@@ -196,6 +210,10 @@ public final class NpcControlRuntime implements AutoCloseable {
         var binding = npc == null ? null : ControlRoleBinding.forControlled(npc.getRoleName());
         return binding != null && npc.getRole() != null && projection.qualifies(binding)
                 && roleCoverage(owner.npc()).isPresent();
+    }
+
+    void invalidatePetMovement(Ref<EntityStore> target) {
+        if (petMovement != null) petMovement.invalidate(target);
     }
 
     CompletableFuture<Boolean> verifyPetOwner(GenesisNpcControl expected, Ref<EntityStore> target, Store<EntityStore> store) {
@@ -931,6 +949,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         if (bushCamouflage != null) bushCamouflage.close();
         if (predatorFoodCue != null) predatorFoodCue.close();
         if (ownedScan != null) ownedScan.close();
+        if (petMovement != null) petMovement.close();
         if (wildObservation != null) wildObservation.close();
         if (releasedContact != null) releasedContact.shutdown();
         if (projection != null) projection.close();

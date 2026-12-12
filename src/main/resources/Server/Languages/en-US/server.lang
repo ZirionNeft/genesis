@@ -96,6 +96,13 @@ genesis.emote.tired = The animal is tired of taming. Give it time to recover.
 genesis.emote.unavailable = That action is unavailable right now.
 genesis.emote.unverified = The animal's taming state could not be verified. This is not fatigue; observe it again or contact an administrator.
 
+genesis.petMove.description = Give your Genesis companion a movement order
+genesis.petMove.action = Follow or stay
+genesis.petMove.usage = Use /genesispet follow or /genesispet stay to command your active companion.
+genesis.petMove.denied = You can only give orders to your active Genesis companion in this world.
+genesis.petMove.following = Your companion will follow you where it can walk.
+genesis.petMove.staying = Your companion will stay here.
+
 genesis.scan.description = Scan the genes of your Genesis companion
 genesis.scan.action = Scan, cancel, view, filter or export
 genesis.scan.usage = Use /genesisscan start, cancel, card, export, or filter --gene <gene>.

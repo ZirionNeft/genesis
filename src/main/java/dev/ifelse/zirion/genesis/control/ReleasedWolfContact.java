@@ -166,9 +166,13 @@ final class ReleasedWolfContact {
     }
 
     static int targetSlot(MarkedEntitySupport marked) {
+        return targetSlot(marked, SLOT);
+    }
+
+    static int targetSlot(MarkedEntitySupport marked, String name) {
         if (marked == null) return -1;
         for (int slot = 0; slot < marked.getMarkedEntitySlotCount(); slot++) {
-            if (SLOT.equals(marked.getSlotName(slot))) return slot;
+            if (name.equals(marked.getSlotName(slot))) return slot;
         }
         return -1;
     }
