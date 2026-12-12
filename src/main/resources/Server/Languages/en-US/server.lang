@@ -103,6 +103,15 @@ genesis.petMove.denied = You can only give orders to your active Genesis compani
 genesis.petMove.following = Your companion will follow you where it can walk.
 genesis.petMove.staying = Your companion will stay here.
 
+genesis.petActions.title = Genesis Actions
+genesis.petActions.follow = Follow
+genesis.petActions.stay = Stay
+genesis.petActions.touch = Pet Gently
+genesis.petActions.card = Gene Card
+genesis.petActions.close = Close
+genesis.petActions.unavailable = Your active Genesis companion or this action is unavailable.
+genesis.petActions.requiresContact = Get close to your companion and look at it to pet it.
+
 genesis.scan.description = Scan the genes of your Genesis companion
 genesis.scan.action = Scan, cancel, view, filter or export
 genesis.scan.usage = Use /genesisscan start, cancel, card, export, or filter --gene <gene>.

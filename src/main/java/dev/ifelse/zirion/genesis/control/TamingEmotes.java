@@ -27,19 +27,21 @@ final class TamingEmotes implements AutoCloseable {
     private final WildObservationCommand observation;
     private final RetamingGameplay game;
     private final PetAnimations petAnimations;
+    private final PetActions petActions;
     private final Set<PlayerRef> queued = ConcurrentHashMap.newKeySet();
     private final PacketFilter filter;
     private volatile boolean closed;
 
-    TamingEmotes(WildObservationCommand observation, RetamingGameplay game, PetAnimations petAnimations) {
+    TamingEmotes(WildObservationCommand observation, RetamingGameplay game, PetAnimations petAnimations, PetActions petActions) {
         this.observation = observation;
         this.game = game;
         this.petAnimations = petAnimations;
+        this.petActions = petActions;
         filter = PacketAdapters.registerInbound((PlayerPacketFilter) this::receive);
     }
 
     enum Input {
-        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH, PET_LOOP;
+        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH, PET_LOOP, PET_ACTIONS;
 
         static Input forEmote(String id) {
             if (id == null) return null;
@@ -51,6 +53,7 @@ final class TamingEmotes implements AutoCloseable {
                 case "Genesis_Tame_Give_Space" -> GIVE_SPACE;
                 case "Genesis_Tame_Gentle_Touch" -> GENTLE_TOUCH;
                 case PetAnimations.LOOP_EMOTE -> PET_LOOP;
+                case PetActions.EMOTE -> PET_ACTIONS;
                 default -> null;
             };
         }
@@ -103,6 +106,10 @@ final class TamingEmotes implements AutoCloseable {
                 () -> notify(actor, Message.translation(KEY + "unavailable")))) return;
 
         petAnimations.stop(ref, store);
+        if (input == Input.PET_ACTIONS) {
+            petActions.open(actor, ref, store, world, message -> notify(actor, message));
+            return;
+        }
         String permission = input == Input.OBSERVE ? WildObservationCommand.PERMISSION : HytaleContactAuthorization.PERMISSION;
         if (!actor.hasPermission(permission, false)) {
             notify(actor, Message.translation(KEY + "unavailable"));

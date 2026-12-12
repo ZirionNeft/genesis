@@ -103,6 +103,15 @@ genesis.petMove.denied = Команду можно дать только сво�
 genesis.petMove.following = Питомец пойдёт за тобой, если сможет найти путь.
 genesis.petMove.staying = Питомец останется на месте.
 
+genesis.petActions.title = Действия Genesis
+genesis.petActions.follow = Рядом
+genesis.petActions.stay = Ждать
+genesis.petActions.touch = Погладить
+genesis.petActions.card = Карточка
+genesis.petActions.close = Закрыть
+genesis.petActions.unavailable = Активный питомец Genesis или выбранное действие недоступны.
+genesis.petActions.requiresContact = Подойди к питомцу и посмотри на него, чтобы погладить.
+
 genesis.scan.description = Исследовать гены своего существа Genesis
 genesis.scan.action = Начать или отменить анализ, открыть карточку, отфильтровать или экспортировать
 genesis.scan.usage = Используйте /genesisscan start, cancel, card, export или filter --gene <ген>.

@@ -48,7 +48,7 @@ import java.util.function.Function;
 
 /** Timed scan of an already adopted NPC. No client-supplied subject, genes or timestamps. */
 final class OwnedScanCommand extends AbstractPlayerCommand {
-    private static final String PERMISSION = "genesis.research.scan";
+    static final String PERMISSION = "genesis.research.scan";
     private final NpcControlRuntime control;
     private final NpcControlProjection projection;
     private final Supplier<StorageRuntime> storage;
@@ -60,7 +60,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
 
     private record Pet(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target,
                         Request request, ConfigurationRuntime.Snapshot configuration, StorageRuntime storage,
-                        StateVersion external, double range) {}
+                        StateVersion external, double range, NpcControlRuntime.ActivePet activePet) {}
     private record Scan(Pet pet, AtomicBoolean committing) {}
     private record Target(StoredCandidate candidate, NpcControlState ownership) {
         GenesisBlueprint blueprint() {
@@ -89,8 +89,8 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                                      PlayerRef actor, World world) {
         switch (action.get(context).toLowerCase(java.util.Locale.ROOT)) {
             case "start" -> start(context, select(actor, world, store));
-            case "card" -> readTarget(context, select(actor, world, store), Optional.empty(), false);
-            case "export" -> readTarget(context, select(actor, world, store), Optional.empty(), true);
+            case "card" -> readTarget(context::sendMessage, select(actor, world, store), Optional.empty(), false);
+            case "export" -> readTarget(context::sendMessage, select(actor, world, store), Optional.empty(), true);
             case "filter" -> {
                 GeneFilter filter;
                 try {
@@ -100,7 +100,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                     report(context, "usage");
                     return;
                 }
-                readTarget(context, select(actor, world, store), Optional.of(filter), false);
+                readTarget(context::sendMessage, select(actor, world, store), Optional.of(filter), false);
             }
             case "cancel" -> {
                 var scan = active.get(actor.getUuid());
@@ -117,13 +117,18 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     }
 
     private Pet select(PlayerRef actor, World world, Store<EntityStore> store) {
+        return select(actor, world, store, null);
+    }
+
+    private Pet select(PlayerRef actor, World world, Store<EntityStore> store, NpcControlRuntime.ActivePet selected) {
         var config = configuration.get();
         var backend = storage.get();
         if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) return null;
 
         double range = config.catalogs().gameplayRules().taming().contactRange().doubleValue();
-        var target = TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
-        if (target == null || !target.isValid() || store.getComponent(target, NPCComponent.getComponentType()) == null) return null;
+        var target = selected != null ? selected.target() : TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
+        if (target == null || !target.isValid() || target.getStore() != store
+                || store.getComponent(target, NPCComponent.getComponentType()) == null) return null;
 
         var uuid = store.getComponent(target, UUIDComponent.getComponentType());
         if (uuid == null) return null;
@@ -132,7 +137,7 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         if (external == null) return null;
 
         var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.ADOPT);
-        return new Pet(actor, world, store, target, request, config, backend, external, range);
+        return new Pet(actor, world, store, target, request, config, backend, external, range, selected);
     }
 
     private CompletableFuture<Target> loadTarget(Pet pet) {
@@ -196,37 +201,42 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 .whenCompleteAsync((revision, failure) -> {
                     if (!active.remove(pet.actor().getUuid(), scan) || !valid(pet, found.ownership())) return;
                     report(context, failure == null ? "complete" : "denied");
-                    if (failure == null) showCard(context, pet, found, Optional.empty());
+                    if (failure == null) showCard(context::sendMessage, pet, found, Optional.empty());
                 }, pet.world());
     }
 
-    private void readTarget(CommandContext context, Pet pet, Optional<GeneFilter> filter, boolean export) {
+    void openCard(Consumer<Message> feedback, PlayerRef actor, World world, Store<EntityStore> store,
+                  NpcControlRuntime.ActivePet selected) {
+        readTarget(feedback, select(actor, world, store, selected), Optional.empty(), false);
+    }
+
+    private void readTarget(Consumer<Message> feedback, Pet pet, Optional<GeneFilter> filter, boolean export) {
         if (pet == null) {
-            report(context, "denied");
+            report(feedback, "denied");
             return;
         }
         loadTarget(pet).whenCompleteAsync((found, failure) -> {
             if (failure != null || !canRead(pet, found)) {
-                report(context, "denied");
+                report(feedback, "denied");
                 return;
             }
             if (export) {
                 var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_FULL_CODE,
                         DisclosureAccess.Permission.EXPORT_OWN_CODE);
-                deliver(context, pet, found, repo -> repo.exportOwnCode(found.blueprint(), access), code -> {
+                deliver(feedback, pet, found, repo -> repo.exportOwnCode(found.blueprint(), access), code -> {
                     var ref = pet.actor().getReference();
                     var player = pet.store().getComponent(ref, Player.getComponentType());
                     if (player != null) player.getPageManager().openCustomPage(ref, pet.store(), new GenesisCodePage(pet.actor(), code));
                 });
             } else {
-                showCard(context, pet, found, filter);
+                showCard(feedback, pet, found, filter);
             }
         }, pet.world());
     }
 
-    private void showCard(CommandContext context, Pet pet, Target found, Optional<GeneFilter> filter) {
+    private void showCard(Consumer<Message> feedback, Pet pet, Target found, Optional<GeneFilter> filter) {
         var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_ANALYSIS);
-        deliver(context, pet, found, repo -> repo.analysis(found.blueprint(), access)
+        deliver(feedback, pet, found, repo -> repo.analysis(found.blueprint(), access)
                 .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
             var ref = pet.actor().getReference();
             var player = pet.store().getComponent(ref, Player.getComponentType());
@@ -236,14 +246,14 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         });
     }
 
-    private <T> void deliver(CommandContext context, Pet pet, Target found,
+    private <T> void deliver(Consumer<Message> feedback, Pet pet, Target found,
                              Function<KnowledgeRepository, CompletableFuture<T>> read, Consumer<T> send) {
         pet.storage().useKnowledge(pet.configuration().knowledgeService(), read)
                 .thenCompose(view -> pet.storage().use(repo -> repo.loadNpcControlState(pet.request().npc()))
                         .thenApply(current -> current.filter(found.ownership()::equals).map(ignored -> view)))
                 .whenCompleteAsync((view, failure) -> {
                     if (failure != null || view.isEmpty() || !valid(pet, found.ownership())) {
-                        report(context, "denied");
+                        report(feedback, "denied");
                         return;
                     }
                     send.accept(view.orElseThrow());
@@ -272,8 +282,9 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 || !projection.hasAppliedOwner(target, state, actor.getUuid(), store)
                 || control.roleCoverage(npc).filter(pet.external()::equals).isEmpty()) return false;
         var entity = store.getComponent(target, NPCComponent.getComponentType());
-        return entity != null && state.roleBinding().filter(binding -> binding.controlled().equals(entity.getRoleName())).isPresent()
-                && ReleasedWolfContact.distance(store, target, actor.getReference()) <= pet.range()
+        if (entity == null || state.roleBinding().filter(binding -> binding.controlled().equals(entity.getRoleName())).isEmpty()) return false;
+        if (pet.activePet() != null) return pet.activePet().equals(control.activePet(actor, store));
+        return ReleasedWolfContact.distance(store, target, actor.getReference()) <= pet.range()
                 && TargetUtil.getTargetEntity(actor.getReference(), (float)pet.range(), store) == target;
     }
 
@@ -284,7 +295,11 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     }
 
     private static void report(CommandContext context, String state) {
-        context.sendMessage(Message.translation("server.genesis.scan." + state));
+        report(context::sendMessage, state);
+    }
+
+    private static void report(Consumer<Message> feedback, String state) {
+        feedback.accept(Message.translation("server.genesis.scan." + state));
     }
 
     void close() { active.clear(); }
