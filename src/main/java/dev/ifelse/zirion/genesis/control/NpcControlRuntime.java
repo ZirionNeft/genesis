@@ -148,17 +148,17 @@ public final class NpcControlRuntime implements AutoCloseable {
         plugin.getEntityStoreRegistry().registerSystem(new WildObservationGlow(wildObservation));
         bushCamouflage = new BushCamouflage(plugin);
         petAnimations.install(plugin);
-        tamingEmotes = new TamingEmotes(wildObservation, gameplay, petAnimations);
+        ownedScan = new OwnedScanCommand(this, projection, storage, configuration);
+        plugin.getCommandRegistry().registerCommand(ownedScan);
+        petMovement = new PetMovementCommand(this, storage);
+        plugin.getCommandRegistry().registerCommand(petMovement);
+        tamingEmotes = new TamingEmotes(wildObservation, gameplay, petAnimations, new PetActions(this, petMovement, ownedScan));
         offerFood = OfferFoodInteraction.install(plugin, this, gameplay, tamingEmotes::feedback);
         predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood);
         nativeFood = new NativeFoodPersistence(plugin);
         plugin.getEntityStoreRegistry().registerSystem(new RetamingDamageSystem(releasedContact, predatorFoodCue));
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay));
         plugin.getCommandRegistry().registerCommand(new RetamingGameCommand(gameplay, true));
-        ownedScan = new OwnedScanCommand(this, projection, storage, configuration);
-        plugin.getCommandRegistry().registerCommand(ownedScan);
-        petMovement = new PetMovementCommand(this, storage);
-        plugin.getCommandRegistry().registerCommand(petMovement);
         NativeWildOrigins.install(plugin,this,storage);
         if (Boolean.getBoolean("genesis.compatibilityProbe")) {
             plugin.getCommandRegistry().registerCommand(new ContactCheckCommand(this, plugin.getLogger()));

@@ -86,9 +86,13 @@ final class PetAnimations implements AutoCloseable {
 
     /** Returns true when the wheel action was handled as a pet interaction. */
     boolean tryOwnedTouch(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store, Runnable denied) {
-        if (pendingTouches.containsKey(player)) return true;
         double range = control.contactRange();
         var target = range > 0 ? TargetUtil.getTargetEntity(player, (float) range, store) : null;
+        return tryOwnedTouch(actor, player, store, target, denied);
+    }
+
+    boolean tryOwnedTouch(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store, Ref<EntityStore> target, Runnable denied) {
+        if (pendingTouches.containsKey(player)) return true;
         var owner = control.projectedPet(target, store);
         if (owner == null) return false;
         stop(player, store);

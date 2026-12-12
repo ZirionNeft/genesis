@@ -208,6 +208,11 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
             check(petLoop["Icon"] == petLoopIcon && jar.getJarEntry("Common/$petLoopIcon") != null)
             checkPetClip("Genesis_Pet_Mid", 120, kneeling = false)
             checkPetClip("Genesis_Pet_Mid_Loop", 108, kneeling = false)
+            val petWheel = readJson("Server/Emote/Genesis_Pet_Actions.json")
+            check(petWheel["Name"] == "server.genesis.petActions.title")
+            check(jar.getJarEntry("Common/${petWheel["Icon"]}") != null)
+            check(jar.getJarEntry("Common/UI/Custom/Genesis/PetActions.ui") != null)
+            check(jar.getJarEntry("Common/UI/Custom/Genesis/PetActionRing.png") != null)
             val petAnimations = readJson("Server/Item/Animations/Genesis_Pet.json")["Animations"] as Map<*, *>
             for ((id, suffix) in mapOf("Genesis_Pet_Kneel" to "", "Genesis_Pet_Kneel_Loop" to "_Loop")) {
                 val looping = suffix.isNotEmpty()
@@ -223,6 +228,7 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 val translations = jar.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
                 check(translations.lineSequence().any { it.startsWith("genesis.npcRoles.Genesis_TestNPC.name = ") })
                 check(translations.lineSequence().any { it.startsWith("genesis.npcRoles.Genesis_AnatomyProbe.name = ") })
+                check(translations.lineSequence().any { it.startsWith("genesis.petActions.title = ") })
             }
             val probeRole = readJson("Server/NPC/Roles/Genesis/Genesis_AnatomyProbe.json")
             check(probeRole["Appearance"] == "Genesis_AnatomyProbe")
