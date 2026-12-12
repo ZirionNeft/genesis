@@ -160,7 +160,7 @@ public final class CatalogLoader {
                 decodeMutations(c, pins.geneSchema().fingerprint(), schemas),
                 decodeSignaturePassives(c, e, expression.references(), graph),
                 c.field("catalogVersion").id(), DesignFingerprint.sha256(c),
-                GameplayRulesLoader.load(docs.get(GAMEPLAY), defaults, cfg, snapshots.get(GAMEPLAY.filename())), snapshots);
+                 GameplayRulesLoader.load(docs.get(GAMEPLAY), c, defaults, cfg, snapshots.get(GAMEPLAY.filename())), snapshots);
     }
 
     private SignaturePassiveCatalog decodeSignaturePassives(JsonNode content, JsonNode expression,
