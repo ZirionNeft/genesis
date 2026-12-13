@@ -80,6 +80,7 @@ public final class NpcControlRuntime implements AutoCloseable {
     private OwnedScanCommand ownedScan;
     private PetMovementCommand petMovement;
     private PetActions petActions;
+    private PetPresentation petPresentation;
     private WildObservationCommand wildObservation;
     private com.hypixel.hytale.server.core.task.TaskRegistry tasks;
     private volatile Map<String, NativeOwnedRole> ownedBindings = Map.of();
@@ -142,6 +143,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         vanillaScope = new VanillaControlScope(plugin);
         subjects.install(plugin);
         projection = new NpcControlProjection(plugin, storage, this);
+        petPresentation = new PetPresentation(tasks);
         releasedContact = new ReleasedWolfContact(plugin.getLogger(), this);
         var gameplay = new RetamingGameplay(this, releasedContact, storage, plugin.getLogger());
         wildObservation = new WildObservationCommand(this, gameplay, storage, configuration);
@@ -178,6 +180,12 @@ public final class NpcControlRuntime implements AutoCloseable {
     }
 
     PetAnimations petAnimations() { return petAnimations; }
+
+    void showAdoption(PlayerRef actor, NpcIdentity npc, Store<EntityStore> store) {
+        if (petPresentation == null) return;
+        var target = store.getExternalData().getRefFromUUID(npc.entityId());
+        petPresentation.adopted(actor, target, store);
+    }
 
     GenesisNpcControl projectedPet(Ref<EntityStore> target, Store<EntityStore> store) {
         return closed || projection == null ? null : projection.projectedOwner(target, store);
@@ -954,6 +962,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         observations.clear();
         if (tamingEmotes != null) tamingEmotes.close();
         if (petActions != null) petActions.close();
+        if (petPresentation != null) petPresentation.close();
         petAnimations.close();
         if (bushCamouflage != null) bushCamouflage.close();
         if (predatorFoodCue != null) predatorFoodCue.close();

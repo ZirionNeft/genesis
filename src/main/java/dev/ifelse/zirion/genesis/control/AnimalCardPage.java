@@ -1,5 +1,8 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.codec.Codec;
+import com.hypixel.hytale.codec.KeyedCodec;
+import com.hypixel.hytale.codec.builder.BuilderCodec;
 import com.hypixel.hytale.component.ArchetypeChunk;
 import com.hypixel.hytale.component.CommandBuffer;
 import com.hypixel.hytale.component.Ref;
@@ -10,7 +13,7 @@ import com.hypixel.hytale.protocol.packets.interface_.CustomPageLifetime;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.entity.entities.Player;
-import com.hypixel.hytale.server.core.entity.entities.player.pages.BasicCustomUIPage;
+import com.hypixel.hytale.server.core.entity.entities.player.pages.InteractiveCustomUIPage;
 import com.hypixel.hytale.server.core.event.events.ecs.InventoryChangeEvent;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
@@ -25,14 +28,26 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-abstract class AnimalCardPage extends BasicCustomUIPage {
+abstract class AnimalCardPage extends InteractiveCustomUIPage<AnimalCardPage.NameSubmission> {
     private static final String LANG = "server.genesis.food.card.";
     private final ContentId family;
     private List<String> foods = List.of();
     private Set<String> carried = Set.of();
 
+    static final class NameSubmission {
+        private String token;
+        private String name;
+        private static final BuilderCodec<NameSubmission> CODEC = BuilderCodec.builder(NameSubmission.class, NameSubmission::new)
+                .append(new KeyedCodec<>("Token", Codec.STRING), (value, token) -> value.token = token, value -> value.token).add()
+                .append(new KeyedCodec<>("@Name", Codec.STRING), (value, name) -> value.name = name, value -> value.name).add()
+                .build();
+
+        String token() { return token; }
+        String name() { return name; }
+    }
+
     AnimalCardPage(PlayerRef player, ContentId family) {
-        super(player, CustomPageLifetime.CanDismiss);
+        super(player, CustomPageLifetime.CanDismiss, NameSubmission.CODEC);
         this.family = family;
     }
 
@@ -62,10 +77,13 @@ abstract class AnimalCardPage extends BasicCustomUIPage {
 
     @Override public final void build(Ref<EntityStore> ref, UICommandBuilder ui, UIEventBuilder events, Store<EntityStore> store) {
         build(ui);
+        bind(events);
         renderFood(ui, ref, store);
     }
 
-    @Override public abstract void build(UICommandBuilder ui);
+    abstract void build(UICommandBuilder ui);
+
+    void bind(UIEventBuilder events) {}
 
     private void renderFood(UICommandBuilder ui, Ref<EntityStore> ref, Store<EntityStore> store) {
         carried = carriedFoods(ref, store);

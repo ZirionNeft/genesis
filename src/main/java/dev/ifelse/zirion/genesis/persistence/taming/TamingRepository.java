@@ -8,6 +8,7 @@ import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -91,6 +92,91 @@ public final class TamingRepository {
     public record StoredNpcControl(UUID storeId, Version version, NpcControlRecord claim) {}
     public record NpcControlState(UUID storeId, Version version, NpcIdentity npc, Optional<NpcControlRecord> claim,
                                   Optional<ControlRoleBinding> roleBinding, boolean roleInstalled) {}
+
+    private static final RulesetVersion PET_NAME = new RulesetVersion(id("pet_name"), 1);
+    public static final Duration PET_RENAME_SENSITIVITY = Duration.ofMinutes(10);
+    private static final int NAME_DATA = 0x504e414d;
+    private static final int NAME_REQUEST = 0x504e524e;
+
+    public record StoredPetName(Version version, String name, Instant changedAt, boolean offended) {}
+    public record PetRename(Optional<StoredPetName> name, boolean changed) {}
+
+    private static Key petNameKey(UUID creature) { return new Key(PET_NAME.id(), creature); }
+
+    public static String normalizePetName(String raw) {
+        if (Objects.requireNonNull(raw).length() > 96) throw new IllegalArgumentException("Invalid pet name");
+        var name = Normalizer.normalize(raw, Normalizer.Form.NFC).strip();
+        if (name.codePointCount(0, name.length()) > 24 || name.codePoints().anyMatch(TamingRepository::invisibleNameCharacter)) {
+            throw new IllegalArgumentException("Invalid pet name");
+        }
+        return name;
+    }
+
+    private static boolean invisibleNameCharacter(int value) {
+        return switch (Character.getType(value)) {
+            case Character.CONTROL, Character.FORMAT, Character.SURROGATE,
+                 Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true;
+            default -> false;
+        };
+    }
+
+    public CompletableFuture<Optional<StoredPetName>> loadPetName(UUID creature) {
+        return ledger.read(petNameKey(creature)).thenApplyAsync(row -> row.map(TamingRepository::readPetName), codecExecutor);
+    }
+
+    public CompletableFuture<Optional<StoredPetName>> loadPetName(NpcIdentity npc) {
+        return ledger.findNpc(npc).thenCompose(row -> row.isPresent() ? loadPetName(row.orElseThrow().key().id())
+                : CompletableFuture.completedFuture(Optional.empty()));
+    }
+
+    /** The name is its own revisioned record so renaming cannot supersede the control projection. */
+    public CompletableFuture<PetRename> renamePet(UUID operationId, UUID actor, NpcControlState control,
+                                                   StoredCandidate candidate, String rawName, Instant now) {
+        var subject = candidate.snapshot().candidate();
+        if (!subject.npc().equals(control.npc()) || !ledger.storeId().equals(control.storeId())
+                || !candidate.snapshot().extensions().isEmpty()) throw new IllegalArgumentException("Pet identity differs");
+        var name = normalizePetName(rawName);
+        var key = petNameKey(subject.candidateId());
+        var guards = new HashMap<>(ownerPrecondition(control, actor));
+        guards.put(candidateKey(subject.candidateId()), candidate.version());
+        var intent = SnapshotBinary.encode(NAME_REQUEST, out -> {
+            out.uuid(subject.candidateId());
+            out.writeLong(control.version().revision());
+            out.writeLong(control.version().activationEpoch());
+            out.text(name);
+        });
+        var operation = new OperationKey(operationId, actor, id("rename_pet"), intent);
+        return ledger.lookup(operation).thenComposeAsync(prior -> {
+            if (prior.isPresent()) return CompletableFuture.completedFuture(petRename(key, prior.orElseThrow(), false));
+            return loadPetName(subject.candidateId()).thenCompose(current -> {
+                if (current.map(StoredPetName::name).orElse("").equals(name)) {
+                    return CompletableFuture.completedFuture(new PetRename(current, false));
+                }
+                boolean offended = current.filter(saved -> now.isBefore(saved.changedAt().plus(PET_RENAME_SENSITIVITY))).isPresent();
+                var bytes = SnapshotBinary.encode(NAME_DATA, out -> {
+                    out.text(name);
+                    out.instant(now);
+                    out.writeBoolean(offended);
+                });
+                var change = new Change(key, current.map(StoredPetName::version), 0, PET_NAME, bytes, Optional.empty());
+                return commit(new Commit(operation, List.of(change), List.of(), bytes, guards))
+                        .thenApply(receipt -> petRename(key, receipt, true));
+            });
+        }, codecExecutor);
+    }
+
+    private static StoredPetName readPetName(Row row) {
+        format(row, PET_NAME, false);
+        return decodePetName(row.version(), row.payload());
+    }
+
+    private static PetRename petRename(Key key, Receipt receipt, boolean changed) {
+        return new PetRename(Optional.of(decodePetName(Objects.requireNonNull(receipt.versions().get(key)), receipt.result())), changed);
+    }
+
+    private static StoredPetName decodePetName(Version version, ImmutableBytes payload) {
+        return SnapshotBinary.decode(payload, NAME_DATA, in -> new StoredPetName(version, normalizePetName(in.text()), in.instant(), in.flag()));
+    }
 
     /** Read-only ownership precondition for a knowledge commit on an already adopted creature. */
     public static Map<Key, Version> ownerPrecondition(NpcControlState state, UUID actor) {

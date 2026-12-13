@@ -35,6 +35,7 @@ import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository;
 import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.NpcControlState;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingRepository.StoredPetName;
 
 import java.io.IOException;
 import java.util.*;
@@ -50,6 +51,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
     private final NpcControlRuntime authority;
     private final HytaleLogger logger;
     private final NpcRoleTransition roles;
+    private final PetMapMarkers petMarkers;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("genesis-control-outbox").factory());
     private final AtomicBoolean polling = new AtomicBoolean();
@@ -67,6 +69,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         UUID store;
         Version version;
         boolean released;
+        StoredPetName petName;
         volatile StorageRuntime checkedUnclaimed;
         final NPCComponent npc;
         Attachment(NPCComponent npc) { this.npc = npc; }
@@ -90,6 +93,8 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         plugin.getEntityStoreRegistry().registerSystem(new BeforeRoleChanges());
         plugin.getEntityStoreRegistry().registerSystem(new BeforeLethalDamage());
         plugin.getEntityStoreRegistry().registerSystem(new CandidateDeaths());
+        petMarkers = new PetMapMarkers(type, this);
+        plugin.getEntityStoreRegistry().registerSystem(petMarkers);
     }
 
     private final class CandidateDeaths extends RefChangeSystem<EntityStore, DeathComponent> {
@@ -397,13 +402,31 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         authority.invalidatePetMovement(ref);
         if (owner == null) {
             store.removeComponentIfExists(ref, type);
+            attachments.get(ref).petName = null;
         } else {
             store.putComponent(ref, type, owner);
             petsByPlayer.computeIfAbsent(new PlayerPets(owner.owner(), store), ignored -> new HashSet<>()).add(ref);
+            var backend = storage.get();
+            if (backend != null) {
+                backend.use(repo -> repo.loadPetName(owner.npc())).thenAcceptAsync(
+                        name -> name.ifPresent(value -> updatePetName(ref, store, owner, value)), store.getExternalData().getWorld());
+            }
         }
         if (previous != null && (owner == null || !previous.owner().equals(owner.owner()))) {
             unindexPet(ref, new PlayerPets(previous.owner(), store));
         }
+    }
+
+    String petName(Ref<EntityStore> target) {
+        var attachment = attachments.get(target);
+        return attachment == null || attachment.petName == null ? "" : attachment.petName.name();
+    }
+
+    void updatePetName(Ref<EntityStore> target, Store<EntityStore> store, GenesisNpcControl owner, StoredPetName name) {
+        if (closed || !owner.equals(projectedOwner(target, store))) return;
+        var attachment = attachments.get(target);
+        var previous = attachment.petName;
+        if (previous == null || previous.version().revision() < name.version().revision()) attachment.petName = name;
     }
 
     private void unindexPet(Ref<EntityStore> ref, PlayerPets player) {
@@ -455,6 +478,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
 
     @Override public void close() {
         closed = true;
+        petMarkers.close();
         worker.shutdownNow();
         roles.clear();
         hydration.clear();

@@ -1,7 +1,9 @@
 package dev.ifelse.zirion.genesis.control;
 
 import com.google.gson.JsonParser;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
+import com.hypixel.hytale.server.core.ui.builder.UIEventBuilder;
 import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService.AnalysisView;
@@ -51,6 +53,20 @@ class GeneCardPageTest {
 
         assertEquals(0, rows(builder));
         assertEquals("false", value(builder, "#Columns.Visible"));
+    }
+
+    @Test
+    void saveNameBindsTheLiveTextFieldValue() {
+        var editor = new GeneCardPage.NameEditor(Message.translation("server.genesis.observe.card.fox"), "", name -> null);
+        var page = new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(), false),
+                FAMILY, "server.genesis.scan.card.empty", editor);
+        var events = new UIEventBuilder();
+        page.bind(events);
+
+        assertEquals(1, events.getEvents().length);
+        var event = events.getEvents()[0];
+        assertEquals("#RenameSave", event.selector);
+        assertEquals("#NameInput.Value", JsonParser.parseString(event.data).getAsJsonObject().get("@Name").getAsString());
     }
 
     private static long rows(UICommandBuilder builder) {
