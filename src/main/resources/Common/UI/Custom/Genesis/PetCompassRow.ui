@@ -3,11 +3,6 @@ Group {
   LayoutMode: CenterMiddle;
   HitTestVisible: false;
 
-  Group {
-    Anchor: (Width: 18, Height: 18, Right: 5);
-    Background: (TexturePath: "../../WorldMap/MapMarkers/Genesis_PetCompass.png");
-  }
-
   Label #PetCompassName {
     Style: (FontSize: 13, TextColor: #f0dfb8, OutlineColor: #202b34, VerticalAlignment: Center, RenderBold: true);
   }
