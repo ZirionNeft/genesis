@@ -1,0 +1,12 @@
+{
+  "LifeSpan": 3.2,
+  "BoundingRadius": 3.5,
+  "CullDistance": 28,
+  "IsImportant": true,
+  "Spawners": [
+    { "SpawnerId": "Memory_Glow2" },
+    { "SpawnerId": "Genesis_Pet_Bond_Sparks", "StartDelay": 0.06 },
+    { "SpawnerId": "Memory_SparkUp", "StartDelay": 0.18 },
+    { "SpawnerId": "Hearts", "PositionOffset": { "Y": 0.6 }, "StartDelay": 0.38 }
+  ]
+}

@@ -1,0 +1,10 @@
+Group {
+  LayoutMode: Center;
+  HitTestVisible: false;
+
+  Group #PetCompassNames {
+    Anchor: (Top: 51, Width: 430);
+    LayoutMode: Top;
+    HitTestVisible: false;
+  }
+}

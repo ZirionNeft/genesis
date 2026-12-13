@@ -519,6 +519,11 @@ final class RetamingGameplay {
                          attempt.adopted = true;
                          outcomeSound(attempt, true);
                          close(attempt);
+                         try {
+                             control.showAdoption(attempt.actor, receipt.npc(), attempt.store);
+                         } catch (RuntimeException cosmetic) {
+                             logger.atWarning().withCause(cosmetic).log("Genesis adoption celebration was not shown");
+                         }
                          if (!attempt.wild) logger.atInfo().log("Genesis retaming ADOPTED same NPC; owner committed");
                          return attempt.wild ? awaitOwnedRole(attempt, System.nanoTime() + Duration.ofSeconds(5).toNanos())
                                  : result("ADOPTED");

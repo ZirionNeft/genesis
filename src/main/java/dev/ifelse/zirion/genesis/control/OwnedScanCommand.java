@@ -259,10 +259,38 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         deliver(feedback, pet, found, repo -> repo.analysis(found.blueprint(), access)
                 .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
             var candidate = found.candidate().snapshot().candidate();
-            var page = new GeneCardPage(pet.actor(), view, candidate.genome().familyId(),
-                    filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.scan.card.empty");
-            page.open(pet.actor().getReference(), pet.store(), pet.storage(), candidate.candidateId());
+            pet.storage().use(repo -> repo.loadPetName(candidate.candidateId())).whenCompleteAsync((stored, failure) -> {
+                if (!valid(pet, found.ownership())) return;
+                var name = failure == null ? stored.map(TamingRepository.StoredPetName::name).orElse("") : projection.petName(pet.target());
+                var species = PetPresentation.speciesName(found.ownership().roleBinding().orElseThrow().controlled());
+                var editor = new GeneCardPage.NameEditor(species, name, failure == null ? input -> rename(pet, found, input) : null);
+                var page = new GeneCardPage(pet.actor(), view, candidate.genome().familyId(),
+                        filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.scan.card.empty", editor);
+                page.open(pet.actor().getReference(), pet.store(), pet.storage(), candidate.candidateId());
+            }, pet.world());
         });
+    }
+
+    private CompletableFuture<TamingRepository.PetRename> rename(Pet pet, Target found, String name) {
+        var owner = control.projectedPet(pet.target(), pet.store());
+        if (owner == null || !owner.owner().equals(pet.actor().getUuid()) || !owner.version().equals(found.ownership().version())
+                || storage.get() != pet.storage() || !pet.actor().hasPermission(PERMISSION, false)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Pet name ownership changed"));
+        }
+        var operation = UUID.randomUUID();
+        return control.verifyPetOwner(owner, pet.target(), pet.store()).thenCompose(allowed -> allowed
+                ? pet.storage().use(repo -> repo.renamePet(operation, pet.actor().getUuid(), found.ownership(), found.candidate(), name, Instant.now()))
+                : CompletableFuture.failedFuture(new IllegalStateException("Pet name ownership unavailable")))
+                .thenApplyAsync(result -> {
+                    var target = pet.world().getEntityStore().getRefFromUUID(owner.npc().entityId());
+                    result.name().ifPresent(saved -> {
+                        projection.updatePetName(target, pet.store(), owner, saved);
+                        if (result.changed() && saved.offended() && owner.equals(control.projectedPet(target, pet.store()))) {
+                            PetPresentation.offended(pet.actor(), target, pet.store());
+                        }
+                    });
+                    return result;
+                }, pet.world());
     }
 
     private <T> void deliver(Consumer<Message> feedback, Pet pet, Target found,

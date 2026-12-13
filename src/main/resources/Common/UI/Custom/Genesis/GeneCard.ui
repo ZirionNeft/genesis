@@ -1,7 +1,7 @@
 $C = "../Common.ui";
 
 Group {
-  Anchor: (Width: 730, Height: 480);
+  Anchor: (Width: 730, Height: 550);
   Background: #1d2733;
   Padding: (Full: 24);
   LayoutMode: Top;
@@ -9,6 +9,44 @@ Group {
   Label #Title {
     Anchor: (Height: 36);
     Style: (FontSize: 26, TextColor: #e2cda5);
+  }
+
+  Group #Rename {
+    Visible: false;
+    LayoutMode: Top;
+    Padding: (Bottom: 8);
+
+    Group {
+      Anchor: (Height: 40);
+      LayoutMode: Left;
+
+      Label {
+        Anchor: (Width: 134);
+        Text: %server.genesis.petName.label;
+        Style: (FontSize: 16, TextColor: #e2cda5, VerticalAlignment: Center);
+      }
+
+      $C.@TextField #NameInput {
+        FlexWeight: 1;
+        MaxLength: 48;
+      }
+
+      $C.@TextButton #RenameSave {
+        @Anchor = (Left: 10, Width: 140);
+        Text: %server.genesis.petName.save;
+      }
+    }
+
+    Label #RenameHint {
+      Anchor: (Height: 36);
+      Style: (FontSize: 14, TextColor: #c9b895, Wrap: true, VerticalAlignment: Center);
+    }
+
+    Label #RenameStatus {
+      Anchor: (Height: 22);
+      Visible: false;
+      Style: (FontSize: 14, TextColor: #e6cd98, VerticalAlignment: Center);
+    }
   }
 
   Label #Summary {
