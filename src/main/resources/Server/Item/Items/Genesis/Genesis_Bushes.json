@@ -14,11 +14,12 @@
   "Texture": "Items/Armors/Genesis/Bushes_Texture.png",
   "Recipe": {
     "Input": [
-      { "ItemId": "Ingredient_Fibre", "Quantity": 12 },
-      { "ItemId": "Ingredient_Stick", "Quantity": 4 }
+      { "ItemId": "Armor_Leather_Light_Chest", "Quantity": 1 },
+      { "ItemId": "Ingredient_Stick", "Quantity": 10 },
+      { "ItemId": "Ingredient_Fibre", "Quantity": 20 }
     ],
     "BenchRequirement": [
-      { "Id": "Armor_Bench", "Type": "Crafting", "Categories": ["Armor_Chest"] }
+      { "Id": "Workbench", "Type": "Crafting", "Categories": ["Workbench_Survival"] }
     ],
     "TimeSeconds": 2
   },
