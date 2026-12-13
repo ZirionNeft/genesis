@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class GeneCardPageTest {
     private static final KnowledgeSubject SUBJECT = new KnowledgeSubject(KnowledgeSubject.Kind.CREATURE, UUID.randomUUID());
+    private static final ContentId FAMILY = ContentId.parse("genesis:canids");
 
     @Test
     void emitsOnlyRowsFromAnalysisAndIncludesBothCopiesOfTheAllele() {
@@ -23,7 +24,8 @@ class GeneCardPageTest {
         var allele = ContentId.parse("genesis:cautious");
         var builder = new UICommandBuilder();
 
-        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(gene, new AllelePair(allele, allele)), false)).build(builder);
+        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(gene, new AllelePair(allele, allele)), false),
+                FAMILY, "server.genesis.scan.card.empty").build(builder);
 
         assertEquals(1, rows(builder));
         assertEquals("genesis:temper", value(builder, "#Pairs[0] #Gene.Text"));
@@ -38,14 +40,14 @@ class GeneCardPageTest {
         new GenesisCodePage(null, code).build(builder);
 
         assertEquals(code, value(builder, "#Code.Value"));
-        assertEquals(4, builder.getCommands().length);
+        assertEquals(5, builder.getCommands().length);
     }
 
     @Test
     void emptyAnalysisEmitsNoGeneRows() {
         var builder = new UICommandBuilder();
 
-        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(), false)).build(builder);
+        new GeneCardPage(null, new AnalysisView(SUBJECT, Map.of(), false), FAMILY, "server.genesis.scan.card.empty").build(builder);
 
         assertEquals(0, rows(builder));
         assertEquals("false", value(builder, "#Columns.Visible"));

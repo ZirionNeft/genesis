@@ -1,7 +1,9 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.control.ContactReactions.PetHeight;
 import dev.ifelse.zirion.genesis.core.content.v2.CatalogBundle;
 import dev.ifelse.zirion.genesis.core.genetics.AllelePair;
@@ -9,13 +11,19 @@ import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.Band;
+import dev.ifelse.zirion.genesis.persistence.taming.TamingSessionSnapshot;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Committed turns select an animal reaction and a registered player emote. */
 class ContactReactionsTest {
@@ -80,5 +88,36 @@ class ContactReactionsTest {
     void gentleTouchFallbackAndOfferFoodUseTheRegisteredMid() {
         assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.GENTLE_TOUCH));
         assertEquals("Genesis_Tame_Gentle_Touch", ContactReactions.playerEmote(ActionId.OFFER_FOOD));
+    }
+
+    @Test
+    void continuingTouchUsesTheSameCueTrustFearAndRangeAsOneTouch() {
+        var context = frightened();
+        int readyTrust = Math.max(context.rules().calmTrust(), context.rules().touchTrust());
+        var calm = new TamingResolver.State(context, readyTrust, 0, 0, Map.of(), TamingResolver.Outcome.ACTIVE);
+        var afraid = new TamingResolver.State(context, readyTrust, 85, 0, Map.of(), TamingResolver.Outcome.ACTIVE);
+        var ended = new TamingResolver.State(context, readyTrust, 0, 0, Map.of(), TamingResolver.Outcome.INTERRUPTED);
+        double range = context.rules().touchRange().doubleValue();
+        assertTrue(RetamingGameplay.wantsTouch(calm, range));
+        assertFalse(RetamingGameplay.wantsTouch(calm, range + 0.1));
+        assertFalse(RetamingGameplay.wantsTouch(afraid, range));
+        assertFalse(RetamingGameplay.wantsTouch(ended, range));
+    }
+
+    @Test
+    void contactCardShowsTheSavedMetersInsteadOfReturnHome() {
+        var context = frightened();
+        var session = TamingSessionSnapshot.start(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                new TamingResolver(context), Instant.EPOCH);
+        var binding = NpcTamingCatalog.bundled().forSource("Wolf_Black");
+        var builder = new UICommandBuilder();
+        new WildObservationPage(null, null, binding.observation(), context.family(), true, WildObservationPage.Cue.RETURNING, session)
+                .build(builder);
+        var commands = Arrays.asList(builder.getCommands());
+        assertTrue(commands.stream().anyMatch(command -> "#TrustValue.Text".equals(command.selector)
+                && command.data.contains(session.state().trust() + " / 100")));
+        assertTrue(commands.stream().anyMatch(command -> "#FearValue.Text".equals(command.selector)
+                && command.data.contains(session.state().fear() + " / 100")));
+        assertFalse(commands.stream().anyMatch(command -> "#Cue.Text".equals(command.selector)));
     }
 }

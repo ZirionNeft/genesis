@@ -20,8 +20,8 @@ final class AnatomyProbePage extends BasicCustomUIPage {
     @Override
     public void build(@Nonnull UICommandBuilder builder) {
         builder.append("Genesis/AnatomyProbe.ui");
+        builder.append("Genesis/DismissHint.ui");
         builder.set("#Title.Text", Message.translation("server.genesis.probe.uiTitle"));
         builder.set("#Summary.Text", summary);
-        builder.set("#Hint.Text", Message.translation("server.genesis.probe.uiHint"));
     }
 }

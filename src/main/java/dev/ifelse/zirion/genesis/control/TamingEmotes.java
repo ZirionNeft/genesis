@@ -1,6 +1,7 @@
 package dev.ifelse.zirion.genesis.control;
 
 import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.sentry.SkipSentryException;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.packets.entities.PlayEmote;
@@ -27,21 +28,21 @@ final class TamingEmotes implements AutoCloseable {
     private final WildObservationCommand observation;
     private final RetamingGameplay game;
     private final PetAnimations petAnimations;
-    private final PetActions petActions;
+    private final OwnedScanCommand ownedScan;
     private final Set<PlayerRef> queued = ConcurrentHashMap.newKeySet();
     private final PacketFilter filter;
     private volatile boolean closed;
 
-    TamingEmotes(WildObservationCommand observation, RetamingGameplay game, PetAnimations petAnimations, PetActions petActions) {
+    TamingEmotes(WildObservationCommand observation, RetamingGameplay game, PetAnimations petAnimations, OwnedScanCommand ownedScan) {
         this.observation = observation;
         this.game = game;
         this.petAnimations = petAnimations;
-        this.petActions = petActions;
+        this.ownedScan = ownedScan;
         filter = PacketAdapters.registerInbound((PlayerPacketFilter) this::receive);
     }
 
     enum Input {
-        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH, PET_LOOP, PET_ACTIONS;
+        OBSERVE, STATUS, PLAY_INVITE, SOFT_VOICE, GIVE_SPACE, GENTLE_TOUCH, PET_LOOP;
 
         static Input forEmote(String id) {
             if (id == null) return null;
@@ -53,7 +54,6 @@ final class TamingEmotes implements AutoCloseable {
                 case "Genesis_Tame_Give_Space" -> GIVE_SPACE;
                 case "Genesis_Tame_Gentle_Touch" -> GENTLE_TOUCH;
                 case PetAnimations.LOOP_EMOTE -> PET_LOOP;
-                case PetActions.EMOTE -> PET_ACTIONS;
                 default -> null;
             };
         }
@@ -80,7 +80,7 @@ final class TamingEmotes implements AutoCloseable {
         try {
             world.execute(() -> {
                 try {
-                    play(input, actor, ref, world);
+                    play(input, actor, ref, world, null);
                 } finally {
                     queued.remove(actor);
                 }
@@ -91,7 +91,7 @@ final class TamingEmotes implements AutoCloseable {
         return true;
     }
 
-    private void play(Input input, PlayerRef actor, Ref<EntityStore> ref, World world) {
+    void play(Input input, PlayerRef actor, Ref<EntityStore> ref, World world, Ref<EntityStore> target) {
         if (closed || !ref.isValid() || ref != actor.getReference()) return;
         var store = ref.getStore();
         if (store.getComponent(ref, PlayerRef.getComponentType()) != actor
@@ -99,26 +99,33 @@ final class TamingEmotes implements AutoCloseable {
                 || store.getComponent(ref, PreventEmotes.getComponentType()) != null) return;
 
         if (input == Input.PET_LOOP) {
-            petAnimations.playLoop(actor, ref, store);
+            petAnimations.playLoop(actor, ref, store, game, target);
             return;
         }
-        if (input == Input.GENTLE_TOUCH && petAnimations.tryOwnedTouch(actor, ref, store,
+        if (input == Input.GENTLE_TOUCH && petAnimations.tryOwnedTouch(actor, ref, store, target,
                 () -> notify(actor, Message.translation(KEY + "unavailable")))) return;
 
         petAnimations.stop(ref, store);
-        if (input == Input.PET_ACTIONS) {
-            petActions.open(actor, ref, store, world, message -> notify(actor, message));
-            return;
-        }
+        if (input == Input.STATUS && ownedScan.tryReadPet(message -> notify(actor, message), actor, world, store, target)) return;
+        playWild(input, actor, ref, world, store, target);
+    }
+
+    private void playWild(Input input, PlayerRef actor, Ref<EntityStore> ref, World world, Store<EntityStore> store,
+                          Ref<EntityStore> target) {
         String permission = input == Input.OBSERVE ? WildObservationCommand.PERMISSION : HytaleContactAuthorization.PERMISSION;
         if (!actor.hasPermission(permission, false)) {
             notify(actor, Message.translation(KEY + "unavailable"));
             return;
         }
+        var contact = target == null ? null : game.activeContact(actor, world);
+        if (contact != null && contact.target() != target) {
+            notify(actor, Message.translation(KEY + "noTarget"));
+            return;
+        }
         switch (input) {
             case OBSERVE -> observation.observe(message -> notify(actor, message), store, ref, actor, world);
             case STATUS -> feedback(actor, world, game.inspect(actor, world));
-            default -> game.actionFromInput(actor, world, store, ActionId.valueOf(input.name())).whenCompleteAsync((result, failure) ->
+            default -> game.actionFromInput(actor, world, store, ActionId.valueOf(input.name()), target).whenCompleteAsync((result, failure) ->
                     feedback(actor, world, RetamingGameCommand.describe(result, failure)), world);
         }
     }
@@ -162,7 +169,7 @@ final class TamingEmotes implements AutoCloseable {
         };
     }
 
-    private void notify(PlayerRef actor, Message message) {
+    void notify(PlayerRef actor, Message message) {
         if (!closed && actor.isValid()) NotificationUtil.sendNotification(actor.getPacketHandler(), message);
     }
 

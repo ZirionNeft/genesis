@@ -1,5 +1,21 @@
+@TamingLabel = Label {
+  Anchor: (Height: 21);
+  Style: (FontSize: 14, TextColor: #c9d9e8, RenderBold: true, VerticalAlignment: Center);
+};
+
+@MeterValue = Label {
+  Anchor: (Width: 76, Height: 21);
+  Style: (FontSize: 14, TextColor: #dce8f4, HorizontalAlignment: End, VerticalAlignment: Center);
+};
+
+@MeterTrack = Group {
+  Anchor: (Top: 6, Width: 252, Height: 8);
+  Background: #141d26;
+  LayoutMode: Full;
+};
+
 Group {
-  Anchor: (Width: 640, Height: 346);
+  Anchor: (Width: 640, Height: 460);
   Background: #1d2733;
   Padding: (Full: 24);
   LayoutMode: Top;
@@ -57,27 +73,90 @@ Group {
   Group {
     Anchor: (Height: 74);
     Background: #283646;
-    Padding: (Full: 12);
-    LayoutMode: Left;
+    LayoutMode: Full;
 
-    Label #CueIcon {
-      Anchor: (Width: 45);
-      Style: (FontSize: 24, TextColor: #e2cda5, VerticalAlignment: Center);
+    Group #Behaviour {
+      Anchor: (Full: 0);
+      Padding: (Full: 12);
+      LayoutMode: Left;
+
+      Label #CueIcon {
+        Anchor: (Width: 45);
+        Style: (FontSize: 24, TextColor: #e2cda5, VerticalAlignment: Center);
+      }
+
+      Group {
+        FlexWeight: 1;
+        LayoutMode: Top;
+
+        Label #CueLabel {
+          Anchor: (Height: 22);
+          Style: (FontSize: 14, TextColor: #9ab1c7);
+        }
+
+        Label #Cue {
+          Anchor: (Height: 26);
+          Style: (FontSize: 18, TextColor: #dce8f4);
+        }
+      }
     }
 
-    Group {
-      FlexWeight: 1;
+    Group #Taming {
+      Anchor: (Full: 0);
+      Padding: (Horizontal: 16, Vertical: 8);
       LayoutMode: Top;
+      Visible: false;
 
-      Label #CueLabel {
-        Anchor: (Height: 22);
-        Style: (FontSize: 14, TextColor: #9ab1c7);
+      Label {
+        Anchor: (Height: 21);
+        Style: (FontSize: 14, TextColor: #e2cda5, RenderBold: true);
+        Text: %server.genesis.observe.card.taming;
       }
 
-      Label #Cue {
-        Anchor: (Height: 26);
-        Style: (FontSize: 18, TextColor: #dce8f4);
+      Group {
+        Anchor: (Height: 37);
+        LayoutMode: Left;
+
+        Group {
+          Anchor: (Width: 252, Right: 24);
+          LayoutMode: Top;
+          Group {
+            Anchor: (Height: 21);
+            LayoutMode: Left;
+            @TamingLabel { Text: %server.genesis.observe.card.trust; }
+            Group { FlexWeight: 1; }
+            @MeterValue #TrustValue {}
+          }
+          @MeterTrack {
+            Group #TrustFill {
+              Anchor: (Left: 0, Top: 0, Width: 1, Height: 8);
+              Background: #58c8a9;
+            }
+          }
+        }
+
+        Group {
+          Anchor: (Width: 252);
+          LayoutMode: Top;
+          Group {
+            Anchor: (Height: 21);
+            LayoutMode: Left;
+            @TamingLabel { Text: %server.genesis.observe.card.fear; }
+            Group { FlexWeight: 1; }
+            @MeterValue #FearValue {}
+          }
+          @MeterTrack {
+            Group #FearFill {
+              Anchor: (Left: 0, Top: 0, Width: 1, Height: 8);
+              Background: #e59666;
+            }
+          }
+        }
       }
     }
+  }
+
+  Group #Food {
+    LayoutMode: Top;
   }
 }

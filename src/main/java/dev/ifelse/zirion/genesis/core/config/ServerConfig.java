@@ -103,6 +103,12 @@ public record ServerConfig(Code genesisCode, Storage storage, Taming taming, Bre
             fraction(retainedTrustOnInterrupt, "retainedTrustOnInterrupt");
             require(initialTrust < trustThreshold, "Initial trust must be below taming threshold");
             require(initialFear < criticalFearThreshold && criticalFearThreshold < failureFearThreshold, "Fear thresholds are out of order"); }
+
+        public Taming withContactRounds(int rounds) {
+            return new Taming(enabled, minigameEnabled, initialTrust, initialFear, trustThreshold, criticalFearThreshold,
+                    failureFearThreshold, rounds, retainedTrustOnInterrupt, quickTamingEnabled,
+                    quickTamingUnlocksAfterSpeciesTamings, reactionTimerEnabled);
+        }
     }
 
     public record Breeding(boolean enabled, boolean manualMinigameEnabled, boolean autoBreedingEnabled,

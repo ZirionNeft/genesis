@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.persistence.taming;
 
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.config.ServerConfig;
 import dev.ifelse.zirion.genesis.core.genetics.*;
@@ -7,6 +8,7 @@ import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.taming.TamingResolver;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -133,8 +135,16 @@ public final class TamingRepository {
         return SnapshotBinary.decode(row.payload(), 0x4e524f4c, in -> {
             if (!row.key().equals(bindingKey(npc)) || !in.npc().equals(npc))
                 throw new IllegalArgumentException("NPC role binding identity differs");
-            return ControlRoleBinding.valueOf(in.text());
+            var binding = NpcTamingCatalog.bundled().forId(in.text());
+            if (binding == null) throw new IllegalArgumentException("Unknown NPC role binding");
+            return binding;
         });
+    }
+
+    private static ImmutableBytes encodeBinding(NpcIdentity npc, ControlRoleBinding binding) {
+        if (!binding.equals(NpcTamingCatalog.bundled().forId(binding.storageId())))
+            throw new IllegalArgumentException("Unregistered NPC role binding");
+        return SnapshotBinary.encode(0x4e524f4c, out -> { out.npc(npc); out.text(binding.storageId()); });
     }
 
     private static Key installationKey(NpcIdentity npc) { return new Key(id("npc_role_installed"), controlKey(npc).id()); }
@@ -156,7 +166,7 @@ public final class TamingRepository {
         var npc = state.npc();
         return ledger.read(bindingKey(npc)).thenCompose(raw -> {
             var binding = raw.orElseThrow();
-            if (!state.storeId().equals(ledger.storeId()) || decodeBinding(binding, npc) != state.roleBinding().orElseThrow())
+            if (!state.storeId().equals(ledger.storeId()) || !decodeBinding(binding, npc).equals(state.roleBinding().orElseThrow()))
                 throw new IllegalStateException("Role installation scope differs");
             var key = installationKey(npc);
             return roleInstalled(npc, raw).thenCompose(installed -> {
@@ -244,7 +254,9 @@ public final class TamingRepository {
                         var changes = new ArrayList<>(List.of(candidateFence(candidate), ResumeLeases.fence(row),
                                 ResumeLeases.fence(slot), control));
                         roleBinding.ifPresent(binding -> {
-                            var bytes = SnapshotBinary.encode(0x4e524f4c, out -> { out.npc(npc); out.text(binding.name()); });
+                            if (!binding.observation().founder().equals(candidate.snapshot().candidate().founder()))
+                                throw new IllegalArgumentException("NPC role binding does not match the founder");
+                            var bytes = encodeBinding(npc, binding);
                             changes.add(new Change(bindingKey(npc), Optional.empty(), 0, CONTROL_ROLE, bytes, Optional.empty()));
                         });
                         return ledger.read(controlKey(npc)).thenCompose(existing -> {
@@ -948,6 +960,10 @@ public final class TamingRepository {
         return save(debit.operation(), debit.actor(), debit.sessionVersion(), next, debit, null);
     }
 
+    public CompletableFuture<List<String>> knownTamingFoods(UUID actor, UUID candidate) {
+        return TamingFoodKnowledge.read(ledger, actor, candidate);
+    }
+
     public CompletableFuture<Optional<StoredSession>> paidFoodReceipt(FoodDebit debit, TamingSessionSnapshot next) {
         return ledger.lookup(saveOperation(debit.operation(), debit.actor(), debit.sessionVersion(), next, debit))
                 .thenCompose(found -> found.isEmpty() ? CompletableFuture.completedFuture(Optional.empty())
@@ -1026,7 +1042,8 @@ public final class TamingRepository {
                                         return changes;
                                     });
                                 });
-                        return protectedChanges.thenCompose(fenced -> commit(new Commit(operation, fenced, List.of(), payload)))
+                         return protectedChanges.thenCompose(fenced -> discoverFood(fenced, next, debit))
+                                 .thenCompose(fenced -> commit(new Commit(operation, fenced, List.of(), payload)))
                                 .thenComposeAsync(receipt -> sessionReceipt(receipt, next.candidateId(), next.sessionId(), actor), codecExecutor);
                     }, codecExecutor);
                     }, codecExecutor);
@@ -1036,6 +1053,15 @@ public final class TamingRepository {
                 prior.isPresent() ? sessionReceipt(prior.orElseThrow(), next.candidateId(), next.sessionId(), actor)
                         : CompletableFuture.failedFuture(cause(failure))));
     }
+
+    private CompletableFuture<List<Change>> discoverFood(List<Change> changes, TamingSessionSnapshot next, FoodDebit debit) {
+        if (debit == null) return CompletableFuture.completedFuture(changes);
+        return TamingFoodKnowledge.discover(ledger, next.actorId(), next.candidateId(), debit.item()).thenApply(discovery -> {
+            discovery.ifPresent(changes::add);
+            return changes;
+        });
+    }
+
     private static Change candidateFence(CandidateRow candidate) {
         var row = candidate.row(); return new Change(row.key(), Optional.of(row.version()), 0, row.format(), row.payload(), row.npc());
     }

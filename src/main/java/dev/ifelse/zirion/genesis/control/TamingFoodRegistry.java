@@ -1,5 +1,6 @@
 package dev.ifelse.zirion.genesis.control;
 
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 
 import java.util.HashMap;
@@ -23,8 +24,8 @@ public final class TamingFoodRegistry {
 
     TamingFoodRegistry() {
         var eat = Set.of("Root_Secondary_Consume_Food_T1");
-        for (String species : Set.of("wolf", "fox")) {
-            var founder = ContentId.parse("genesis:" + species);
+        var founders = NpcTamingCatalog.bundled().bindings().stream().map(binding -> binding.observation().founder()).distinct().toList();
+        for (var founder : founders) {
             register(new Food(founder, "Food_Wildmeat_Raw", 1, eat));
             register(new Food(founder, "Food_Beef_Raw", 2, eat));
         }

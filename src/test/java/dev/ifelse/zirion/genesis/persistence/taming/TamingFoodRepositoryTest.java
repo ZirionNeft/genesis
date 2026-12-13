@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -25,6 +26,7 @@ class TamingFoodRepositoryTest {
         TamingRepository.FoodDebit acceptedDebit;
         TamingSessionSnapshot next;
         TamingRepository.StoredSession accepted;
+        TamingRepository.StoredSession secondAccepted;
         try {
             var repo = new TamingRepository(ledger, ForkJoinPool.commonPool());
             var candidate = candidate();
@@ -38,6 +40,7 @@ class TamingFoodRepositoryTest {
             assertTrue(await(repo.paidFoodReceipt(first, otherAction)).isEmpty());
             assertEquals(start, await(repo.loadSession(SESSION)).orElseThrow());
             await(repo.cancelFood(first));
+            assertTrue(await(repo.knownTamingFoods(ACTOR, candidate.candidate().candidateId())).isEmpty());
 
             acceptedDebit = await(repo.reserveFood(UUID.randomUUID(), start, (short) 0, FOOD, 2)).orElseThrow();
             next = turn(start.snapshot(), ActionId.OFFER_FOOD, 1);
@@ -47,9 +50,18 @@ class TamingFoodRepositoryTest {
             assertEquals(accepted, await(repeated));
             assertEquals(1, accepted.snapshot().state().turns());
             assertEquals(1, accepted.snapshot().state().uses().get(ActionId.OFFER_FOOD));
+            assertEquals(List.of(FOOD), await(repo.knownTamingFoods(ACTOR, accepted.snapshot().candidateId())));
+            assertTrue(await(repo.knownTamingFoods(UUID.randomUUID(), accepted.snapshot().candidateId())).isEmpty());
+            assertTrue(await(repo.knownTamingFoods(ACTOR, UUID.randomUUID())).isEmpty());
+
+            String beef = "Food_Beef_Raw";
+            var secondDebit = await(repo.reserveFood(UUID.randomUUID(), accepted, (short) 1, beef, 2)).orElseThrow();
+            var secondTurn = turn(accepted.snapshot(), ActionId.OFFER_FOOD, 2);
+            secondAccepted = await(repo.savePaidFood(secondDebit, secondTurn));
+            assertEquals(List.of(beef, FOOD), await(repo.knownTamingFoods(ACTOR, accepted.snapshot().candidateId())));
 
             // Simulate a stopped process at the boundary where the debit outcome is unknown.
-            assertTrue(await(repo.reserveFood(UUID.randomUUID(), accepted, (short) 0, FOOD, 1)).isPresent());
+            assertTrue(await(repo.reserveFood(UUID.randomUUID(), secondAccepted, (short) 0, FOOD, 1)).isPresent());
         } finally {
             await(ledger.closeAsync());
         }
@@ -59,8 +71,9 @@ class TamingFoodRepositoryTest {
             var repo = new TamingRepository(reopened, ForkJoinPool.commonPool());
             assertEquals(accepted, await(repo.paidFoodReceipt(acceptedDebit, next)).orElseThrow());
             assertEquals(accepted, await(repo.savePaidFood(acceptedDebit, next)));
+            assertEquals(List.of("Food_Beef_Raw", FOOD), await(repo.knownTamingFoods(ACTOR, accepted.snapshot().candidateId())));
             assertTrue(await(repo.reserveFood(UUID.randomUUID(), accepted, (short) 0, FOOD, 1)).isEmpty());
-            assertEquals(accepted, await(repo.loadSession(SESSION)).orElseThrow());
+            assertEquals(secondAccepted, await(repo.loadSession(SESSION)).orElseThrow());
         } finally {
             await(reopened.closeAsync());
         }
@@ -102,6 +115,7 @@ class TamingFoodRepositoryTest {
             var repeated = repo.recoverPaidFood(pending);
             assertEquals(prepared.next(), await(accepted).snapshot());
             assertEquals(await(accepted), await(repeated));
+            assertEquals(List.of(FOOD), await(repo.knownTamingFoods(ACTOR, start.snapshot().candidateId())));
             assertEquals(await(accepted), await(repo.loadSession(SESSION)).orElseThrow());
             assertTrue(await(repo.pendingFood(ACTOR)).isEmpty());
         } finally {

@@ -1,6 +1,9 @@
 package dev.ifelse.zirion.genesis.persistence.taming;
 
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.control.WildAdoptionPolicy;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
+import dev.ifelse.zirion.genesis.core.persistence.StateLedger.Key;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
 import org.junit.jupiter.api.Test;
@@ -36,11 +39,20 @@ class NpcAdoptReleaseTest {
         }
         var terminal = session.version();
         assertTrue(await(repo.loadNpcControl(NPC)).isEmpty());
+        var fox = NpcTamingCatalog.bundled().forSource("Fox");
+        var mismatched = assertThrows(ExecutionException.class,
+                () -> await(repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(fox))));
+        assertInstanceOf(IllegalArgumentException.class, mismatched.getCause());
+        assertTrue(await(repo.loadNpcControl(NPC)).isEmpty());
 
-        var first = repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(ControlRoleBinding.WOLF_BLACK));
-        var duplicate = repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(ControlRoleBinding.WOLF_BLACK));
+        var first = repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(WOLF_BINDING));
+        var duplicate = repo.commitAdoption(adopt, ACTOR, NPC, SESSION, terminal, Optional.of(WOLF_BINDING));
         var owned = await(first);
         assertEquals(owned, await(duplicate));
+        var identity = SnapshotBinary.encode(0x4e434944, out -> out.npc(NPC));
+        var bindingKey = new Key(ContentId.parse("genesis:npc_control_role"), UUID.nameUUIDFromBytes(identity.copy()));
+        var legacyBinding = SnapshotBinary.encode(0x4e524f4c, out -> { out.npc(NPC); out.text("WOLF_BLACK"); });
+        assertEquals(legacyBinding, await(ledger.read(bindingKey)).orElseThrow().payload());
         await(repo.closeDeadWildCandidate(NPC));
         assertTrue(await(repo.findCandidate(NPC)).isPresent());
         assertEquals(1, await(ledger.pending(20)).size());
@@ -76,7 +88,7 @@ class NpcAdoptReleaseTest {
             await(restored.closeDeadWildCandidate(NPC));
             assertTrue(await(restored.findCandidate(NPC)).isPresent());
             assertTrue(tombstone.roleInstalled());
-            assertEquals(Optional.of(ControlRoleBinding.WOLF_BLACK), tombstone.roleBinding());
+            assertEquals(Optional.of(WOLF_BINDING), tombstone.roleBinding());
             var events = await(restored.pendingControl(0, 1));
             var adopted = TamingRepository.controlDelivery(events.getFirst());
             var releasedEvent = TamingRepository.controlDelivery(await(restored.pendingControl(adopted.sequence(), 1)).getFirst());

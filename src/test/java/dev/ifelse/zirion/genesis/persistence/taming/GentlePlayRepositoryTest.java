@@ -97,7 +97,7 @@ class GentlePlayRepositoryTest {
             attempt = await(taming.save(UUID.randomUUID(), ACTOR, attempt.version(), turn(attempt.snapshot(), action, ++step)));
         }
         var owned = await(taming.commitAdoption(UUID.randomUUID(), ACTOR, NPC, SESSION, attempt.version(),
-                Optional.of(ControlRoleBinding.WOLF_BLACK)));
+                Optional.of(WOLF_BINDING)));
         await(taming.confirmRoleInstalled(await(taming.loadNpcControlState(NPC)).orElseThrow()));
         return owned.version();
     }

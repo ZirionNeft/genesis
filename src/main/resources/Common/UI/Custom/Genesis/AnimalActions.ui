@@ -1,0 +1,84 @@
+@ActionLabel = LabelStyle(
+  FontSize: 14,
+  TextColor: #e6deca,
+  HorizontalAlignment: Center,
+  VerticalAlignment: Center,
+  RenderBold: true,
+  Wrap: true
+);
+
+@ActionStyle = TextButtonStyle(
+  Default: (Background: #1d3440(0.94), LabelStyle: @ActionLabel),
+  Hovered: (Background: #3a6470, LabelStyle: @ActionLabel),
+  Pressed: (Background: #192b33, LabelStyle: @ActionLabel),
+  Disabled: (Background: #263039(0.85), LabelStyle: (...@ActionLabel, TextColor: #849397))
+);
+
+@Action = TextButton {
+  @Position = ();
+  @Text = "";
+  Anchor: (...@Position, Width: 140, Height: 48);
+  Style: @ActionStyle;
+  Text: @Text;
+};
+
+Group {
+  LayoutMode: Middle;
+
+  Group {
+    Anchor: (Width: 450, Height: 306);
+    LayoutMode: Full;
+
+    Group #Wild {
+      Anchor: (Left: 0, Right: 0, Top: 0, Bottom: 0);
+      LayoutMode: Full;
+
+      @Action #Observe {
+        @Position = (Left: 155, Top: 10);
+        @Text = %server.genesis.emote.label.observe;
+      }
+
+      @Action #Status {
+        @Position = (Right: 20, Top: 66);
+        @Text = %server.genesis.emote.label.status;
+      }
+
+      @Action #Play {
+        @Position = (Right: 0, Top: 153);
+        @Text = %server.genesis.emote.label.playInvite;
+      }
+
+      @Action #Voice {
+        @Position = (Right: 55, Top: 234);
+        @Text = %server.genesis.emote.label.softVoice;
+      }
+
+      @Action #Space {
+        @Position = (Left: 55, Top: 234);
+        @Text = %server.genesis.emote.label.giveSpaceAction;
+      }
+
+      @Action #Touch {
+        @Position = (Left: 0, Top: 153);
+        @Text = %server.genesis.emote.label.gentleTouch;
+      }
+
+      @Action #Loop {
+        @Position = (Left: 20, Top: 66);
+        @Text = %server.genesis.emote.label.petLoop;
+      }
+    }
+
+    Label {
+      Anchor: (Left: 150, Right: 150, Top: 119, Height: 32);
+      Text: %server.genesis.animalActions.title;
+      Style: @ActionLabel;
+    }
+
+    TextButton #Close {
+      Anchor: (Left: 175, Top: 158, Width: 100, Height: 34);
+      Text: %server.genesis.petActions.close;
+      Style: @ActionStyle;
+    }
+  }
+}

@@ -1,24 +1,19 @@
 package dev.ifelse.zirion.genesis.control;
 
-import com.hypixel.hytale.protocol.packets.interface_.CustomPageLifetime;
 import com.hypixel.hytale.server.core.Message;
-import com.hypixel.hytale.server.core.entity.entities.player.pages.BasicCustomUIPage;
 import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.knowledge.KnowledgeService.AnalysisView;
 
 import javax.annotation.Nonnull;
 
-final class GeneCardPage extends BasicCustomUIPage {
+final class GeneCardPage extends AnimalCardPage {
     private final AnalysisView analysis;
     private final String emptyMessage;
 
-    GeneCardPage(PlayerRef player, AnalysisView analysis) {
-        this(player, analysis, "server.genesis.scan.card.empty");
-    }
-
-    GeneCardPage(PlayerRef player, AnalysisView analysis, String emptyMessage) {
-        super(player, CustomPageLifetime.CanDismiss);
+    GeneCardPage(PlayerRef player, AnalysisView analysis, ContentId family, String emptyMessage) {
+        super(player, family);
         this.analysis = analysis;
         this.emptyMessage = emptyMessage;
     }
@@ -26,6 +21,8 @@ final class GeneCardPage extends BasicCustomUIPage {
     @Override
     public void build(@Nonnull UICommandBuilder builder) {
         builder.append("Genesis/GeneCard.ui");
+        builder.append("#Food", "Genesis/AnimalFood.ui");
+        builder.append("Genesis/DismissHint.ui");
         builder.set("#Title.Text", Message.translation("server.genesis.scan.card.title"));
         builder.set("#Summary.Text", Message.translation(analysis.knownGenes().isEmpty()
                 ? emptyMessage : "server.genesis.scan.card.summary")

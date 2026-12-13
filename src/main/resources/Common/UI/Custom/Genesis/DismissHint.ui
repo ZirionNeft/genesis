@@ -1,0 +1,22 @@
+Group {
+  Anchor: (Left: 34, Bottom: 42, Width: 220, Height: 28);
+  LayoutMode: Left;
+  HitTestVisible: false;
+
+  Group {
+    Anchor: (MinWidth: 68, Height: 28, Right: 10);
+    LayoutMode: MiddleCenter;
+    Padding: (Horizontal: 6, Vertical: 4);
+    Background: (TexturePath: "../Common/InputBinding.png", Border: 6);
+
+    HotkeyLabel {
+      InputBindingKey: "UiCancel";
+    }
+  }
+
+  Label {
+    Anchor: (Height: 28);
+    Style: (FontSize: 14, TextColor: #ffffff(0.8), RenderBold: true, VerticalAlignment: Center);
+    Text: %server.customUI.back;
+  }
+}

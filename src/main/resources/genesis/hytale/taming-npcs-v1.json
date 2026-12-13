@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "bindings": [
+    {
+      "storageId": "WOLF_BLACK",
+      "sourceRole": "Wolf_Black",
+      "ownedRole": "Genesis_Owned_Wolf_Black",
+      "founder": "genesis:wolf",
+      "wildRoleSha256": "825d8ae8dced036ebe75f733e867dcd09b82b482b0648bdc13a9fbbadd23bb80",
+      "ownedFingerprintId": "genesis:released_wolf_black",
+      "ownedRoleSha256": "e34ef01fda6f3482d8c4c88ff3598ed60338aa56d2e112873018a206593473ac",
+      "baseWildRole": null,
+      "wildRounds": 6,
+      "releasedRounds": 6,
+      "attackRoot": "Root_NPC_Wolf_Attack",
+      "calmReaction": "Track",
+      "observation": {
+        "cardKey": "wolf",
+        "traitsKey": "wolfTraits",
+        "texture": "NPC/Beast/Wolf/Models/Model_Textures/Black.png",
+        "distributionId": "genesis:wolf_black_wild_distribution",
+        "pigmentPercent": [0, 30, 70],
+        "affinityDomain": "wolf-black-affinity-v1"
+      }
+    },
+    {
+      "storageId": "WOLF_WHITE",
+      "sourceRole": "Wolf_White",
+      "ownedRole": "Genesis_Owned_Wolf_White",
+      "founder": "genesis:wolf",
+      "wildRoleSha256": "52b7d8e56335e86cc3542095a119568daf81be6384453eb2782c1464eb9619a1",
+      "ownedFingerprintId": "genesis:released_wolf_white",
+      "ownedRoleSha256": "47fb66d4a96408ab41d4664275804f54823a0b00c23c0310585443fa814a76be",
+      "baseWildRole": "Wolf_Black",
+      "wildRounds": 6,
+      "releasedRounds": 6,
+      "attackRoot": "Root_NPC_Wolf_Attack",
+      "calmReaction": "Track",
+      "observation": {
+        "cardKey": "whiteWolf",
+        "traitsKey": "whiteWolfTraits",
+        "texture": "NPC/Beast/Wolf/Models/Model_Textures/White.png",
+        "distributionId": "genesis:wolf_white_wild_distribution",
+        "pigmentPercent": [90, 10, 0],
+        "affinityDomain": "wolf-white-affinity-v1"
+      }
+    },
+    {
+      "storageId": "FOX",
+      "sourceRole": "Fox",
+      "ownedRole": "Genesis_Owned_Fox",
+      "founder": "genesis:fox",
+      "wildRoleSha256": "ea11164330780f0fa201b1fdbc121fd54d42e995c6df65b01a05e93bc3e40d68",
+      "ownedFingerprintId": "genesis:released_fox",
+      "ownedRoleSha256": "77d5ba42de35a884a6a780c5e423a9d96a13c4f778921a5a3fa9aedf06a4cddc",
+      "baseWildRole": null,
+      "wildRounds": 8,
+      "releasedRounds": 6,
+      "attackRoot": "Root_NPC_Fox_Attack",
+      "calmReaction": "TiltHead",
+      "observation": {
+        "cardKey": "fox",
+        "traitsKey": "foxTraits",
+        "texture": null,
+        "distributionId": "genesis:fox_wild_distribution",
+        "pigmentPercent": [100, 0, 0],
+        "affinityDomain": "fox-affinity-v1"
+      }
+    }
+  ]
+}

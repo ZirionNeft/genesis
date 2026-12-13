@@ -23,6 +23,15 @@ class RetamingAttentionTest {
     }
 
     @Test
+    void foodFocusCanPauseTerritoryReturnWithoutTreatingItAsCombat() {
+        assertTrue(PredatorFoodCue.canHoldFocus(Cue.CALM));
+        assertTrue(PredatorFoodCue.canHoldFocus(Cue.RETURNING));
+        assertFalse(PredatorFoodCue.canRecoverThreat("Wolf_Black", Cue.RETURNING));
+        assertFalse(PredatorFoodCue.canHoldFocus(Cue.COMBAT));
+        assertFalse(PredatorFoodCue.canHoldFocus(Cue.SEARCHING));
+    }
+
+    @Test
     void onlySleepPosesAreClearedAfterWake() {
         assertTrue(PredatorFoodCue.sleepStatus("Sleep"));
         assertTrue(PredatorFoodCue.sleepStatus("Laydown"));
@@ -85,7 +94,7 @@ class RetamingAttentionTest {
     }
 
     @Test
-    void onlyContinuousLookingAwayEndsContact() {
+    void onlyContinuousLookingAwayEndsInterestOrContact() {
         var attention = new ReleasedWolfContact.Attention();
         long second = TimeUnit.SECONDS.toNanos(1);
         assertFalse(attention.lost(false, 0));
@@ -94,5 +103,24 @@ class RetamingAttentionTest {
         assertFalse(attention.lost(false, 3 * second));
         assertFalse(attention.lost(false, 5 * second - 1));
         assertTrue(attention.lost(false, 5 * second));
+    }
+
+    @Test
+    void finalReactionDoesNotConsumeTheLookAwayGracePeriod() {
+        var attention = new ReleasedWolfContact.Attention();
+        long second = TimeUnit.SECONDS.toNanos(1);
+        assertFalse(attention.lost(false, 0));
+        attention.holdUntil(4 * second);
+        assertFalse(attention.lost(false, 3 * second));
+        assertFalse(attention.lost(false, 4 * second));
+        assertTrue(attention.lost(false, 6 * second));
+    }
+
+    @Test
+    void turningAroundPutsTheAnimalBehindThePlayersHorizontalView() {
+        assertTrue(ReleasedWolfContact.facing(0, -4, 0));
+        assertFalse(ReleasedWolfContact.facing(0, -4, (float) Math.PI));
+        assertTrue(ReleasedWolfContact.facing(0, 4, (float) Math.PI));
+        assertFalse(ReleasedWolfContact.facing(4, 0, (float) (Math.PI / 2)));
     }
 }

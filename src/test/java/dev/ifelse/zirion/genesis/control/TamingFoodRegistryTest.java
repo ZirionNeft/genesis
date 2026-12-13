@@ -1,6 +1,6 @@
 package dev.ifelse.zirion.genesis.control;
 
-import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -14,9 +14,10 @@ class TamingFoodRegistryTest {
     @Test
     void publishesOnlyFrozenSpeciesBindingsAndRejectsLateRegistration() {
         var registry = new TamingFoodRegistry();
-        var wolf = ObservableCanid.BLACK_WOLF.founder();
-        var fox = ObservableCanid.FOX.founder();
-        assertEquals(wolf, ObservableCanid.WHITE_WOLF.founder());
+        var catalog = NpcTamingCatalog.bundled();
+        var wolf = catalog.forSource("Wolf_Black").observation().founder();
+        var fox = catalog.forSource("Fox").observation().founder();
+        assertEquals(wolf, catalog.forSource("Wolf_White").observation().founder());
         var custom = new TamingFoodRegistry.Food(wolf, "test_meat", 3, Set.of());
         registry.register(custom);
         assertNull(registry.get(wolf, custom.itemId()));

@@ -7,6 +7,7 @@ import dev.ifelse.zirion.genesis.control.TamingFoodRegistry;
 import dev.ifelse.zirion.genesis.control.NpcControlRuntime;
 import dev.ifelse.zirion.genesis.config.ConfigurationException;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.config.RuntimeBootstrap;
 import dev.ifelse.zirion.genesis.prototype.AnatomyProbeCommand;
 import dev.ifelse.zirion.genesis.prototype.CompatibilityProbeCommand;
@@ -54,8 +55,10 @@ public final class GenesisPlugin extends JavaPlugin {
             getLogger().atInfo().log("Genesis read-only compatibility probe enabled");
         }
         try {
-            runtimeConfiguration = RuntimeBootstrap.load(getClass().getClassLoader(),
+            var loaded = RuntimeBootstrap.load(getClass().getClassLoader(),
                     getDataDirectory().resolve(RuntimeBootstrap.CONFIG_FILENAME));
+            NpcTamingCatalog.bundled().validateFounders(loaded.snapshot().catalogs());
+            runtimeConfiguration = loaded;
         } catch (ConfigurationException failure) {
             getLogger().atWarning().log("Genesis v0.7 definitions unavailable [%s] at %s; prototype remains available",
                     failure.code(), failure.path());
