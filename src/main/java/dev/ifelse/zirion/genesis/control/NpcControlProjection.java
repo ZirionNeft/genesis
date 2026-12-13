@@ -95,6 +95,7 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         plugin.getEntityStoreRegistry().registerSystem(new CandidateDeaths());
         petMarkers = new PetMapMarkers(type, this);
         plugin.getEntityStoreRegistry().registerSystem(petMarkers);
+        plugin.getEntityStoreRegistry().registerSystem(new PetNameplates(type, this));
     }
 
     private final class CandidateDeaths extends RefChangeSystem<EntityStore, DeathComponent> {

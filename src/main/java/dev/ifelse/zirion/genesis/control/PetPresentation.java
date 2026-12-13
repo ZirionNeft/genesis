@@ -47,11 +47,14 @@ final class PetPresentation implements AutoCloseable {
     }
 
     static Message speciesName(String role) {
+        return Message.translation(speciesNameKey(role));
+    }
+
+    static String speciesNameKey(String role) {
         var catalog = NpcTamingCatalog.bundled();
         var binding = catalog.forControlled(role);
         if (binding == null) binding = catalog.forSource(role);
-        return binding == null ? Message.translation("server.genesis.petMap.marker")
-                : Message.translation("server.genesis.observe.card." + binding.observation().cardKey());
+        return binding == null ? "server.genesis.petMap.marker" : "server.genesis.observe.card." + binding.observation().cardKey();
     }
 
     void adopted(PlayerRef actor, Ref<EntityStore> target, Store<EntityStore> store) {
