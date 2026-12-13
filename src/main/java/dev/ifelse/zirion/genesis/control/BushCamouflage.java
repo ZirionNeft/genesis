@@ -110,7 +110,7 @@ final class BushCamouflage implements AutoCloseable {
         notify(actor, "enter");
     }
 
-    private static boolean inCombat(Store<EntityStore> store, Ref<EntityStore> ref) {
+    static boolean inCombat(Store<EntityStore> store, Ref<EntityStore> ref) {
         var data = store.getComponent(ref, DamageDataComponent.getComponentType());
         if (data == null || data.getLastCombatAction() == null) return false;
         var time = store.getResource(TimeResource.getResourceType());

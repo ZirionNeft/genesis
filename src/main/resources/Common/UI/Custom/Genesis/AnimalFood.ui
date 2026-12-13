@@ -1,0 +1,28 @@
+$C = "../Common.ui";
+
+Group {
+  Anchor: (Top: 10);
+  LayoutMode: Top;
+
+  Label {
+    Anchor: (Height: 24);
+    Style: (FontSize: 14, TextColor: #9ab1c7);
+    Text: %server.genesis.food.card.title;
+  }
+
+  Label #FoodHint {
+    Anchor: (Height: 42);
+    Style: (FontSize: 17, TextColor: #dce8f4, Wrap: true);
+  }
+
+  Group #FoodScroll {
+    Anchor: (Height: 80);
+    LayoutMode: TopScrolling;
+    ScrollbarStyle: $C.@DefaultScrollbarStyle;
+    Visible: false;
+
+    Group #FoodItems {
+      LayoutMode: LeftWrap;
+    }
+  }
+}

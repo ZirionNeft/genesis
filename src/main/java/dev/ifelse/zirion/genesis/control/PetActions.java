@@ -1,38 +1,50 @@
 package dev.ifelse.zirion.genesis.control;
 
-import com.hypixel.hytale.codec.Codec;
-import com.hypixel.hytale.codec.KeyedCodec;
-import com.hypixel.hytale.codec.builder.BuilderCodec;
+import com.hypixel.hytale.component.AddReason;
+import com.hypixel.hytale.component.CommandBuffer;
 import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.RemoveReason;
 import com.hypixel.hytale.component.Store;
-import com.hypixel.hytale.protocol.packets.interface_.CustomPageLifetime;
-import com.hypixel.hytale.protocol.packets.interface_.CustomUIEventBindingType;
+import com.hypixel.hytale.component.query.Query;
+import com.hypixel.hytale.component.system.RefSystem;
+import com.hypixel.hytale.logger.sentry.SkipSentryException;
+import com.hypixel.hytale.protocol.ClientCameraView;
+import com.hypixel.hytale.protocol.ServerCameraSettings;
+import com.hypixel.hytale.protocol.packets.camera.SetServerCamera;
 import com.hypixel.hytale.server.core.Message;
-import com.hypixel.hytale.server.core.entity.entities.Player;
-import com.hypixel.hytale.server.core.entity.entities.player.pages.InteractiveCustomUIPage;
-import com.hypixel.hytale.server.core.modules.entity.component.PreventEmotes;
-import com.hypixel.hytale.server.core.ui.builder.EventData;
+import com.hypixel.hytale.server.core.entity.entities.player.hud.CustomUIHud;
+import com.hypixel.hytale.server.core.entity.entities.player.hud.HudManager;
+import com.hypixel.hytale.server.core.event.events.player.PlayerInputActionEvent;
+import com.hypixel.hytale.server.core.event.events.player.PlayerMouseMotionEvent;
+import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
-import com.hypixel.hytale.server.core.ui.builder.UIEventBuilder;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
-import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.core.util.NotificationUtil;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
+import org.joml.Vector2f;
 
-import java.util.UUID;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/** The wheel captures the player's active pet; only contact actions also require aim. */
-final class PetActions {
-    static final String EMOTE = "Genesis_Pet_Actions";
+/** Holds the wheel in the gameplay HUD so the client can complete the input action on key release. */
+final class PetActions implements AutoCloseable {
+    private static final String HOTKEY = "Genesis_Pet_Actions";
+    private static final String HUD = "genesis:pet_actions";
     private static final String LANG = "server.genesis.petActions.";
+    private static final double OPEN_RANGE = 12;
+    private static final double DEAD_ZONE = 18;
+    private static final double POINTER_RADIUS = 90;
+    private static final long RANGE_CHECK_MILLIS = 125;
 
-    private enum Action {
+    enum Action {
         FOLLOW("follow", "#Follow", PetMovementCommand.PERMISSION),
         STAY("stay", "#Stay", PetMovementCommand.PERMISSION),
         TOUCH("touch", "#Touch", null),
-        CARD("card", "#Card", OwnedScanCommand.PERMISSION),
-        CLOSE("close", "#Close", null);
+        CARD("card", "#Card", OwnedScanCommand.PERMISSION);
 
         final String id;
         final String selector;
@@ -49,21 +61,13 @@ final class PetActions {
         }
     }
 
-    static final class Activation {
-        private String token;
-        private String action;
-        private static final BuilderCodec<Activation> CODEC = BuilderCodec.builder(Activation.class, Activation::new)
-                .append(new KeyedCodec<>("Token", Codec.STRING), (click, value) -> click.token = value, click -> click.token).add()
-                .append(new KeyedCodec<>("Action", Codec.STRING), (click, value) -> click.action = value, click -> click.action).add()
-                .build();
-    }
-
-    private record Selection(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store, World world,
-                             NpcControlRuntime.ActivePet pet) {}
+    private record Selection(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store, NpcControlRuntime.ActivePet pet) {}
 
     private final NpcControlRuntime control;
     private final PetMovementCommand movement;
     private final OwnedScanCommand scan;
+    private final Map<Ref<EntityStore>, Wheel> wheels = new ConcurrentHashMap<>();
+    private volatile boolean closed;
 
     PetActions(NpcControlRuntime control, PetMovementCommand movement, OwnedScanCommand scan) {
         this.control = control;
@@ -71,34 +75,103 @@ final class PetActions {
         this.scan = scan;
     }
 
-    void open(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store, World world, Consumer<Message> feedback) {
-        var pet = control.activePet(actor, store);
+    void install(JavaPlugin plugin) {
+        plugin.registerInputAction(PlayerInputActionEvent.Started.class, HOTKEY, this::open);
+        plugin.registerInputAction(PlayerInputActionEvent.Completed.class, HOTKEY, this::release);
+        plugin.registerInputAction(PlayerInputActionEvent.Canceled.class, HOTKEY, event -> dismiss(event.getPlayerRef()));
+        plugin.getEventRegistry().register(PlayerMouseMotionEvent.class, this::movePointer);
+        plugin.getEntityStoreRegistry().registerSystem(new PlayerRemoval());
+    }
+
+    private void open(PlayerInputActionEvent.Started event) {
+        var player = event.getPlayerRef();
+        if (closed || !player.isValid() || wheels.containsKey(player)) return;
+        var actor = event.getPlayerRefComponent();
+        var store = player.getStore();
+        var pet = nearbyPet(actor, player, store);
         if (pet == null) {
-            denied(feedback);
+            tell(actor, Message.translation(LANG + "nearby"));
             return;
         }
-        var selection = new Selection(actor, player, store, world, pet);
-        control.verifyPetOwner(pet.owner(), pet.target(), store).whenCompleteAsync((allowed, failure) -> {
-            if (failure != null || !allowed || !current(selection)) {
-                denied(feedback);
-                return;
-            }
-            var entity = store.getComponent(player, Player.getComponentType());
-            var npc = store.getComponent(pet.target(), NPCComponent.getComponentType());
-            if (entity == null || npc == null) return;
-            var pages = entity.getPageManager();
-            if (pages.getCustomPage() == null && pages.getActiveServersidePage() == null) {
-                pages.openCustomPage(player, store, new Wheel(selection, npc.getRoleName(), feedback));
-            }
-        }, world);
+        var npc = store.getComponent(pet.target(), NPCComponent.getComponentType());
+        var wheel = new Wheel(new Selection(actor, player, store, pet), event.getPlayer().getHudManager(),
+                npc == null ? null : npc.getRoleName());
+        wheels.put(player, wheel);
+        wheel.hud.addCustomHud(actor, wheel);
+        actor.getPacketHandler().writeNoCache(new SetServerCamera(ClientCameraView.Custom, true, pointerCamera()));
+        checkLater(wheel);
+    }
+
+    private static ServerCameraSettings pointerCamera() {
+        var camera = new ServerCameraSettings();
+        camera.eyeOffset = true;
+        camera.followAttachedEntity = true;
+        camera.sendMouseMotion = true;
+        camera.lookMultiplier = new Vector2f();
+        return camera;
+    }
+
+    private NpcControlRuntime.ActivePet nearbyPet(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store) {
+        var pet = control.activePet(actor, store);
+        return pet != null && inWheelRange(ReleasedWolfContact.distanceSquared(store, pet.target(), player)) ? pet : null;
+    }
+
+    static boolean inWheelRange(double distanceSquared) {
+        return distanceSquared >= 0 && distanceSquared <= OPEN_RANGE * OPEN_RANGE;
     }
 
     private boolean current(Selection selection) {
-        var actor = selection.actor();
+        return selection.actor().getReference() == selection.player()
+                && selection.pet().equals(nearbyPet(selection.actor(), selection.player(), selection.store()));
+    }
+
+    private void checkLater(Wheel wheel) {
+        var selection = wheel.selection;
         var player = selection.player();
-        var store = selection.store();
-        return actor.getReference() == player && selection.pet().equals(control.activePet(actor, store))
-                && store.getComponent(player, PreventEmotes.getComponentType()) == null;
+        try {
+            control.scheduleOnWorld(selection.store().getExternalData().getWorld(), () -> {
+                if (wheels.get(player) != wheel) return;
+                if (!current(selection)) {
+                    dismiss(player);
+                    return;
+                }
+                checkLater(wheel);
+            }, RANGE_CHECK_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (SkipSentryException | RejectedExecutionException stopping) {
+            dismiss(player);
+        }
+    }
+
+    private void movePointer(PlayerMouseMotionEvent event) {
+        var wheel = wheels.get(event.getPlayerRef());
+        var motion = event.getMouseMotion();
+        if (wheel != null && motion != null && motion.relativeMotion != null) {
+            wheel.move(motion.relativeMotion.x, motion.relativeMotion.y);
+        }
+    }
+
+    static Action sector(double x, double y) {
+        if (x * x + y * y < DEAD_ZONE * DEAD_ZONE) return null;
+        if (Math.abs(x) > Math.abs(y)) return x < 0 ? Action.STAY : Action.TOUCH;
+        return y < 0 ? Action.FOLLOW : Action.CARD;
+    }
+
+    private void release(PlayerInputActionEvent.Completed event) {
+        var wheel = dismiss(event.getPlayerRef());
+        if (wheel == null || wheel.highlighted == null || closed) return;
+        var selection = wheel.selection;
+        var actor = selection.actor();
+        if (actor == event.getPlayerRefComponent() && current(selection) && wheel.highlighted.available(actor)) {
+            activate(selection, wheel.highlighted, message -> tell(actor, message));
+        } else {
+            tell(actor, Message.translation(LANG + "unavailable"));
+        }
+    }
+
+    private Wheel dismiss(Ref<EntityStore> player) {
+        var wheel = wheels.remove(player);
+        if (wheel != null) wheel.hide();
+        return wheel;
     }
 
     private boolean canTouch(Selection selection) {
@@ -111,7 +184,7 @@ final class PetActions {
         var player = selection.player();
         var pet = selection.pet();
         var store = selection.store();
-        var world = selection.world();
+        var world = store.getExternalData().getWorld();
         switch (action) {
             case FOLLOW -> movement.issue(feedback, store, player, actor, world, pet, PetMovementCommand.Order.FOLLOW);
             case STAY -> movement.issue(feedback, store, player, actor, world, pet, PetMovementCommand.Order.STAY);
@@ -122,60 +195,84 @@ final class PetActions {
                 }
             }
             case CARD -> scan.openCard(feedback, actor, world, store, pet);
-            case CLOSE -> { /* The page has already closed. */ }
         }
     }
 
-    private static void denied(Consumer<Message> feedback) {
-        feedback.accept(Message.translation(LANG + "unavailable"));
+    private static void tell(PlayerRef actor, Message message) {
+        if (actor.isValid()) NotificationUtil.sendNotification(actor.getPacketHandler(), message);
     }
 
-    private final class Wheel extends InteractiveCustomUIPage<Activation> {
+    private final class Wheel extends CustomUIHud {
         private final Selection selection;
+        private final HudManager hud;
         private final String roleName;
-        private final Consumer<Message> feedback;
-        private final String token = UUID.randomUUID().toString();
+        private double x;
+        private double y;
+        private Action highlighted;
 
-        Wheel(Selection selection, String roleName, Consumer<Message> feedback) {
-            super(selection.actor(), CustomPageLifetime.CanDismiss, Activation.CODEC);
+        Wheel(Selection selection, HudManager hud, String roleName) {
+            super(selection.actor(), HUD, 10);
             this.selection = selection;
+            this.hud = hud;
             this.roleName = roleName;
-            this.feedback = feedback;
         }
 
-        @Override public void build(Ref<EntityStore> ref, UICommandBuilder ui, UIEventBuilder events, Store<EntityStore> store) {
+        @Override public void build(UICommandBuilder ui) {
             ui.append("Genesis/PetActions.ui");
             ui.set("#Title.Text", Message.translation(LANG + "title"));
-            ui.set("#Target.Text", Message.translation("server.genesis.npcRoles." + roleName + ".name"));
+            if (roleName != null) ui.set("#Target.Text", Message.translation("server.genesis.npcRoles." + roleName + ".name"));
             boolean contact = canTouch(selection);
-            if (!contact) ui.set("#Touch.TooltipText", Message.translation(LANG + "requiresContact"));
             for (var action : Action.values()) {
-                ui.set(action.selector + ".Text", Message.translation(LANG + action.id));
-                if (action.available(selection.actor()) && (action != Action.TOUCH || contact)) {
-                    events.addEventBinding(CustomUIEventBindingType.Activating, action.selector,
-                            EventData.of("Token", token).append("Action", action.id), false);
-                } else {
-                    ui.set(action.selector + ".Disabled", true);
-                }
+                ui.set(action.selector + " #Button.Text", Message.translation(LANG + action.id));
+                ui.set(action.selector + " #Button.Disabled", !action.available(selection.actor()) || action == Action.TOUCH && !contact);
             }
         }
 
-        @Override public void handleDataEvent(Ref<EntityStore> ref, Store<EntityStore> store, Activation click) {
-            if (!token.equals(click.token) || ref != selection.player() || store != selection.store() || !ref.isValid()) return;
-            var player = store.getComponent(ref, Player.getComponentType());
-            if (player == null || player.getPageManager().getCustomPage() != this) return;
-            for (var action : Action.values()) {
-                if (action.id.equals(click.action)) {
-                    close();
-                    if (action == Action.CLOSE) return;
-                    if (action.available(selection.actor()) && current(selection)) {
-                        activate(selection, action, feedback);
-                    } else {
-                        denied(feedback);
-                    }
-                    return;
-                }
+        void move(int dx, int dy) {
+            x += dx;
+            y += dy;
+            double radius = Math.hypot(x, y);
+            if (radius > POINTER_RADIUS) {
+                x *= POINTER_RADIUS / radius;
+                y *= POINTER_RADIUS / radius;
             }
+            var next = sector(x, y);
+            if (next == highlighted) return;
+            var ui = new UICommandBuilder();
+            if (highlighted != null) ui.set(highlighted.selector + " #Highlight.Visible", false);
+            if (next != null) ui.set(next.selector + " #Highlight.Visible", true);
+            highlighted = next;
+            update(false, ui);
         }
+
+        void hide() {
+            var actor = selection.actor();
+            if (hud.getCustomHud(HUD) != this) return;
+            hud.removeCustomHud(actor, HUD);
+            actor.getPacketHandler().writeNoCache(new SetServerCamera(ClientCameraView.Custom, false, null));
+        }
+    }
+
+    private final class PlayerRemoval extends RefSystem<EntityStore> {
+        @Override public Query<EntityStore> getQuery() { return PlayerRef.getComponentType(); }
+
+        @Override public void onEntityAdded(Ref<EntityStore> ref, AddReason reason, Store<EntityStore> store,
+                                            CommandBuffer<EntityStore> buffer) {}
+
+        @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store,
+                                             CommandBuffer<EntityStore> buffer) {
+            dismiss(ref);
+        }
+    }
+
+    @Override public void close() {
+        closed = true;
+        wheels.forEach((player, wheel) -> {
+            try {
+                wheel.selection.store().getExternalData().getWorld().execute(() -> dismiss(player));
+            } catch (SkipSentryException | RejectedExecutionException stopping) {
+                wheels.remove(player, wheel); // A stopped world has no open client HUD.
+            }
+        });
     }
 }

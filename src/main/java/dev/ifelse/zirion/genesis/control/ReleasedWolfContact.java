@@ -3,7 +3,9 @@ package dev.ifelse.zirion.genesis.control;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.math.vector.Transform;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
@@ -11,9 +13,8 @@ import com.hypixel.hytale.server.core.util.TargetUtil;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.PositionCache;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
-import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
-import org.joml.Vector3d;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +27,7 @@ final class ReleasedWolfContact {
     private static final long FOCUS_NANOS = TimeUnit.SECONDS.toNanos(15);
     private static final long LOOK_AWAY_LIMIT = TimeUnit.SECONDS.toNanos(2);
     static final String ATTACKED = "contacting player hit NPC";
+    private static final String LOOKED_AWAY = "player looked away";
     private final ConcurrentHashMap<NpcIdentity, Focus> live = new ConcurrentHashMap<>();
     private final HytaleLogger logger;
     private final NpcControlRuntime control;
@@ -42,14 +44,20 @@ final class ReleasedWolfContact {
 
     static final class Attention {
         private Long awaySince;
+        private Long heldUntil;
 
         boolean lost(boolean facing, long now) {
-            if (facing) {
+            if (facing || (heldUntil != null && now - heldUntil < 0)) {
                 awaySince = null;
                 return false;
             }
             if (awaySince == null) awaySince = now;
             return now - awaySince >= LOOK_AWAY_LIMIT;
+        }
+
+        void holdUntil(long deadline) {
+            awaySince = null;
+            heldUntil = deadline;
         }
     }
 
@@ -78,7 +86,7 @@ final class ReleasedWolfContact {
                 || live.values().stream().anyMatch(focus -> focus.world() == world && focus.actor() == actor)) return false;
         var marked = wild ? null : store.getComponent(target, MarkedEntitySupport.getComponentType());
         int slot = targetSlot(marked);
-        if (!wild && (ControlRoleBinding.forControlled(entity.getRoleName()) == null
+        if (!wild && (NpcTamingCatalog.bundled().forControlled(entity.getRoleName()) == null
                 || slot < 0 || marked.getEntityTargets()[slot] != null || marked.isRebindSlot(slot))) return false;
         if (wild && !control.prepareFoodContact(target)) return false;
         var lease = wild ? NativeWildFocus.install(entity, player) : null;
@@ -111,8 +119,14 @@ final class ReleasedWolfContact {
                 reset(focus, "timeout");
             } else if (!maintained(focus, store, range)) {
                 reset(focus, "state changed");
-            } else if (focus.attention() != null && focus.attention().lost(facing(store, focus), System.nanoTime())) {
-                reset(focus, "player looked away");
+            } else if (focus.attention() != null
+                    && focus.attention().lost(control.petAnimations().petting(focus.player(), focus.target())
+                            || facing(store, focus.target(), focus.player()), System.nanoTime())) {
+                if (focus.wild() != null) {
+                    provoke(focus, LOOKED_AWAY);
+                } else {
+                    reset(focus, LOOKED_AWAY);
+                }
             } else {
                 control.scheduleOnWorld(focus.world(), () -> tick(focus, store, range), 250, TimeUnit.MILLISECONDS);
             }
@@ -130,11 +144,18 @@ final class ReleasedWolfContact {
         return null;
     }
 
-    private static boolean facing(Store<EntityStore> store, Focus focus) {
-        var transform = store.getComponent(focus.target(), TransformComponent.getComponentType());
-        var look = TargetUtil.getLook(focus.player(), store);
-        return transform != null && look != null && new Vector3d(transform.getPosition()).add(0, 0.5, 0)
-                .sub(look.getPosition()).dot(look.getDirection()) >= 0;
+    static boolean facing(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player) {
+        var transform = store.getComponent(target, TransformComponent.getComponentType());
+        var look = TargetUtil.getLook(player, store);
+        if (transform == null || look == null) return false;
+        var position = look.getPosition();
+        return facing(transform.getPosition().x() - position.x(), transform.getPosition().z() - position.z(),
+                look.getRotation().yaw());
+    }
+
+    static boolean facing(double x, double z, float yaw) {
+        var direction = Transform.getDirection(0, yaw);
+        return x * direction.x() + z * direction.z() >= 0;
     }
 
     void damaged(NpcIdentity npc, Ref<EntityStore> target, Ref<EntityStore> attacker) {
@@ -142,7 +163,7 @@ final class ReleasedWolfContact {
         if (focus == null || focus.attention() == null || focus.target() != target) return;
         if (focus.player() == attacker) {
             if (focus.wild() != null) {
-                provoke(focus);
+                provoke(focus, ATTACKED);
             } else {
                 reset(focus, ATTACKED);
             }
@@ -155,14 +176,14 @@ final class ReleasedWolfContact {
         for (var focus : live.values()) {
             if (focus.wild() != null && focus.player() == player && focus.target().isValid()
                     && control.eatingTamingFood(store.getComponent(focus.target(), NPCComponent.getComponentType()), item, root)) {
-                provoke(focus);
+                provoke(focus, ATTACKED);
                 return;
             }
         }
     }
 
-    private void provoke(Focus focus) {
-        if (reset(focus, ATTACKED)) control.provokeWildPredator(focus.target(), focus.player(), focus.target().getStore());
+    private void provoke(Focus focus, String reason) {
+        if (reset(focus, reason)) control.provokeWildPredator(focus.target(), focus.player(), focus.target().getStore());
     }
 
     static int targetSlot(MarkedEntitySupport marked) {
@@ -183,10 +204,19 @@ final class ReleasedWolfContact {
         return maintained(focus, focus.target().getStore(), focus.range());
     }
 
+    void holdAttention(NpcIdentity npc, PlayerRef actor, long deadline) {
+        var focus = live.get(npc);
+        if (focus != null && focus.actor() == actor && focus.attention() != null) focus.attention().holdUntil(deadline);
+    }
+
     static boolean canTarget(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player, double range) {
+        return canReach(store, target, player, range) && TargetUtil.getTargetEntity(player, (float) range, store) == target;
+    }
+
+    static boolean canReach(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player, double range) {
         return target != null && target.isValid() && target.getStore() == store && player != null && player.isValid()
                 && player.getStore() == store && withinRange(store, target, player, range)
-                && TargetUtil.getTargetEntity(player, (float) range, store) == target && visible(store, target, player);
+                && visible(store, target, player);
     }
 
     static double distance(Store<EntityStore> store, Ref<EntityStore> target, Ref<EntityStore> player) {
@@ -201,11 +231,13 @@ final class ReleasedWolfContact {
 
     private static boolean maintained(Focus focus, Store<EntityStore> store, double range) {
         if (!focus.target().isValid() || focus.actor().getReference() != focus.player() || !focus.player().isValid()
+                || store.getComponent(focus.player(), DeathComponent.getComponentType()) != null
+                || store.getComponent(focus.target(), DeathComponent.getComponentType()) != null
                 || !withinRange(store, focus.target(), focus.player(), range)
                 || !visible(store, focus.target(), focus.player())) return false;
         var npc = store.getComponent(focus.target(), NPCComponent.getComponentType());
         return npc != null && npc.getRole() == focus.role() && (focus.wild() != null
-                ? focus.wild().current() && PredatorFoodCue.idle(focus.target(), store)
+                 ? focus.wild().current() && PredatorFoodCue.canHoldFocus(focus.target(), store)
                 : store.getComponent(focus.target(), MarkedEntitySupport.getComponentType()) == focus.marked() && stillMarked(focus))
                 && focus.current().getAsBoolean();
     }

@@ -1,31 +1,12 @@
 package dev.ifelse.zirion.genesis.persistence.taming;
 
-/** Native wild role and the Genesis role that keeps the same NPC identity after adoption. */
-public enum ControlRoleBinding {
-    WOLF_BLACK("Wolf_Black", "Genesis_Owned_Wolf_Black"),
-    WOLF_WHITE("Wolf_White", "Genesis_Owned_Wolf_White"),
-    FOX("Fox", "Genesis_Owned_Fox");
+import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
+import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
 
-    private static final ControlRoleBinding[] BINDINGS = values();
-    private final String source;
-    private final String controlled;
-    ControlRoleBinding(String source, String controlled) {
-        this.source = source;
-        this.controlled = controlled;
-    }
-    public static ControlRoleBinding forSource(String role) {
-        for (var binding : BINDINGS) {
-            if (binding.source.equals(role)) return binding;
-        }
-        return null;
-    }
-    public static ControlRoleBinding forControlled(String role) {
-        for (var binding : BINDINGS) {
-            if (binding.controlled.equals(role)) return binding;
-        }
-        return null;
-    }
-
-    public String source() { return source; }
-    public String controlled() { return controlled; }
+/** Qualified native roles and their data; storageId is the stable key in NPC control records. */
+public record ControlRoleBinding(String storageId, String controlled, ObservableCanid observation,
+                                 RegistryFingerprint wildFingerprint, RegistryFingerprint ownedFingerprint,
+                                 String baseWildRole, int wildRounds, int releasedRounds,
+                                 String attackRoot, String calmReaction) {
+    public String source() { return observation.role(); }
 }

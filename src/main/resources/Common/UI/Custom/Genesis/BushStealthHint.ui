@@ -1,9 +1,15 @@
 Group {
-  Anchor: (Right: 20, Bottom: 145, Width: 160, Height: 32);
+  Anchor: (Right: 48, Bottom: 136, Width: 220, Height: 28);
   LayoutMode: Right;
+  HitTestVisible: false;
+
+  Label #Hint {
+    Anchor: (Height: 28, Right: 8);
+    Style: (FontSize: 14, TextColor: #ffffff(0.8), RenderBold: true, VerticalAlignment: Center);
+  }
 
   Group {
-    Anchor: (MinWidth: 32, Height: 28, Right: 8);
+    Anchor: (MinWidth: 32, Height: 28);
     LayoutMode: MiddleCenter;
     Padding: (Horizontal: 6, Vertical: 4);
     Background: (TexturePath: "../Common/InputBinding.png", Border: 6);
@@ -13,8 +19,4 @@ Group {
     }
   }
 
-  Label #Hint {
-    Anchor: (Height: 28);
-    Style: (FontSize: 14, TextColor: #ffffff(0.8), VerticalAlignment: Center);
-  }
 }

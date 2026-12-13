@@ -5,7 +5,8 @@ import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import dev.ifelse.zirion.genesis.config.CatalogLoader;
 import dev.ifelse.zirion.genesis.control.WildObservationPage.Cue;
-import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
+import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WildObservationPageTest {
     @Test
     void registersPositionalResearchSubcommandsAlongsideBareObservation() {
-        var command = new WildObservationCommand(null, () -> null, () -> null);
+        var command = new WildObservationCommand(null, null, () -> null, () -> null);
 
         assertEquals("genesis.research.observe", command.getPermission());
         assertTrue(command.getRequiredArguments().isEmpty());
@@ -95,13 +96,27 @@ class WildObservationPageTest {
 
     @Test
     void onlySendsThePublicCardFieldsToTheClient() {
-        for (var canid : ObservableCanid.values()) {
+        for (var binding : NpcTamingCatalog.bundled().bindings()) {
             var builder = new UICommandBuilder();
-            new WildObservationPage(null, canid, true, Cue.ALERT).build(builder);
+            new WildObservationPage(null, null, binding.observation(), ContentId.parse("genesis:canids"), true, Cue.ALERT, null).build(builder);
 
-            var fields = Arrays.stream(builder.getCommands()).skip(1).map(command -> command.selector).toList();
+            var fields = Arrays.stream(builder.getCommands()).skip(3).map(command -> command.selector).toList();
             assertEquals(List.of("#Title.Text", "#SpeciesLabel.Text", "#Species.Text", "#FamilyLabel.Text", "#Family.Text",
-                    "#TraitsLabel.Text", "#Traits.Text", "#CueLabel.Text", "#CueIcon.Text", "#Cue.Text"), fields);
+                    "#TraitsLabel.Text", "#Traits.Text", "#Behaviour.Visible", "#Taming.Visible", "#CueLabel.Text",
+                    "#CueIcon.Text", "#Cue.Text"), fields);
         }
+    }
+
+    @Test
+    void showsTheFamilyClueWithoutRevealingUndiscoveredItemIds() {
+        var binding = NpcTamingCatalog.bundled().bindings().iterator().next();
+        var builder = new UICommandBuilder();
+        var page = new WildObservationPage(null, null, binding.observation(), ContentId.parse("genesis:canids"), true, Cue.CALM, null);
+        page.build(null, builder, null, null);
+
+        assertTrue(Arrays.stream(builder.getCommands())
+                .anyMatch(command -> "#FoodHint.Text".equals(command.selector) && command.data.contains("server.genesis.food.card.canids")));
+        assertFalse(Arrays.stream(builder.getCommands())
+                .anyMatch(command -> command.selector != null && command.selector.endsWith(".ItemId")));
     }
 }

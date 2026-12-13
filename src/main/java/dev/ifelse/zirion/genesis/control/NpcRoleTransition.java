@@ -34,6 +34,7 @@ import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.systems.RoleChangeSystem;
 import dev.ifelse.zirion.genesis.core.control.AdoptionEvidence.StateVersion;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.persistence.taming.ControlRoleBinding;
 import org.bson.BsonDocument;
 import org.bson.BsonDouble;
@@ -146,7 +147,7 @@ final class NpcRoleTransition {
 
     void qualifyOwnedRoles() {
         var qualified = new HashMap<String, NativeOwnedRole>();
-        for (var binding : ControlRoleBinding.values()) {
+        for (var binding : NpcTamingCatalog.bundled().bindings()) {
             var role = NativeOwnedRole.qualifyOwnedRole(binding);
             if (role != null) qualified.put(binding.controlled(), role);
         }

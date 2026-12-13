@@ -2,6 +2,7 @@ package dev.ifelse.zirion.genesis.persistence.taming;
 
 import com.google.gson.JsonParser;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.code.ImmutableBytes;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
@@ -11,8 +12,6 @@ import dev.ifelse.zirion.genesis.core.genetics.*;
 import dev.ifelse.zirion.genesis.core.persistence.*;
 import dev.ifelse.zirion.genesis.core.persistence.StateLedger.*;
 import dev.ifelse.zirion.genesis.core.taming.*;
-import dev.ifelse.zirion.genesis.core.wild.BlackWolfWildPolicy;
-import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
 import dev.ifelse.zirion.genesis.core.wild.WildCandidateRecord.NpcIdentity;
 import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator;
 import dev.ifelse.zirion.genesis.persistence.sqlite.SqliteLedger;
@@ -64,7 +63,8 @@ class TamingRepositoryTest {
     }
 
     @Test void blackWolfPolicyAndAffinitySurviveRepeatedObservationAndReopen() throws Exception {
-        var policy = BlackWolfWildPolicy.create(BUNDLE);
+        var wolf = WOLF_BINDING.observation();
+        var policy = wolf.distribution(BUNDLE);
         policy.validate(BUNDLE);
         assertEquals(22, policy.founders().get(WOLF).genes().size());
         var rules = BUNDLE.gameplayRules().observation();
@@ -72,12 +72,12 @@ class TamingRepositoryTest {
         assertEquals(16, rules.rangeBlocks());
         var ordinary = new NpcIdentity(NPC.provider(), new UUID(0, 1), new UUID(0, 1));
         var tagged = new NpcIdentity(NPC.provider(), new UUID(0, 1), new UUID(0, 6));
-        assertEquals(WildGenomeGenerator.Affinity.ORDINARY, BlackWolfWildPolicy.affinity(ordinary));
-        assertEquals(WildGenomeGenerator.Affinity.AFFINITY_TAGGED, BlackWolfWildPolicy.affinity(tagged));
+        assertEquals(WildGenomeGenerator.Affinity.ORDINARY, wolf.affinity(ordinary));
+        assertEquals(WildGenomeGenerator.Affinity.AFFINITY_TAGGED, wolf.affinity(tagged));
 
         var config = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot();
         var generator = new WildGenomeGenerator(config.wildContext(policy));
-        var request = new WildGenomeGenerator.Request(tagged, CANDIDATE, WOLF, BlackWolfWildPolicy.affinity(tagged), 954);
+        var request = new WildGenomeGenerator.Request(tagged, CANDIDATE, WOLF, wolf.affinity(tagged), 954);
         var ledger = create();
         var first = await(repo(ledger).observe(operation(), ACTOR, tagged, WOLF,
                 () -> new CandidateSnapshot(generator.observe(request, Optional.empty()), Map.of())));
@@ -105,7 +105,7 @@ class TamingRepositoryTest {
         }
     }
     @Test void foxObservationPersistsItsOwnFounderAndDistribution() throws Exception {
-        var fox = ObservableCanid.forRole("Fox").orElseThrow();
+        var fox = NpcTamingCatalog.bundled().forSource("Fox").observation();
         var distribution = fox.distribution(BUNDLE);
         var config = new ConfigurationRuntime(BUNDLE, BUNDLE.defaults()).snapshot();
         var generator = new WildGenomeGenerator(config.wildContext(distribution));

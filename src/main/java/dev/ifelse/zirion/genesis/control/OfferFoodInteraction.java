@@ -22,6 +22,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
+import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.core.taming.TamingRules.ActionId;
 
 import java.lang.ref.WeakReference;
@@ -126,8 +127,9 @@ final class OfferFoodInteraction {
         }
         game.actionFromInput(actor, world, store, ActionId.OFFER_FOOD, target).whenCompleteAsync((result, failure) -> {
             var description = RetamingGameCommand.describe(result, failure);
-            logger.atInfo().log("Genesis food use result entity=%s player=%s result=%s",
-                    identity == null ? null : identity.getUuid(), actor.getUuid(), description);
+            var state = target.isValid() ? store.getComponent(target, StateSupport.getComponentType()) : null;
+            logger.atInfo().log("Genesis food use result entity=%s player=%s nativeState=%s result=%s",
+                    identity == null ? null : identity.getUuid(), actor.getUuid(), state == null ? null : state.getStateName(), description);
             if (failure != null) logger.atWarning().withCause(failure).log("Genesis food use failed");
             feedback.accept(actor, world, description);
         }, world);

@@ -1,22 +1,35 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.component.ArchetypeChunk;
+import com.hypixel.hytale.component.CommandBuffer;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
+import com.hypixel.hytale.component.dependency.Dependency;
+import com.hypixel.hytale.component.dependency.SystemDependency;
+import com.hypixel.hytale.component.query.Query;
+import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
 import com.hypixel.hytale.logger.sentry.SkipSentryException;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand;
+import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
+import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
+import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
+import com.hypixel.hytale.server.npc.systems.AvoidanceSystem;
+import com.hypixel.hytale.server.npc.systems.RoleSystems;
 import dev.ifelse.zirion.genesis.persistence.StorageRuntime;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -33,19 +46,23 @@ final class PetMovementCommand extends AbstractPlayerCommand implements AutoClos
     enum Order { FOLLOW, STAY }
     private record Pet(Store<EntityStore> store, World world, PlayerRef actor, Ref<EntityStore> player, Ref<EntityStore> target,
                        GenesisNpcControl owner, StorageRuntime backend) {}
-    private record Follow(Pet pet, MarkedEntitySupport marked, int slot) {}
+    private record Directive(Pet pet, Role role, MarkedEntitySupport marked, int slot, Order order, PetOrderMotion motion) {}
 
     private final NpcControlRuntime control;
     private final Supplier<StorageRuntime> storage;
     private final RequiredArg<String> action = withRequiredArg("action", LANG + "action", ArgTypes.STRING);
     private final Map<Ref<EntityStore>, Object> pending = new ConcurrentHashMap<>();
-    private final Map<Ref<EntityStore>, Follow> following = new ConcurrentHashMap<>();
+    private final Map<Ref<EntityStore>, Directive> orders = new ConcurrentHashMap<>();
 
     PetMovementCommand(NpcControlRuntime control, Supplier<StorageRuntime> storage) {
         super("genesispet", LANG + "description");
         this.control = control;
         this.storage = storage;
         requirePermission(PERMISSION);
+    }
+
+    void install(JavaPlugin plugin) {
+        plugin.getEntityStoreRegistry().registerSystem(new SteerPets());
     }
 
     @Override protected void execute(CommandContext context, Store<EntityStore> store, Ref<EntityStore> player, PlayerRef actor, World world) {
@@ -88,36 +105,38 @@ final class PetMovementCommand extends AbstractPlayerCommand implements AutoClos
         var marked = pet.store().getComponent(target, MarkedEntitySupport.getComponentType());
         int slot = ReleasedWolfContact.targetSlot(marked, FOLLOW_SLOT);
         if (slot < 0 || marked.isRebindSlot(slot)) return false;
-        var old = following.get(target);
-        if (marked.getEntityTargets()[slot] != null && (old == null || !hasMark(old))) return false;
-        if (order == Order.FOLLOW && old != null && old.pet().equals(pet) && hasMark(old)) return true;
-        stopFollowing(target);
-        if (order == Order.STAY) return true;
+        var old = orders.get(target);
+        if (marked.getEntityTargets()[slot] != null && (old == null || old.order() != Order.FOLLOW || !hasExpectedMark(old))) return false;
+        var role = pet.store().getComponent(target, NPCComponent.getComponentType()).getRole();
+        if (role == null || role.isRoleChangeRequested()) return false;
+        if (old != null && old.order() == order && old.pet().equals(pet) && old.role() == role && hasExpectedMark(old)) return true;
+        if (old != null) withdraw(old);
 
-        var follow = new Follow(pet, marked, slot);
-        marked.setMarkedEntity(slot, pet.player());
-        following.put(target, follow);
-        return schedule(follow);
+        var directive = new Directive(pet, role, marked, slot, order, new PetOrderMotion());
+        if (order == Order.FOLLOW) marked.setMarkedEntity(slot, pet.player());
+        orders.put(target, directive);
+        return schedule(directive);
     }
 
-    private boolean schedule(Follow follow) {
+    private boolean schedule(Directive directive) {
         try {
-            control.scheduleOnWorld(follow.pet().world(), () -> check(follow), CHECK_MILLIS, TimeUnit.MILLISECONDS);
+            control.scheduleOnWorld(directive.pet().world(), () -> check(directive), CHECK_MILLIS, TimeUnit.MILLISECONDS);
             return true;
         } catch (RejectedExecutionException | SkipSentryException stopping) {
-            withdraw(follow);
+            withdraw(directive);
             return false;
         }
     }
 
-    private void check(Follow follow) {
-        var pet = follow.pet();
-        if (following.get(pet.target()) != follow) return;
-        if (!current(pet) || !hasMark(follow)) {
-            withdraw(follow);
+    private void check(Directive directive) {
+        var pet = directive.pet();
+        if (orders.get(pet.target()) != directive) return;
+        if (!current(pet) || !hasExpectedMark(directive)
+                || pet.store().getComponent(pet.target(), NPCComponent.getComponentType()).getRole() != directive.role()) {
+            withdraw(directive);
             return;
         }
-        schedule(follow);
+        schedule(directive);
     }
 
     private boolean current(Pet pet) {
@@ -133,28 +152,31 @@ final class PetMovementCommand extends AbstractPlayerCommand implements AutoClos
     /** Called on the world thread when the controlled projection changes. */
     void invalidate(Ref<EntityStore> target) {
         pending.remove(target);
-        stopFollowing(target);
+        var directive = orders.get(target);
+        if (directive != null) withdraw(directive);
     }
 
-    private void stopFollowing(Ref<EntityStore> target) {
-        var follow = following.get(target);
-        if (follow != null) withdraw(follow);
-    }
-
-    private void withdraw(Follow follow) {
-        if (following.remove(follow.pet().target(), follow) && hasMark(follow)) {
-            follow.marked().clearMarkedEntity(follow.slot());
+    private void withdraw(Directive directive) {
+        var pet = directive.pet();
+        if (!orders.remove(pet.target(), directive) || !inStore(pet.target(), pet.store())) return;
+        if (directive.order() == Order.FOLLOW && hasExpectedMark(directive)) {
+            directive.marked().clearMarkedEntity(directive.slot());
+        }
+        var npc = pet.store().getComponent(pet.target(), NPCComponent.getComponentType());
+        if (npc != null && npc.getRole() == directive.role()) {
+            directive.motion().clearPose(pet.target(), npc, pet.store());
         }
     }
 
-    private static boolean hasMark(Follow follow) {
-        var pet = follow.pet();
-        var marked = follow.marked();
-        int slot = follow.slot();
+    private static boolean hasExpectedMark(Directive directive) {
+        var pet = directive.pet();
+        var marked = directive.marked();
+        int slot = directive.slot();
+        var expected = directive.order() == Order.FOLLOW ? pet.player() : null;
         return inStore(pet.target(), pet.store())
                 && pet.store().getComponent(pet.target(), MarkedEntitySupport.getComponentType()) == marked
                 && slot < marked.getMarkedEntitySlotCount() && FOLLOW_SLOT.equals(marked.getSlotName(slot))
-                && !marked.isRebindSlot(slot) && marked.getEntityTargets()[slot] == pet.player();
+                && !marked.isRebindSlot(slot) && marked.getEntityTargets()[slot] == expected;
     }
 
     private static boolean inStore(Ref<EntityStore> ref, Store<EntityStore> store) {
@@ -165,18 +187,48 @@ final class PetMovementCommand extends AbstractPlayerCommand implements AutoClos
         feedback.accept(Message.translation(LANG + result));
     }
 
+    private final class SteerPets extends EntityTickingSystem<EntityStore> {
+        @Override public Query<EntityStore> getQuery() { return Query.and(NPCComponent.getComponentType(), TransformComponent.getComponentType()); }
+
+        @Override public Set<Dependency<EntityStore>> getDependencies() {
+            return Set.of(new SystemDependency<>(com.hypixel.hytale.component.dependency.Order.AFTER, RoleSystems.BehaviourTickSystem.class),
+                    new SystemDependency<>(com.hypixel.hytale.component.dependency.Order.BEFORE, AvoidanceSystem.class));
+        }
+
+        @Override public void tick(float seconds, int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store,
+                                   CommandBuffer<EntityStore> buffer) {
+            var target = chunk.getReferenceTo(index);
+            var directive = orders.get(target);
+            if (directive == null || !hasExpectedMark(directive) || chunk.getComponent(index, DeathComponent.getComponentType()) != null) return;
+            var player = directive.pet().player();
+            var npc = chunk.getComponent(index, NPCComponent.getComponentType());
+            if (npc.getRole() != directive.role() || npc.getRole().isRoleChangeRequested() || !inStore(player, store)
+                    || store.getComponent(player, DeathComponent.getComponentType()) != null) return;
+            var owner = store.getComponent(player, TransformComponent.getComponentType());
+            if (owner == null || npc.getRole().getActiveMotionController() == null) return;
+            var position = chunk.getComponent(index, TransformComponent.getComponentType()).getPosition();
+            long now = System.nanoTime();
+            if (directive.order() == Order.STAY) {
+                directive.motion().stay(target, player, npc, store, position, owner.getPosition(), now);
+            } else {
+                directive.motion().follow(target, player, npc, store, position, owner.getPosition(),
+                        control.petAnimations().petting(player, target), now);
+            }
+        }
+    }
+
     @Override public void close() {
         pending.clear();
-        for (var follow : following.values()) {
-            var pet = follow.pet();
+        for (var directive : orders.values()) {
+            var pet = directive.pet();
             if (pet.store().isInThread()) {
-                withdraw(follow);
+                withdraw(directive);
                 continue;
             }
             try {
-                pet.world().execute(() -> withdraw(follow));
+                pet.world().execute(() -> withdraw(directive));
             } catch (RejectedExecutionException | SkipSentryException stopping) {
-                following.remove(pet.target(), follow);
+                orders.remove(pet.target(), directive);
             }
         }
     }

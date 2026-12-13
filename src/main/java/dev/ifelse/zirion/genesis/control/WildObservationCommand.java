@@ -20,6 +20,7 @@ import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.MarkedEntitySupport;
 import com.hypixel.hytale.server.npc.role.support.StateSupport;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.code.v2.GenesisBlueprint;
 import dev.ifelse.zirion.genesis.core.config.GameplayRules;
 import dev.ifelse.zirion.genesis.core.knowledge.DisclosureAccess;
@@ -57,8 +58,9 @@ import java.util.function.Consumer;
 final class WildObservationCommand extends AbstractPlayerCommand {
     static final String PERMISSION = "genesis.research.observe";
     private static final String SCAN_PERMISSION = "genesis.research.scan";
-    private static final int NATIVE_ALERTED_RANGE = 18; // Wolf_Black, Wolf_White and Fox roles in 0.8.0.
+    private static final int NATIVE_ALERTED_RANGE = 18; // Shared by the qualified predator roles.
     private final NpcControlRuntime control;
+    private final RetamingGameplay game;
     private final Supplier<StorageRuntime> storage;
     private final Supplier<ConfigurationRuntime.Snapshot> configuration;
     private final SecureRandom seeds = new SecureRandom();
@@ -121,10 +123,11 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         return new ProgressKey(target.actor().getUuid(), target.request().npc());
     }
 
-    WildObservationCommand(NpcControlRuntime control, Supplier<StorageRuntime> storage,
+    WildObservationCommand(NpcControlRuntime control, RetamingGameplay game, Supplier<StorageRuntime> storage,
                            Supplier<ConfigurationRuntime.Snapshot> configuration) {
         super("genesisobserve", "server.genesis.observe.description");
         this.control = control;
+        this.game = game;
         this.storage = storage;
         this.configuration = configuration;
         requirePermission(PERMISSION);
@@ -166,7 +169,40 @@ final class WildObservationCommand extends AbstractPlayerCommand {
     }
 
     void observe(Consumer<Message> feedback, Store<EntityStore> store, Ref<EntityStore> player, PlayerRef actor, World world) {
+        var taming = game.activeContact(actor, world);
+        if (taming != null) {
+            active.computeIfPresent(actor.getUuid(), (ignored, observation) -> observation.research() ? observation : null);
+            openTamingCard(feedback, store, player, actor, taming);
+            return;
+        }
         start(feedback, store, player, actor, world, Action.OBSERVE, Optional.empty());
+    }
+
+    float observationRange() {
+        var config = configuration.get();
+        return config == null ? 0 : range(config, false);
+    }
+
+    private static void openTamingCard(Consumer<Message> feedback, Store<EntityStore> store, Ref<EntityStore> player,
+                                       PlayerRef actor, RetamingGameplay.ActiveContact contact) {
+        var snapshot = contact.snapshot();
+        if (snapshot == null) {
+            report(feedback, "contactPending");
+            return;
+        }
+        var target = contact.target();
+        var npc = store.getComponent(target, NPCComponent.getComponentType());
+        var catalog = NpcTamingCatalog.bundled();
+        var binding = npc == null ? null : catalog.forSource(npc.getRoleName());
+        if (binding == null && npc != null) binding = catalog.forControlled(npc.getRoleName());
+        if (binding == null) {
+            report(feedback, "denied");
+            return;
+        }
+        var canid = binding.observation();
+        var page = new WildObservationPage(actor, target, canid, snapshot.state().context().family(),
+                recognizable(store, target, canid), WildObservationPage.Cue.UNKNOWN, snapshot);
+        page.open(player, store, contact.backend(), snapshot.candidateId());
     }
 
     private void start(Consumer<Message> feedback, Store<EntityStore> store, Ref<EntityStore> player,
@@ -189,8 +225,8 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             return;
         }
         var entity = store.getComponent(target, NPCComponent.getComponentType());
-        var canid = entity == null ? Optional.<ObservableCanid>empty() : ObservableCanid.forRole(entity.getRoleName());
-        if (canid.isEmpty()) {
+        var binding = entity == null ? null : NpcTamingCatalog.bundled().forSource(entity.getRoleName());
+        if (binding == null) {
             report(feedback, "unsupportedTarget");
             return;
         }
@@ -202,7 +238,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world.getWorldConfig().getUuid(), id.getUuid());
         var request = new Request(UUID.randomUUID(), actor.getUuid(), npc, Intent.OBSERVE);
         var progress = research ? null : new Progress(System.nanoTime());
-        var selection = new Target(actor, world, store, target, request, canid.orElseThrow(), config, backend, progress);
+        var selection = new Target(actor, world, store, target, request, binding.observation(), config, backend, progress);
         if (!eligibleWild(selection)) {
             report(feedback, "wildUnverified");
             return;
@@ -252,13 +288,7 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         if (!current(target)) return;
         var progress = target.progress();
         if (!valid(target)) {
-            if (progress.fraction > 0) {
-                if (interrupted.size() >= 4096) interrupted.entrySet().stream()
-                        .min(Map.Entry.comparingByValue((a, b) -> Long.compare(a.updatedNanos(), b.updatedNanos())))
-                        .ifPresent(entry -> interrupted.remove(entry.getKey(), entry.getValue()));
-                interrupted.put(progressKey(target), new SavedProgress(progress.fraction, System.nanoTime()));
-            }
-            finish(feedback, target, "interrupted");
+            interrupt(feedback, target);
             return;
         }
         double distance = ReleasedWolfContact.distance(target.store(), target.target(), target.actor().getReference());
@@ -287,13 +317,17 @@ final class WildObservationCommand extends AbstractPlayerCommand {
             return;
         }
 
+        completeObservation(feedback, target);
+    }
+
+    private void completeObservation(Consumer<Message> feedback, Target target) {
         var request = target.request();
         var backend = target.backend();
         backend.use(repo -> repo.loadNpcControlState(request.npc()).thenApply(Optional::isEmpty))
                 .whenCompleteAsync((eligible, failure) -> {
                     if (!current(target)) return;
                     if (failure != null || !eligible || !valid(target)) {
-                        finish(feedback, target, "interrupted");
+                        interrupt(feedback, target);
                         return;
                     }
                     backend.use(repo -> repo.observe(request.operationId(), request.actorId(), request.npc(),
@@ -303,12 +337,19 @@ final class WildObservationCommand extends AbstractPlayerCommand {
                                     finish(feedback, target, "interrupted");
                                     return;
                                 }
-                                if (!active.remove(request.actorId(), target) || !valid(target)) return;
-                                if (rejected == null && saved.snapshot().extensions().isEmpty()) {
-                                    control.rememberWildObservation(backend, target.target(), request.actorId());
+                                if (!current(target)) return;
+                                if (!valid(target)) {
+                                    interrupt(feedback, target);
+                                    return;
                                 }
-                                report(feedback, rejected == null ? "complete" : "denied");
-                                if (rejected == null) openCard(target);
+                                if (rejected != null || !saved.snapshot().extensions().isEmpty()) {
+                                    finish(feedback, target, "denied");
+                                    return;
+                                }
+                                if (!active.remove(request.actorId(), target)) return;
+                                control.rememberWildObservation(backend, target.target(), request.actorId());
+                                report(feedback, "complete");
+                                 openCard(target, saved);
                             }, target.world());
                 }, target.world());
     }
@@ -415,10 +456,10 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         deliver(feedback, target, candidate, repo -> repo.analysis(blueprint(candidate), access)
                 .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
             var actor = target.actor();
-            var playerRef = actor.getReference();
-            var player = target.store().getComponent(playerRef, Player.getComponentType());
-            if (player != null) player.getPageManager().openCustomPage(playerRef, target.store(),
-                    new GeneCardPage(actor, view, filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.observe.scanEmpty"));
+            var record = candidate.snapshot().candidate();
+            var page = new GeneCardPage(actor, view, record.genome().familyId(),
+                    filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.observe.scanEmpty");
+            page.open(actor.getReference(), target.store(), target.backend(), record.candidateId());
         });
     }
 
@@ -457,34 +498,36 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         return active.get(target.actor().getUuid()) == target;
     }
 
-    /** The visual follows saved progress and the completed admission, independently of the player's aim. */
+    /** The visual follows unfinished progress, independently of the player's aim. */
     boolean showProgress(UUID actor, UUID world, Ref<EntityStore> target, Store<EntityStore> store) {
         var entity = store.getComponent(target, NPCComponent.getComponentType());
-        if (entity == null || ObservableCanid.forRole(entity.getRoleName()).isEmpty()) return false;
+        if (entity == null || NpcTamingCatalog.bundled().forSource(entity.getRoleName()) == null) return false;
         var id = store.getComponent(target, UUIDComponent.getComponentType());
         if (id == null) return false;
         var npc = new NpcIdentity(NpcControlRuntime.PROVIDER, world, id.getUuid());
         var observation = active.get(actor);
         boolean inProgress = observation != null && observation.target() == target
                 && observation.progress() != null && observation.progress().fraction > 0;
-        return (inProgress || interrupted.containsKey(new ProgressKey(actor, npc)) || control.hasFreshWildObservation(target, actor))
+        return (inProgress || interrupted.containsKey(new ProgressKey(actor, npc)))
                 && store.getComponent(target, DeathComponent.getComponentType()) == null
                 && control.qualifiedWildRole(npc, target, entity, store);
     }
 
-    private static void openCard(Target observation) {
+    private static void openCard(Target observation, StoredCandidate saved) {
         var store = observation.store();
         var actor = observation.actor();
-        var playerRef = actor.getReference();
-        var player = store.getComponent(playerRef, Player.getComponentType());
-        if (player == null) return;
+        var candidate = saved.snapshot().candidate();
+        var canid = observation.canid();
+        var page = new WildObservationPage(actor, observation.target(), canid, candidate.genome().familyId(),
+                recognizable(store, observation.target(), canid), cue(observation), null);
+        page.open(actor.getReference(), store, observation.backend(), candidate.candidateId());
+    }
 
-        var modelComponent = store.getComponent(observation.target(), ModelComponent.getComponentType());
-        var model = modelComponent == null ? null : modelComponent.getModel();
-        boolean recognizable = model != null && observation.canid().role().equals(model.getModelAssetId())
-                && (observation.canid().texture() == null || observation.canid().texture().equals(model.getTexture()));
-        player.getPageManager().openCustomPage(playerRef, store,
-                new WildObservationPage(actor, observation.canid(), recognizable, cue(observation)));
+    private static boolean recognizable(Store<EntityStore> store, Ref<EntityStore> target, ObservableCanid canid) {
+        var component = store.getComponent(target, ModelComponent.getComponentType());
+        var model = component == null ? null : component.getModel();
+        return model != null && canid.role().equals(model.getModelAssetId())
+                && (canid.texture() == null || canid.texture().equals(model.getTexture()));
     }
 
     private CandidateSnapshot proposal(Target observation) {
@@ -556,6 +599,18 @@ final class WildObservationCommand extends AbstractPlayerCommand {
         var npc = store.getComponent(target, NPCComponent.getComponentType());
         return npc != null && observation.canid().role().equals(npc.getRoleName())
                 && control.qualifiedWildRole(observation.request().npc(), target, npc, store);
+    }
+
+    private void interrupt(Consumer<Message> feedback, Target observation) {
+        if (!active.remove(observation.actor().getUuid(), observation)) return;
+        double fraction = observation.progress().fraction;
+        if (fraction > 0) {
+            if (interrupted.size() >= 4096) interrupted.entrySet().stream()
+                    .min(Map.Entry.comparingByValue((a, b) -> Long.compare(a.updatedNanos(), b.updatedNanos())))
+                    .ifPresent(entry -> interrupted.remove(entry.getKey(), entry.getValue()));
+            interrupted.put(progressKey(observation), new SavedProgress(fraction, System.nanoTime()));
+        }
+        report(feedback, "interrupted");
     }
 
     private void finish(Consumer<Message> feedback, Target observation, String result) {

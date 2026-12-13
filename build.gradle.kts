@@ -208,11 +208,17 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
             check(petLoop["Icon"] == petLoopIcon && jar.getJarEntry("Common/$petLoopIcon") != null)
             checkPetClip("Genesis_Pet_Mid", 120, kneeling = false)
             checkPetClip("Genesis_Pet_Mid_Loop", 108, kneeling = false)
-            val petWheel = readJson("Server/Emote/Genesis_Pet_Actions.json")
-            check(petWheel["Name"] == "server.genesis.petActions.title")
-            check(jar.getJarEntry("Common/${petWheel["Icon"]}") != null)
+            check(jar.getJarEntry("Server/Emote/Genesis_Pet_Actions.json") == null)
+            val petWheel = readJson("Server/InputActions/Genesis_Pet_Actions.json")
+            check(petWheel["Name"] == "server.genesis.petActions.title" && petWheel["Scancode"] == "J")
             check(jar.getJarEntry("Common/UI/Custom/Genesis/PetActions.ui") != null)
             check(jar.getJarEntry("Common/UI/Custom/Genesis/PetActionRing.png") != null)
+            for (icon in listOf("PetFollow", "PetStay", "PetTouch", "PetCard")) {
+                check(jar.getJarEntry("Common/UI/Custom/Genesis/$icon.png") != null)
+            }
+            check(jar.getJarEntry("Common/UI/Custom/Genesis/AnimalActions.ui") != null)
+            val animalHotkey = readJson("Server/InputActions/Genesis_Animal_Actions.json")
+            check(animalHotkey["Name"] == "server.genesis.animalActions.title" && animalHotkey["Scancode"] == "K")
             val petAnimations = readJson("Server/Item/Animations/Genesis_Pet.json")["Animations"] as Map<*, *>
             for ((id, suffix) in mapOf("Genesis_Pet_Kneel" to "", "Genesis_Pet_Kneel_Loop" to "_Loop")) {
                 val looping = suffix.isNotEmpty()
@@ -229,6 +235,7 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
                 check(translations.lineSequence().any { it.startsWith("genesis.npcRoles.Genesis_TestNPC.name = ") })
                 check(translations.lineSequence().any { it.startsWith("genesis.npcRoles.Genesis_AnatomyProbe.name = ") })
                 check(translations.lineSequence().any { it.startsWith("genesis.petActions.title = ") })
+                check(translations.lineSequence().any { it.startsWith("genesis.animalActions.title = ") })
             }
             val probeRole = readJson("Server/NPC/Roles/Genesis/Genesis_AnatomyProbe.json")
             check(probeRole["Appearance"] == "Genesis_AnatomyProbe")

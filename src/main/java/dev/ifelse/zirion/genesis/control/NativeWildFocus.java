@@ -19,10 +19,11 @@ import com.hypixel.hytale.server.npc.instructions.Sensor;
 import com.hypixel.hytale.server.npc.instructions.builders.BuilderInstruction;
 import com.hypixel.hytale.server.npc.movement.Steering;
 import com.hypixel.hytale.server.npc.role.Role;
+import com.hypixel.hytale.server.npc.role.builders.BuilderRoleVariant;
 import com.hypixel.hytale.server.npc.role.support.MotionContextSupport;
 import com.hypixel.hytale.server.npc.role.support.RoleStats;
 import com.hypixel.hytale.server.npc.sensorinfo.InfoProvider;
-import dev.ifelse.zirion.genesis.core.wild.ObservableCanid;
+import dev.ifelse.zirion.genesis.config.NpcTamingCatalog;
 import dev.ifelse.zirion.genesis.core.genetics.ContentId;
 import dev.ifelse.zirion.genesis.core.genetics.RegistryFingerprint;
 import dev.ifelse.zirion.genesis.core.genetics.RulesetVersion;
@@ -45,6 +46,9 @@ final class NativeWildFocus {
     }
 
     static final class Bindings {
+        private static final RegistryFingerprint PREDATOR_TEMPLATE = new RegistryFingerprint(
+                new RulesetVersion(ContentId.parse("genesis:wild_focus_template_predator"), 2),
+                "873f4673a7afddfa96c5086874de31b471a36a6380820e31d4c31be4bfc7d47d");
         private final Map<String, Qualified> roles;
         private final Qualified template;
 
@@ -55,14 +59,12 @@ final class NativeWildFocus {
 
         static Bindings qualify() {
             var roles = new HashMap<String, Qualified>();
-            var template = qualifyRole("Template_Predator", "873f4673a7afddfa96c5086874de31b471a36a6380820e31d4c31be4bfc7d47d");
+            var template = qualifyRole("Template_Predator", PREDATOR_TEMPLATE);
             if (ROOT != null && template != null) {
-                var wolf = qualifyRole("Wolf_Black", "825d8ae8dced036ebe75f733e867dcd09b82b482b0648bdc13a9fbbadd23bb80");
-                var white = qualifyRole("Wolf_White", "52b7d8e56335e86cc3542095a119568daf81be6384453eb2782c1464eb9619a1");
-                var fox = qualifyRole("Fox", "ea11164330780f0fa201b1fdbc121fd54d42e995c6df65b01a05e93bc3e40d68");
-                if (wolf != null) roles.put("Wolf_Black", wolf);
-                if (wolf != null && white != null) roles.put("Wolf_White", white);
-                if (fox != null) roles.put("Fox", fox);
+                for (var binding : NpcTamingCatalog.bundled().bindings()) {
+                    var qualified = qualifyRole(binding.source(), binding.wildFingerprint());
+                    if (qualified != null) roles.put(binding.source(), qualified);
+                }
             }
             return new Bindings(roles, template);
         }
@@ -72,8 +74,11 @@ final class NativeWildFocus {
             if (roleName == null) return null;
             var qualified = roles.get(roleName);
             if (qualified == null || !qualified.current() || !template.current()
-                    || ("Wolf_White".equals(roleName) && !roles.get("Wolf_Black").current())
                     || qualified.info().getIndex() != npc.getRoleIndex()) return null;
+            var baseRole = NpcTamingCatalog.bundled().forSource(roleName).baseWildRole();
+            var base = baseRole == null ? template : roles.get(baseRole);
+            if (base == null || !base.current() || !usesBase(qualified.builder(), base.info().getIndex())) return null;
+            if (baseRole != null && !usesBase(base.builder(), template.info().getIndex())) return null;
             var model = store.getComponent(ref, ModelComponent.getComponentType());
             var role = npc.getRole();
             return model != null && model.getModel() != null && roleName.equals(model.getModel().getModelAssetId())
@@ -81,14 +86,17 @@ final class NativeWildFocus {
                     ? qualified.fingerprint() : null;
         }
 
-        private static Qualified qualifyRole(String name, String expected) {
+        static boolean usesBase(Object builder, int baseIndex) {
+            return builder instanceof BuilderRoleVariant variant && variant.getReferenceIndex() == baseIndex;
+        }
+
+        private static Qualified qualifyRole(String name, RegistryFingerprint expected) {
             try {
                 var plugin = NPCPlugin.get();
                 var info = plugin.getRoleBuilderInfo(plugin.getIndex(name));
                 if (info == null || info.getPath() == null || !name.equals(info.getKeyName())
-                        || !expected.equals(digest(Files.readAllBytes(info.getPath())))) return null;
-                var id = ContentId.parse("genesis:wild_focus_" + name.toLowerCase(java.util.Locale.ROOT));
-                return new Qualified(info, info.getBuilder(), new RegistryFingerprint(new RulesetVersion(id, 2), expected));
+                        || !expected.sha256().equals(digest(Files.readAllBytes(info.getPath())))) return null;
+                return new Qualified(info, info.getBuilder(), expected);
             } catch (Exception | LinkageError unavailable) {
                 return null;
             }
@@ -114,7 +122,7 @@ final class NativeWildFocus {
 
     private static NativeWildFocus install(NPCComponent npc, Ref<EntityStore> actor, boolean contact) {
         if (ROOT == null || npc == null || actor == null || !actor.isValid() || !actor.getStore().isInThread()
-                || ObservableCanid.forRole(npc.getRoleName()).isEmpty()) return null;
+                || NpcTamingCatalog.bundled().forSource(npc.getRoleName()) == null) return null;
         var role = npc.getRole();
         if (role == null || role.isRoleChangeRequested() || role.getRootInstruction() == null
                 || role.getRootInstruction() instanceof LookInstruction) return null;
@@ -205,6 +213,8 @@ final class NativeWildFocus {
 
         @Override public void execute(Ref<EntityStore> ref, ExecutionSupport support, double seconds, Store<EntityStore> store) {
             if (ended) return;
+            // The engine rebuilds this set each tick before running the native role.
+            if (contact && actor.isValid()) support.getRole().getIgnoredEntitiesForAvoidance().add(actor);
             motion = support.getMotionContextSupport();
             motion.setNextHeadMotionStep(this);
             motion.setNextBodyMotionStep(this);

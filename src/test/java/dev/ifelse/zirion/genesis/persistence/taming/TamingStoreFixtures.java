@@ -17,6 +17,7 @@ public final class TamingStoreFixtures {
     static final UUID CANDIDATE = new UUID(71, 1), SESSION = new UUID(71, 2), ACTOR = new UUID(71, 3), STORE = new UUID(71, 4);
     static final WildCandidateRecord.NpcIdentity NPC = new WildCandidateRecord.NpcIdentity(ContentId.parse("test:npc_store"), new UUID(72, 1), new UUID(72, 2));
     static final ContentId WOLF = ContentId.parse("genesis:wolf");
+    static final ControlRoleBinding WOLF_BINDING = NpcTamingCatalog.bundled().forSource("Wolf_Black");
     static final Instant CLOCK = Instant.parse("2026-11-16T10:00:00.123456789Z");
     static final Duration TIMEOUT = Duration.ofSeconds(3);
     static final TamingResolver.Facts FACTS = new TamingResolver.Facts(true, true, true, true, true, new BigDecimal("2.5"), 10, false);

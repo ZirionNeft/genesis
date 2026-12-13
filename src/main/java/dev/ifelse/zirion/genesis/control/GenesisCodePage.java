@@ -20,6 +20,7 @@ final class GenesisCodePage extends BasicCustomUIPage {
     @Override
     public void build(@Nonnull UICommandBuilder builder) {
         builder.append("Genesis/GenesisCode.ui");
+        builder.append("Genesis/DismissHint.ui");
         builder.set("#Title.Text", Message.translation("server.genesis.code.title"));
         builder.set("#Help.Text", Message.translation("server.genesis.code.copy"));
         builder.set("#Code.Value", code);

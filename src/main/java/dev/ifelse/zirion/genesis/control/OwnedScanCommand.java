@@ -121,12 +121,17 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
     }
 
     private Pet select(PlayerRef actor, World world, Store<EntityStore> store, NpcControlRuntime.ActivePet selected) {
+        return select(actor, world, store, selected == null ? null : selected.target(), selected);
+    }
+
+    private Pet select(PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> aimed,
+                       NpcControlRuntime.ActivePet selected) {
         var config = configuration.get();
         var backend = storage.get();
         if (config == null || backend == null || backend.state() != StorageRuntime.State.READY) return null;
 
         double range = config.catalogs().gameplayRules().taming().contactRange().doubleValue();
-        var target = selected != null ? selected.target() : TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
+        var target = aimed != null ? aimed : TargetUtil.getTargetEntity(actor.getReference(), (float)range, store);
         if (target == null || !target.isValid() || target.getStore() != store
                 || store.getComponent(target, NPCComponent.getComponentType()) == null) return null;
 
@@ -210,6 +215,21 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         readTarget(feedback, select(actor, world, store, selected), Optional.empty(), false);
     }
 
+    /** Read Animal selects by aim, with the same authorization as the pet's card command. */
+    boolean tryReadPet(Consumer<Message> feedback, PlayerRef actor, World world, Store<EntityStore> store, Ref<EntityStore> target) {
+        double range = control.contactRange();
+        if (range <= 0) return false;
+        if (target == null) target = TargetUtil.getTargetEntity(actor.getReference(), (float) range, store);
+        var owner = control.projectedPet(target, store);
+        if (owner == null || !owner.owner().equals(actor.getUuid())) return false;
+        if (actor.hasPermission(PERMISSION, false)) {
+            readTarget(feedback, select(actor, world, store, target, null), Optional.empty(), false);
+        } else {
+            report(feedback, "denied");
+        }
+        return true;
+    }
+
     private void readTarget(Consumer<Message> feedback, Pet pet, Optional<GeneFilter> filter, boolean export) {
         if (pet == null) {
             report(feedback, "denied");
@@ -238,11 +258,10 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
         var access = found.access(pet.actor(), DisclosureAccess.Permission.READ_ANALYSIS);
         deliver(feedback, pet, found, repo -> repo.analysis(found.blueprint(), access)
                 .thenApply(view -> filter.map(value -> value.apply(view)).orElse(view)), view -> {
-            var ref = pet.actor().getReference();
-            var player = pet.store().getComponent(ref, Player.getComponentType());
-            if (player != null) player.getPageManager().openCustomPage(ref, pet.store(), filter.isPresent()
-                    ? new GeneCardPage(pet.actor(), view, "server.genesis.scan.card.noMatch")
-                    : new GeneCardPage(pet.actor(), view));
+            var candidate = found.candidate().snapshot().candidate();
+            var page = new GeneCardPage(pet.actor(), view, candidate.genome().familyId(),
+                    filter.isPresent() ? "server.genesis.scan.card.noMatch" : "server.genesis.scan.card.empty");
+            page.open(pet.actor().getReference(), pet.store(), pet.storage(), candidate.candidateId());
         });
     }
 

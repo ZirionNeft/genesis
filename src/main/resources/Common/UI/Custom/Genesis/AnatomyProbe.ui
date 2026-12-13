@@ -14,8 +14,4 @@ Group {
     Style: (FontSize: 17, TextColor: #d9e3ed, Wrap: true);
   }
 
-  Label #Hint {
-    Anchor: (Height: 30);
-    Style: (FontSize: 15, TextColor: #9ab1c7);
-  }
 }

@@ -11,29 +11,15 @@ import dev.ifelse.zirion.genesis.core.wild.WildGenomeGenerator.Affinity;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.Map;
 
-public final class BlackWolfWildPolicy {
-    public static final ContentId FOUNDER = id("wolf");
-    public static final String ROLE = "Wolf_Black";
-    public static final String WHITE_ROLE = "Wolf_White";
-    private static final byte[] AFFINITY_DOMAIN = "wolf-black-affinity-v1".getBytes(StandardCharsets.UTF_8);
+final class CanidWildPolicy {
+    private CanidWildPolicy() {}
 
-    private BlackWolfWildPolicy() {}
-
-    public static WildDistributionPolicy create(CatalogBundle catalogs) {
-        return canidProfile(catalogs, FOUNDER, "wolf_black_wild_distribution", pairs("dark ordinary", 70, 30, 0));
-    }
-
-    public static WildDistributionPolicy createWhite(CatalogBundle catalogs) {
-        return canidProfile(catalogs, FOUNDER, "wolf_white_wild_distribution", pairs("ordinary dark", 90, 10, 0));
-    }
-
-    static WildDistributionPolicy canidProfile(CatalogBundle catalogs, ContentId founder, String policyId, Distribution pigment) {
+    static WildDistributionPolicy create(CatalogBundle catalogs, ContentId founder, ContentId policyId, Distribution pigment) {
         var genes = Map.ofEntries(
                 Map.entry(id("pigment"), pigment),
                 Map.entry(id("body_frame"), common("normal large")),
@@ -61,12 +47,8 @@ public final class BlackWolfWildPolicy {
         var awake = new Distribution(Map.of(
                 new AllelePair(id("awake"), id("quiet")), BigDecimal.valueOf(90, 2),
                 new AllelePair(id("awake"), id("awake")), BigDecimal.valueOf(10, 2)));
-        return new WildDistributionPolicy(new RulesetVersion(id(policyId), 1),
+        return new WildDistributionPolicy(new RulesetVersion(policyId, 1),
                 catalogs.defaults().genetics().registries().geneSchema().fingerprint(), Map.of(founder, new Profile(genes, awake)));
-    }
-
-    public static Affinity affinity(NpcIdentity npc) {
-        return affinity(npc, AFFINITY_DOMAIN);
     }
 
     static Affinity affinity(NpcIdentity npc, byte[] domain) {
@@ -90,7 +72,7 @@ public final class BlackWolfWildPolicy {
     static Distribution pairs(String variants, int... percent) {
         var alleles = variants.split(" ");
         if (percent.length != alleles.length * (alleles.length + 1) / 2)
-            throw new IllegalArgumentException("Incomplete wolf pair weights");
+            throw new IllegalArgumentException("Incomplete canid pair weights");
         var weights = new HashMap<AllelePair, BigDecimal>();
         int index = 0;
         for (int first = 0; first < alleles.length; first++) {
