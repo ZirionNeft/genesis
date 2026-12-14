@@ -27,7 +27,7 @@ import dev.ifelse.zirion.genesis.control.TamingEmotes.Input;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Taming actions for the wild animal under the reticle. */
+/** Opens taming actions for the animal under the reticle, or commands for a nearby pet. */
 final class AnimalActions {
     private static final String HOTKEY = "Genesis_Animal_Actions";
     private static final String TAMING = HytaleContactAuthorization.PERMISSION;
@@ -70,16 +70,20 @@ final class AnimalActions {
     private final NpcControlRuntime control;
     private final WildObservationCommand observation;
     private final TamingEmotes emotes;
+    private final PetActions petActions;
 
-    private AnimalActions(NpcControlRuntime control, WildObservationCommand observation, TamingEmotes emotes) {
+    private AnimalActions(NpcControlRuntime control, WildObservationCommand observation, TamingEmotes emotes, PetActions petActions) {
         this.control = control;
         this.observation = observation;
         this.emotes = emotes;
+        this.petActions = petActions;
     }
 
-    static void install(JavaPlugin plugin, NpcControlRuntime control, WildObservationCommand observation, TamingEmotes emotes) {
-        var wheel = new AnimalActions(control, observation, emotes);
+    static void install(JavaPlugin plugin, NpcControlRuntime control, WildObservationCommand observation, TamingEmotes emotes,
+                        PetActions petActions) {
+        var wheel = new AnimalActions(control, observation, emotes, petActions);
         plugin.registerInputAction(PlayerInputActionEvent.Started.class, HOTKEY, wheel::open);
+        petActions.registerRelease(plugin, HOTKEY);
     }
 
     private void open(PlayerInputActionEvent.Started event) {
@@ -89,15 +93,17 @@ final class AnimalActions {
         var pages = event.getPlayer().getPageManager();
         if (pages.getCustomPage() != null || pages.getActiveServersidePage() != null) return;
         var selection = select(actor, ref, store);
-        if (selection == null) {
-            emotes.notify(actor, Message.translation("server.genesis.animalActions.noTarget"));
-            return;
-        }
-        for (var action : Action.values()) {
-            if (action.available(actor, selection)) {
-                pages.openCustomPage(ref, store, new Wheel(actor, ref, selection));
-                return;
+        if (selection != null) {
+            for (var action : Action.values()) {
+                if (action.available(actor, selection)) {
+                    petActions.cancel(ref);
+                    pages.openCustomPage(ref, store, new Wheel(actor, ref, selection));
+                    return;
+                }
             }
+        }
+        if (!petActions.tryOpen(event)) {
+            emotes.notify(actor, Message.translation("server.genesis.animalActions.noActions"));
         }
     }
 

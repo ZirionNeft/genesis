@@ -161,7 +161,7 @@ public final class NpcControlRuntime implements AutoCloseable {
         petActions = new PetActions(this, petMovement, ownedScan);
         petActions.install(plugin);
         tamingEmotes = new TamingEmotes(wildObservation, gameplay, petAnimations, ownedScan);
-        AnimalActions.install(plugin, this, wildObservation, tamingEmotes);
+        AnimalActions.install(plugin, this, wildObservation, tamingEmotes, petActions);
         offerFood = OfferFoodInteraction.install(plugin, this, gameplay, tamingEmotes::feedback);
         predatorFoodCue = PredatorFoodCue.install(plugin, this, releasedContact, storage, offerFood, bushCamouflage);
         nativeFood = new NativeFoodPersistence(plugin);
