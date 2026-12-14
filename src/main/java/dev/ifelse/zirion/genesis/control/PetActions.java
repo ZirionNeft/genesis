@@ -22,7 +22,6 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.NotificationUtil;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
-import org.joml.Vector2f;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -93,6 +92,7 @@ final class PetActions implements AutoCloseable {
             tell(actor, Message.translation(LANG + "nearby"));
             return;
         }
+        control.petAnimations().stop(player, store);
         var npc = store.getComponent(pet.target(), NPCComponent.getComponentType());
         var wheel = new Wheel(new Selection(actor, player, store, pet), event.getPlayer().getHudManager(),
                 npc == null ? null : npc.getRoleName());
@@ -102,12 +102,12 @@ final class PetActions implements AutoCloseable {
         checkLater(wheel);
     }
 
-    private static ServerCameraSettings pointerCamera() {
+    static ServerCameraSettings pointerCamera() {
         var camera = new ServerCameraSettings();
         camera.eyeOffset = true;
         camera.followAttachedEntity = true;
+        camera.allowPitchControls = true;
         camera.sendMouseMotion = true;
-        camera.lookMultiplier = new Vector2f();
         return camera;
     }
 
@@ -169,6 +169,8 @@ final class PetActions implements AutoCloseable {
         if (wheel != null) wheel.hide();
         return wheel;
     }
+
+    void cancel(Ref<EntityStore> player) { dismiss(player); }
 
     private boolean canTouch(Selection selection) {
         double range = control.contactRange();
