@@ -3,6 +3,7 @@ package dev.ifelse.zirion.genesis.control;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.protocol.FormattedMessage;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.packets.interface_.EventTitleStyle;
 import com.hypixel.hytale.protocol.packets.interface_.HideEventTitle;
@@ -14,6 +15,7 @@ import com.hypixel.hytale.server.core.io.adapter.PlayerPacketWatcher;
 import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
+import com.hypixel.hytale.server.core.modules.i18n.I18nModule;
 import com.hypixel.hytale.server.core.task.TaskRegistry;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.ParticleUtil;
@@ -24,6 +26,7 @@ import org.joml.Vector3d;
 
 import java.util.ArrayDeque;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
@@ -55,6 +58,14 @@ final class PetPresentation implements AutoCloseable {
         var binding = catalog.forControlled(role);
         if (binding == null) binding = catalog.forSource(role);
         return binding == null ? "server.genesis.petMap.marker" : "server.genesis.observe.card." + binding.observation().cardKey();
+    }
+
+    static String plainText(FormattedMessage name, String language) {
+        return name.rawText != null ? name.rawText : plainTranslation(name.messageId, language);
+    }
+
+    static String plainTranslation(String key, String language) {
+        return Objects.requireNonNullElse(I18nModule.get().getMessage(language, key), key);
     }
 
     void adopted(PlayerRef actor, Ref<EntityStore> target, Store<EntityStore> store) {

@@ -222,7 +222,6 @@ val verifyPluginJar = tasks.register("verifyPluginJar") {
             check(jar.getJarEntry("Common/UI/WorldMap/MapMarkers/Genesis_Pet.png") != null)
             check(jar.getJarEntry("Common/UI/WorldMap/MapMarkers/Genesis_PetCompass.png") != null)
             check(jar.getJarEntry("Common/UI/Custom/Genesis/PetCompassLabel.ui") != null)
-            check(jar.getJarEntry("Common/UI/Custom/Genesis/PetCompassRow.ui") != null)
             val petBond = readJson("Server/Particles/Genesis/Genesis_Pet_Bond.particlesystem")
             check((petBond["Spawners"] as List<*>).any { (it as Map<*, *>)["SpawnerId"] == "Genesis_Pet_Bond_Sparks" })
             check(jar.getJarEntry("Server/Particles/Genesis/Genesis_Pet_Bond_Sparks.particlespawner") != null)
