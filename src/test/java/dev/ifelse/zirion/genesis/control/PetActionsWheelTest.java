@@ -1,5 +1,8 @@
 package dev.ifelse.zirion.genesis.control;
 
+import com.hypixel.hytale.protocol.ApplyLookType;
+import com.hypixel.hytale.protocol.Direction;
+import com.hypixel.hytale.protocol.RotationType;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -8,6 +11,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PetActionsWheelTest {
+    @Test
+    void openingTheWheelDoesNotDisableMouseLook() {
+        var camera = PetActions.pointerCamera();
+        assertTrue(camera.sendMouseMotion);
+        assertTrue(camera.allowPitchControls);
+        assertNull(camera.lookMultiplier);
+    }
+
+    @Test
+    void petPoseMovesTheCameraIndependentlyOfThePlayersFacing() {
+        var look = new Direction(1.2f, -0.3f, 0);
+        var camera = PetAnimations.orbitCamera(look);
+        assertEquals(look, camera.rotation);
+        assertEquals(RotationType.Custom, camera.rotationType);
+        assertEquals(ApplyLookType.Rotation, camera.applyLookType);
+        assertTrue(camera.allowPitchControls);
+        assertTrue(camera.followAttachedEntity);
+        assertNull(camera.lookMultiplier);
+    }
+
     @Test
     void distanceLimitIncludesTwelveBlocks() {
         assertTrue(PetActions.inWheelRange(0));

@@ -16,16 +16,23 @@ import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
 import com.hypixel.hytale.logger.sentry.SkipSentryException;
 import com.hypixel.hytale.protocol.AnimationSlot;
+import com.hypixel.hytale.protocol.ApplyLookType;
+import com.hypixel.hytale.protocol.ClientCameraView;
 import com.hypixel.hytale.protocol.ComponentUpdate;
 import com.hypixel.hytale.protocol.Direction;
 import com.hypixel.hytale.protocol.EntityUpdate;
 import com.hypixel.hytale.protocol.ModelTransform;
+import com.hypixel.hytale.protocol.PositionDistanceOffsetType;
+import com.hypixel.hytale.protocol.RotationType;
+import com.hypixel.hytale.protocol.ServerCameraSettings;
 import com.hypixel.hytale.protocol.TransformUpdate;
+import com.hypixel.hytale.protocol.packets.camera.SetServerCamera;
 import com.hypixel.hytale.protocol.packets.entities.EntityUpdates;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.asset.type.itemanimation.config.ItemPlayerAnimations;
 import com.hypixel.hytale.server.core.entity.AnimationUtils;
 import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
+import com.hypixel.hytale.server.core.modules.entity.component.HeadRotation;
 import com.hypixel.hytale.server.core.modules.entity.component.ModelComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.PreventEmotes;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
@@ -79,6 +86,7 @@ final class PetAnimations implements AutoCloseable {
     private static final class BodyFacing {
         final Direction locked;
         Direction requested;
+        boolean orbit;
 
         BodyFacing(TransformComponent transform, Direction initial) {
             var current = bodyDirection(transform);
@@ -327,13 +335,19 @@ final class PetAnimations implements AutoCloseable {
     }
 
     private void playPose(Ref<EntityStore> player, TransformComponent transform, Pose pose, String animationSet, String animation) {
+        control.dismissPetWheel(player);
         AnimationUtils.playAnimation(player, pose.slot(), animationSet, animation, true, pose.store());
+        var previous = poses.put(player, pose);
+        if (previous != null && previous.facing().orbit) {
+            pose.facing().orbit = true;
+        } else {
+            startOrbit(player, pose);
+        }
         if (pose.facing().requested != null) {
             var locked = pose.facing().locked;
             transform.getRotation().set(locked.pitch, locked.yaw, locked.roll);
-            syncBodyFacing(player, pose.store(), locked);
+            if (pose.facing().orbit) syncBodyFacing(player, pose.store(), locked);
         }
-        poses.put(player, pose);
         scheduleCheck(player, pose);
     }
 
@@ -403,18 +417,56 @@ final class PetAnimations implements AutoCloseable {
         if (!inStore(player, store)) return;
         var facing = pose.facing();
         var transform = store.getComponent(player, TransformComponent.getComponentType());
-        if (facing.requested != null && !facing.locked.equals(facing.requested) && transform != null
-                && store.getComponent(player, PendingTeleport.getComponentType()) == null) {
-            var rotation = transform.getRotation();
-            var locked = facing.locked;
-            if (rotation.yaw() == locked.yaw && rotation.pitch() == locked.pitch && rotation.roll() == locked.roll) {
-                var requested = facing.requested;
-                rotation.set(requested.pitch, requested.yaw, requested.roll);
-                syncBodyFacing(player, store, requested);
+        try {
+            if (facing.requested != null && !facing.locked.equals(facing.requested) && transform != null
+                    && store.getComponent(player, PendingTeleport.getComponentType()) == null) {
+                var rotation = transform.getRotation();
+                var locked = facing.locked;
+                if (rotation.yaw() == locked.yaw && rotation.pitch() == locked.pitch && rotation.roll() == locked.roll) {
+                    var requested = facing.requested;
+                    rotation.set(requested.pitch, requested.yaw, requested.roll);
+                    if (facing.orbit) syncBodyFacing(player, store, requested);
+                }
             }
+            if (pose.slot() != AnimationSlot.Action || !playingItemAction(player, store)) {
+                AnimationUtils.stopAnimation(player, pose.slot(), true, store);
+            }
+        } finally {
+            endOrbit(player, pose);
         }
-        if (pose.slot() != AnimationSlot.Action || !playingItemAction(player, store)) {
-            AnimationUtils.stopAnimation(player, pose.slot(), true, store);
+    }
+
+    private static void startOrbit(Ref<EntityStore> player, Pose pose) {
+        var actor = pose.store().getComponent(player, PlayerRef.getComponentType());
+        var head = pose.store().getComponent(player, HeadRotation.getComponentType());
+        if (actor == null || head == null || !actor.getPacketHandler().stillActive()) return;
+        var look = head.getRotation();
+        if (!Float.isFinite(look.yaw()) || !Float.isFinite(look.pitch()) || !Float.isFinite(look.roll())) return;
+        var camera = orbitCamera(new Direction(look.yaw(), look.pitch(), look.roll()));
+        actor.getPacketHandler().writeNoCache(new SetServerCamera(ClientCameraView.Custom, true, camera));
+        pose.facing().orbit = true;
+    }
+
+    static ServerCameraSettings orbitCamera(Direction look) {
+        // The native follow camera puts mouse input into its own rotation instead of turning the player.
+        var camera = new ServerCameraSettings();
+        camera.followAttachedEntity = true;
+        camera.eyeOffset = true;
+        camera.isFirstPerson = false;
+        camera.positionDistanceOffsetType = PositionDistanceOffsetType.DistanceOffsetRaycast;
+        camera.distance = 4;
+        camera.rotationType = RotationType.Custom;
+        camera.applyLookType = ApplyLookType.Rotation;
+        camera.allowPitchControls = true;
+        camera.rotation = look;
+        return camera;
+    }
+
+    private static void endOrbit(Ref<EntityStore> player, Pose pose) {
+        if (!pose.facing().orbit) return;
+        var actor = pose.store().getComponent(player, PlayerRef.getComponentType());
+        if (actor != null && actor.getPacketHandler().stillActive()) {
+            actor.getPacketHandler().writeNoCache(new SetServerCamera(ClientCameraView.Custom, false, null));
         }
     }
 
@@ -422,7 +474,7 @@ final class PetAnimations implements AutoCloseable {
         var actor = store.getComponent(player, PlayerRef.getComponentType());
         var network = store.getComponent(player, NetworkId.getComponentType());
         if (actor == null || network == null) return;
-        // The entity tracker skips transform changes for the local player. Send only the body, leaving the camera alone.
+        // The tracker skips the local player. Align the body once on entry or exit, while the orbit is independent.
         var update = new TransformUpdate(new ModelTransform(null, facing, null));
         actor.getPacketHandler().writeNoCache(new EntityUpdates(null,
                 new EntityUpdate[]{new EntityUpdate(network.getId(), null, new ComponentUpdate[]{update})}));
@@ -502,9 +554,7 @@ final class PetAnimations implements AutoCloseable {
                     inputs.remove();
                 }
             }
-            if (requested == null) return;
-            facing.requested = requested;
-            if (!facing.locked.equals(requested)) syncBodyFacing(player, store, facing.locked);
+            if (requested != null) facing.requested = requested;
         }
     }
 
@@ -546,7 +596,8 @@ final class PetAnimations implements AutoCloseable {
         @Override public void onEntityRemove(Ref<EntityStore> ref, RemoveReason reason, Store<EntityStore> store,
                                              CommandBuffer<EntityStore> buffer) {
             pendingTouches.remove(ref);
-            poses.remove(ref);
+            var pose = poses.remove(ref);
+            if (pose != null) endOrbit(ref, pose);
             caring.remove(ref);
         }
     }

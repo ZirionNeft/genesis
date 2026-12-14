@@ -182,6 +182,10 @@ public final class NpcControlRuntime implements AutoCloseable {
 
     PetAnimations petAnimations() { return petAnimations; }
 
+    void dismissPetWheel(Ref<EntityStore> player) {
+        if (petActions != null) petActions.cancel(player);
+    }
+
     void showAdoption(PlayerRef actor, NpcIdentity npc, Store<EntityStore> store) {
         if (petPresentation == null) return;
         var target = store.getExternalData().getRefFromUUID(npc.entityId());
