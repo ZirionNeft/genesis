@@ -14,6 +14,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.provider.IndexedSto
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.core.util.TargetUtil;
 import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.spawning.SpawningPlugin;
 import dev.ifelse.zirion.genesis.config.ConfigurationRuntime;
@@ -194,11 +195,30 @@ public final class NpcControlRuntime implements AutoCloseable {
     record ActivePet(Ref<EntityStore> target, GenesisNpcControl owner) {}
 
     ActivePet activePet(PlayerRef actor, Store<EntityStore> store) {
+        return livePetActor(actor, store) ? projection.activePet(actor.getUuid(), store) : null;
+    }
+
+    ActivePet selectNearbyPet(PlayerRef actor, Store<EntityStore> store, float range) {
+        if (!livePetActor(actor, store)) return null;
+        var viewer = actor.getReference();
+        var aimed = TargetUtil.getTargetEntity(viewer, range, store);
+        var pet = projection.livingPet(actor.getUuid(), aimed, store);
+        return pet != null ? pet : projection.nearestPet(actor.getUuid(), viewer, store, range);
+    }
+
+    boolean stillOwnsPet(PlayerRef actor, Store<EntityStore> store, ActivePet pet) {
+        return livePetActor(actor, store) && pet.equals(projection.livingPet(actor.getUuid(), pet.target(), store));
+    }
+
+    String petName(Ref<EntityStore> pet) {
+        return projection.petName(pet);
+    }
+
+    private boolean livePetActor(PlayerRef actor, Store<EntityStore> store) {
         var player = actor.getReference();
-        if (closed || projection == null || player == null || !player.isValid() || player.getStore() != store
-                || store.getComponent(player, PlayerRef.getComponentType()) != actor
-                || store.getComponent(player, DeathComponent.getComponentType()) != null) return null;
-        return projection.activePet(actor.getUuid(), store);
+        return !closed && projection != null && player != null && player.isValid() && player.getStore() == store
+                && store.getComponent(player, PlayerRef.getComponentType()) == actor
+                && store.getComponent(player, DeathComponent.getComponentType()) == null;
     }
 
     record PetCare(StorageRuntime backend, GentlePlayRepository.Start start) {}

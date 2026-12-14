@@ -143,9 +143,10 @@ final class PetMovementCommand extends AbstractPlayerCommand implements AutoClos
         var store = pet.store();
         if (!inStore(pet.player(), store) || pet.actor().getReference() != pet.player()
                 || !pet.actor().hasPermission(PERMISSION, false) || !inStore(pet.target(), store)) return false;
-        var selected = control.activePet(pet.actor(), store);
         var npc = store.getComponent(pet.target(), NPCComponent.getComponentType());
-        return selected != null && selected.target() == pet.target() && npc != null && !npc.isReserved()
+        return npc != null && !npc.isReserved()
+                && store.getComponent(pet.player(), DeathComponent.getComponentType()) == null
+                && store.getComponent(pet.target(), DeathComponent.getComponentType()) == null
                 && control.isCurrentPet(pet.owner(), pet.target(), store, pet.backend());
     }
 
