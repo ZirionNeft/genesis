@@ -76,30 +76,38 @@ final class PetActions implements AutoCloseable {
 
     void install(JavaPlugin plugin) {
         plugin.registerInputAction(PlayerInputActionEvent.Started.class, HOTKEY, this::open);
-        plugin.registerInputAction(PlayerInputActionEvent.Completed.class, HOTKEY, this::release);
-        plugin.registerInputAction(PlayerInputActionEvent.Canceled.class, HOTKEY, event -> dismiss(event.getPlayerRef()));
+        registerRelease(plugin, HOTKEY);
         plugin.getEventRegistry().register(PlayerMouseMotionEvent.class, this::movePointer);
         plugin.getEntityStoreRegistry().registerSystem(new PlayerRemoval());
     }
 
+    void registerRelease(JavaPlugin plugin, String hotkey) {
+        plugin.registerInputAction(PlayerInputActionEvent.Completed.class, hotkey, this::release);
+        plugin.registerInputAction(PlayerInputActionEvent.Canceled.class, hotkey, this::dismissForInput);
+    }
+
     private void open(PlayerInputActionEvent.Started event) {
+        if (!tryOpen(event)) tell(event.getPlayerRefComponent(), Message.translation(LANG + "nearby"));
+    }
+
+    boolean tryOpen(PlayerInputActionEvent.Started event) {
         var player = event.getPlayerRef();
-        if (closed || !player.isValid() || wheels.containsKey(player)) return;
+        if (closed || !player.isValid()) return false;
+        var pages = event.getPlayer().getPageManager();
+        if (wheels.containsKey(player) || pages.getCustomPage() != null || pages.getActiveServersidePage() != null) return true;
         var actor = event.getPlayerRefComponent();
         var store = player.getStore();
         var pet = control.selectNearbyPet(actor, store, OPEN_RANGE);
-        if (pet == null) {
-            tell(actor, Message.translation(LANG + "nearby"));
-            return;
-        }
+        if (pet == null) return false;
         control.petAnimations().stop(player, store);
         var npc = store.getComponent(pet.target(), NPCComponent.getComponentType());
         var wheel = new Wheel(new Selection(actor, player, store, pet), event.getPlayer().getHudManager(),
-                npc == null ? null : npc.getRoleName());
+                npc == null ? null : npc.getRoleName(), event.getActionId());
         wheels.put(player, wheel);
         wheel.hud.addCustomHud(actor, wheel);
         actor.getPacketHandler().writeNoCache(new SetServerCamera(ClientCameraView.Custom, true, pointerCamera()));
         checkLater(wheel);
+        return true;
     }
 
     static ServerCameraSettings pointerCamera() {
@@ -153,7 +161,7 @@ final class PetActions implements AutoCloseable {
     }
 
     private void release(PlayerInputActionEvent.Completed event) {
-        var wheel = dismiss(event.getPlayerRef());
+        var wheel = dismissForInput(event);
         if (wheel == null || wheel.highlighted == null || closed) return;
         var selection = wheel.selection;
         var actor = selection.actor();
@@ -162,6 +170,12 @@ final class PetActions implements AutoCloseable {
         } else {
             tell(actor, Message.translation(LANG + "unavailable"));
         }
+    }
+
+    private Wheel dismissForInput(PlayerInputActionEvent event) {
+        var player = event.getPlayerRef();
+        var wheel = wheels.get(player);
+        return wheel != null && wheel.hotkey.equals(event.getActionId()) ? dismiss(player) : null;
     }
 
     private Wheel dismiss(Ref<EntityStore> player) {
@@ -204,15 +218,17 @@ final class PetActions implements AutoCloseable {
         private final Selection selection;
         private final HudManager hud;
         private final String roleName;
+        private final String hotkey;
         private double x;
         private double y;
         private Action highlighted;
 
-        Wheel(Selection selection, HudManager hud, String roleName) {
+        Wheel(Selection selection, HudManager hud, String roleName, String hotkey) {
             super(selection.actor(), HUD, 10);
             this.selection = selection;
             this.hud = hud;
             this.roleName = roleName;
+            this.hotkey = hotkey;
         }
 
         @Override public void build(UICommandBuilder ui) {

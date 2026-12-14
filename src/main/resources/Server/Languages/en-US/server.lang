@@ -128,9 +128,10 @@ genesis.adoption.caption.2 = For the record, it also tamed you.
 genesis.adoption.caption.3 = Any unattended snack is now a shared resource.
 genesis.adoption.caption.4 = Friendship level: already picked the best spot by the fire.
 genesis.adoption.caption.5 = Your expedition now has a supervisor with a tail.
-genesis.animalActions.title = Wild animal actions
-genesis.animalActions.description = Open the taming action wheel for the wild animal you are looking at.
-genesis.animalActions.noTarget = Look at a nearby wild animal supported by Genesis.
+genesis.animalActions.title = Animal actions
+genesis.animalActions.description = Open the action wheel for the wild animal in your sights. Otherwise, hold the key to command your nearby companion.
+genesis.animalActions.noTarget = The target changed or is no longer available.
+genesis.animalActions.noActions = No animal actions are available nearby.
 
 genesis.scan.description = Scan the genes of your Genesis companion
 genesis.scan.action = Scan, cancel, view, filter or export

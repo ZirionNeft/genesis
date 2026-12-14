@@ -128,9 +128,10 @@ genesis.adoption.caption.2 = Для протокола: тебя тоже при
 genesis.adoption.caption.3 = Любой перекус без присмотра теперь считается общим.
 genesis.adoption.caption.4 = Уровень дружбы: лучшее место у костра уже занято.
 genesis.adoption.caption.5 = У твоей экспедиции появился начальник с хвостом.
-genesis.animalActions.title = Действия с диким животным
-genesis.animalActions.description = Открыть колесо приручения дикого животного под прицелом.
-genesis.animalActions.noTarget = Наведите прицел на дикого зверя Genesis поблизости.
+genesis.animalActions.title = Действия с животным
+genesis.animalActions.description = Открыть колесо действий для дикого зверя под прицелом. Если такой цели нет, удерживайте клавишу для команд своему питомцу поблизости.
+genesis.animalActions.noTarget = Цель изменилась или больше недоступна.
+genesis.animalActions.noActions = Сейчас поблизости нет доступных действий с животными.
 
 genesis.scan.description = Исследовать гены своего существа Genesis
 genesis.scan.action = Начать или отменить анализ, открыть карточку, отфильтровать или экспортировать
