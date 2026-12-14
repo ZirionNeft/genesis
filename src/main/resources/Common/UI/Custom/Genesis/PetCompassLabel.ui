@@ -2,9 +2,9 @@ Group {
   LayoutMode: Center;
   HitTestVisible: false;
 
-  Group #PetCompassNames {
-    Anchor: (Top: 51, Width: 430);
-    LayoutMode: Top;
+  Label #PetCompassName {
+    Anchor: (Top: 42, Width: 280, Height: 20);
+    Style: (FontSize: 13, TextColor: #f0dfb8, OutlineColor: #202b34, HorizontalAlignment: Center, VerticalAlignment: Center, RenderBold: true);
     HitTestVisible: false;
   }
 }
