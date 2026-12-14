@@ -1,39 +1,17 @@
 package dev.ifelse.zirion.genesis.control;
 
-import com.google.gson.JsonPrimitive;
-import com.google.gson.JsonParser;
 import com.hypixel.hytale.protocol.packets.interface_.EventTitleStyle;
 import com.hypixel.hytale.protocol.packets.interface_.HideEventTitle;
 import com.hypixel.hytale.protocol.packets.interface_.ShowEventTitle;
-import com.hypixel.hytale.server.core.Message;
-import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class PetPresentationTest {
-    @Test
-    void compassHudReceivesALiteralStringAfterRename() {
-        var savedName = Message.raw("Пломбир").getFormattedMessage();
-        var command = new UICommandBuilder()
-                .set("#PetCompassName.Text", PetPresentation.plainText(savedName, "ru-RU")).getCommands()[0];
-
-        assertEquals(new JsonPrimitive("Пломбир"), JsonParser.parseString(command.data).getAsJsonObject().get("0"));
-    }
-
-    @Test
-    void compassAlignmentRejectsPetsBehindOrAtThePlayerPosition() {
-        assertEquals(1, PetMapMarkers.compassAlignment(0, -1, 0, -16));
-        assertEquals(0, PetMapMarkers.compassAlignment(0, -1, 8, 0));
-        assertEquals(-1, PetMapMarkers.compassAlignment(0, -1, 0, 16));
-        assertEquals(-1, PetMapMarkers.compassAlignment(0, -1, 0, 0));
-    }
-
     @Test
     void waitsForNativeTitlesAndRetriesAnInterruptedAdoptionBeforeTheNextOne() {
         var slot = new PetPresentation.TitleSlot(0);

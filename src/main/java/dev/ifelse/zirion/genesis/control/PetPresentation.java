@@ -3,7 +3,6 @@ package dev.ifelse.zirion.genesis.control;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.logger.HytaleLogger;
-import com.hypixel.hytale.protocol.FormattedMessage;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.packets.interface_.EventTitleStyle;
 import com.hypixel.hytale.protocol.packets.interface_.HideEventTitle;
@@ -58,10 +57,6 @@ final class PetPresentation implements AutoCloseable {
         var binding = catalog.forControlled(role);
         if (binding == null) binding = catalog.forSource(role);
         return binding == null ? "server.genesis.petMap.marker" : "server.genesis.observe.card." + binding.observation().cardKey();
-    }
-
-    static String plainText(FormattedMessage name, String language) {
-        return name.rawText != null ? name.rawText : plainTranslation(name.messageId, language);
     }
 
     static String plainTranslation(String key, String language) {
