@@ -443,13 +443,36 @@ final class NpcControlProjection extends RefSystem<EntityStore> implements AutoC
         if (pets == null) return null;
         NpcControlRuntime.ActivePet selected = null;
         for (var ref : pets) {
-            var owner = projectedOwner(ref, store);
-            if (owner == null || !owner.owner().equals(player)
-                    || store.getComponent(ref, DeathComponent.getComponentType()) != null) continue;
+            var pet = livingPet(player, ref, store);
+            if (pet == null) continue;
             if (selected != null) return null;
-            selected = new NpcControlRuntime.ActivePet(ref, owner);
+            selected = pet;
         }
         return selected;
+    }
+
+    NpcControlRuntime.ActivePet nearestPet(UUID player, Ref<EntityStore> viewer, Store<EntityStore> store, double range) {
+        var pets = petsByPlayer.get(new PlayerPets(player, store));
+        if (pets == null) return null;
+        double closest = range * range;
+        NpcControlRuntime.ActivePet selected = null;
+        for (var ref : pets) {
+            var pet = livingPet(player, ref, store);
+            if (pet == null) continue;
+            double distance = ReleasedWolfContact.distanceSquared(store, ref, viewer);
+            if (distance <= closest && (selected == null || distance < closest
+                    || pet.owner().npc().entityId().compareTo(selected.owner().npc().entityId()) < 0)) {
+                selected = pet;
+                closest = distance;
+            }
+        }
+        return selected;
+    }
+
+    NpcControlRuntime.ActivePet livingPet(UUID player, Ref<EntityStore> ref, Store<EntityStore> store) {
+        var owner = projectedOwner(ref, store);
+        return owner != null && owner.owner().equals(player) && store.getComponent(ref, DeathComponent.getComponentType()) == null
+                ? new NpcControlRuntime.ActivePet(ref, owner) : null;
     }
 
     boolean hasAppliedRelease(NpcIdentity npc, Ref<EntityStore> target, NpcControlState release, Store<EntityStore> store) {

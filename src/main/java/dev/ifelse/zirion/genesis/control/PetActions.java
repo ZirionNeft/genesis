@@ -35,7 +35,7 @@ final class PetActions implements AutoCloseable {
     private static final String HOTKEY = "Genesis_Pet_Actions";
     private static final String HUD = "genesis:pet_actions";
     private static final String LANG = "server.genesis.petActions.";
-    private static final double OPEN_RANGE = 12;
+    private static final float OPEN_RANGE = 12;
     private static final double DEAD_ZONE = 18;
     private static final double POINTER_RADIUS = 90;
     private static final long RANGE_CHECK_MILLIS = 125;
@@ -88,7 +88,7 @@ final class PetActions implements AutoCloseable {
         if (closed || !player.isValid() || wheels.containsKey(player)) return;
         var actor = event.getPlayerRefComponent();
         var store = player.getStore();
-        var pet = nearbyPet(actor, player, store);
+        var pet = control.selectNearbyPet(actor, store, OPEN_RANGE);
         if (pet == null) {
             tell(actor, Message.translation(LANG + "nearby"));
             return;
@@ -111,18 +111,14 @@ final class PetActions implements AutoCloseable {
         return camera;
     }
 
-    private NpcControlRuntime.ActivePet nearbyPet(PlayerRef actor, Ref<EntityStore> player, Store<EntityStore> store) {
-        var pet = control.activePet(actor, store);
-        return pet != null && inWheelRange(ReleasedWolfContact.distanceSquared(store, pet.target(), player)) ? pet : null;
-    }
-
     static boolean inWheelRange(double distanceSquared) {
         return distanceSquared >= 0 && distanceSquared <= OPEN_RANGE * OPEN_RANGE;
     }
 
     private boolean current(Selection selection) {
         return selection.actor().getReference() == selection.player()
-                && selection.pet().equals(nearbyPet(selection.actor(), selection.player(), selection.store()));
+                && control.stillOwnsPet(selection.actor(), selection.store(), selection.pet())
+                && inWheelRange(ReleasedWolfContact.distanceSquared(selection.store(), selection.pet().target(), selection.player()));
     }
 
     private void checkLater(Wheel wheel) {
@@ -219,11 +215,14 @@ final class PetActions implements AutoCloseable {
 
         @Override public void build(UICommandBuilder ui) {
             ui.append("Genesis/PetActions.ui");
-            ui.set("#Title.Text", Message.translation(LANG + "title"));
-            if (roleName != null) ui.set("#Target.Text", Message.translation("server.genesis.npcRoles." + roleName + ".name"));
+            var language = selection.actor().getLanguage();
+            var nickname = control.petName(selection.pet().target());
+            ui.set("#Title.Text", PetPresentation.plainTranslation(LANG + "title", language));
+            ui.set("#Target.Text", nickname.isEmpty()
+                    ? PetPresentation.plainTranslation(PetPresentation.speciesNameKey(roleName), language) : nickname);
             boolean contact = canTouch(selection);
             for (var action : Action.values()) {
-                ui.set(action.selector + " #Button.Text", Message.translation(LANG + action.id));
+                ui.set(action.selector + " #Button.Text", PetPresentation.plainTranslation(LANG + action.id, language));
                 ui.set(action.selector + " #Button.Disabled", !action.available(selection.actor()) || action == Action.TOUCH && !contact);
             }
         }

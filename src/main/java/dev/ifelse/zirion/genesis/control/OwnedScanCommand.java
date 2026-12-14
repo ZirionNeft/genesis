@@ -330,7 +330,8 @@ final class OwnedScanCommand extends AbstractPlayerCommand {
                 || control.roleCoverage(npc).filter(pet.external()::equals).isEmpty()) return false;
         var entity = store.getComponent(target, NPCComponent.getComponentType());
         if (entity == null || state.roleBinding().filter(binding -> binding.controlled().equals(entity.getRoleName())).isEmpty()) return false;
-        if (pet.activePet() != null) return pet.activePet().equals(control.activePet(actor, store));
+        if (pet.activePet() != null) return control.stillOwnsPet(actor, store, pet.activePet())
+                && PetActions.inWheelRange(ReleasedWolfContact.distanceSquared(store, target, actor.getReference()));
         return ReleasedWolfContact.distance(store, target, actor.getReference()) <= pet.range()
                 && TargetUtil.getTargetEntity(actor.getReference(), (float)pet.range(), store) == target;
     }
